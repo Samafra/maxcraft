@@ -118,3 +118,7 @@ References: https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/3ds
 ## Ribbon increment
 
 Latest user capture confirms two empty-scene quad groups and hover appearance, not every interaction. Added independent Ribbon UI module; see [ribbon inventory](ribbon-inventory.md) for evidence and limitations. Retained earlier layout tests and added full-ribbon pointer-only regression, context and localization tests. Local validation pending. No Actions.
+
+## Command Panel Create increment
+
+User screenshot shows Ribbon minimized to panel titles with Polygon Modeling popup; full Ribbon mode not visually confirmed. Added initial Create catalogs and seven editable primitive drafts, see [command panel inventory](command-panel-inventory.md). Added regression test for the expanded Box form; retained previous layout tests. No scene operations or Actions. Local checks pending.

@@ -55,3 +55,7 @@ Empty-scene right-side groups and four modifier variants scaffolded. Full comman
 ## Graphite Modeling Ribbon increment
 
 See [ribbon inventory](ribbon-inventory.md). Initial empty-scene context, five tabs and four presentation modes. Full selected-object catalog, custom panels, docking, factory visual/behavior parity and engines remain pending.
+
+## Command Panel Create increment
+
+See [command panel inventory](command-panel-inventory.md). Partial object catalogs and seven parameter forms; all scene operations and full factory UI parity remain pending.

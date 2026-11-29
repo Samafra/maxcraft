@@ -1,4 +1,5 @@
 mod command_search;
+mod create_panel;
 mod icons;
 mod menu_ui;
 mod main_toolbar;

@@ -113,6 +113,10 @@ pub const QUAD_BACKGROUND: Color32 = Color32::from_gray(47);
 pub const RIBBON_TOOL_SIZE: f32 = 26.0;
 pub const RIBBON_TOOLS_PER_ROW: usize = 6;
 
+// Provisional creation-parameter widget metrics.
+pub const PARAMETER_WIDTH: f32 = 66.0;
+pub const PARAMETER_SPEED: f64 = 0.1;
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

@@ -519,3 +519,92 @@ Minimize to Tabs	Minimizar a pestañas
 Minimize to Panel Titles	Minimizar a títulos de panel
 Minimize to Panel Buttons	Minimizar a botones de panel
 Show Full Ribbon	Mostrar cinta completa
+Morph	Deformación progresiva
+Scatter	Dispersar
+Connect	Conectar
+ShapeMerge	Fusionar formas
+Terrain	Terreno
+Loft	Solevado
+Mesher	Generador de malla
+BlobMesh	Malla de gotas
+ProBoolean	Booleana avanzada
+ProCutter	Cortador avanzado
+Spray	Pulverización
+Snow	Nieve
+Super Spray	Superpulverización
+Blizzard	Ventisca
+PArray	Matriz de partículas
+PCloud	Nube de partículas
+Quad Patch	Parche cuadrangular
+Tri Patch	Parche triangular
+Point Surf	Superficie de puntos
+CV Surf	Superficie CV
+Splines	Splines
+Star	Estrella
+Helix	Hélice
+Donut	Anillo
+Section	Sección
+Photometric	Fotométricas
+Target Light	Luz con objetivo
+Free Light	Luz libre
+Target Spot	Foco con objetivo
+Free Spot	Foco libre
+Target Direct	Directa con objetivo
+Free Direct	Directa libre
+Omni	Omnidireccional
+Skylight	Luz cenital
+Dummy	Auxiliar ficticio
+Point	Punto
+Tape	Cinta métrica
+Compass	Brújula
+Protractor	Transportador
+Forces	Fuerzas
+Motor	Motor
+Vortex	Vórtice
+Drag	Arrastre
+Gravity	Gravedad
+Wind	Viento
+Deflectors	Deflectores
+Deflector	Deflector
+SDeflector	Deflector esférico
+UDeflector	Deflector universal
+Geometric/Deformable	Geométricos/deformables
+Bomb	Bomba
+Bones	Huesos
+Ring Array	Matriz circular
+AutoGrid	Rejilla automática
+Cube	Cubo
+Center	Centro
+Length	Longitud
+Width	Anchura
+Height	Altura
+Length Segs	Segmentos de longitud
+Width Segs	Segmentos de anchura
+Height Segs	Segmentos de altura
+Generate Mapping Coords	Generar coordenadas de mapeado
+Real-World Map Size	Tamaño de mapa real
+Radius	Radio
+Segments	Segmentos
+Hemisphere	Hemisferio
+Hemisphere Method	Método de hemisferio
+Chop	Recortar
+Slice On	Activar corte
+Slice From	Corte desde
+Slice To	Corte hasta
+Base To Pivot	Base al pivote
+Height Segments	Segmentos de altura
+Cap Segments	Segmentos de tapa
+Sides	Lados
+Radius 1	Radio 1
+Radius 2	Radio 2
+Square	Cuadrado
+Density	Densidad
+Body	Cuerpo
+Handle	Asa
+Spout	Pico
+Lid	Tapa
+Keyboard Entry	Entrada por teclado
+X	X
+Y	Y
+Z	Z
+Creation settings only	Solo ajustes de creación

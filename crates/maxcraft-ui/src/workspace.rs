@@ -32,6 +32,7 @@ pub struct Workspace {
     search: crate::command_search::Search,
     quad: crate::quad_menu::QuadMenu,
     geometry_group: &'static str,
+    create_drafts: crate::create_panel::CreateDrafts,
     object_color: [u8; 3],
 }
 
@@ -55,6 +56,7 @@ impl Workspace {
             search: crate::command_search::Search::default(),
             quad: crate::quad_menu::QuadMenu::default(),
             geometry_group: "Standard Primitives", object_color: theme::OBJECT_COLOR,
+            create_drafts: crate::create_panel::CreateDrafts::default(),
         }
     }
 
@@ -81,10 +83,10 @@ impl Workspace {
             "Select and Scale" | "Scale" => self.toolbar.select_mode("Scale"),
             "Select" => self.toolbar.select_mode("Select"),
             "Placement" => self.toolbar.select_mode("Select and Place"),
-            key if menus::PRIMITIVES.contains(&key) => {
+            key if crate::create_panel::primitive_group(key).is_some() => {
                 self.panel = 0;
                 self.category = 0;
-                self.geometry_group = "Standard Primitives";
+                self.geometry_group = crate::create_panel::primitive_group(key).unwrap_or("Standard Primitives");
                 self.primitive = Some(key);
                 self.commands = true;
                 self.pending(key);
@@ -175,39 +177,39 @@ impl Workspace {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
                 for (index, name) in menus::CATEGORIES.iter().enumerate() {
-                    if crate::icons::button(ui, name, locale.text(name), self.category == index, Vec2::splat(theme::CATEGORY_TAB_SIZE)).clicked() {
+                    if crate::icons::button(ui, name, locale.text(name), self.category == index, Vec2::splat(theme::CATEGORY_TAB_SIZE)).clicked() && self.category != index {
                         self.category = index;
+                        self.geometry_group = crate::create_panel::groups(index)[0];
                         self.primitive = None;
                     }
                 }
             });
             ui.separator();
-            if self.category == 0 {
-                egui::ComboBox::from_id_salt("geometry_group")
-                    .width(theme::GEOMETRY_SELECTOR_WIDTH.min(ui.available_width()))
-                    .selected_text(locale.text(self.geometry_group))
-                    .show_ui(ui, |ui| {
-                        for group in menus::GEOMETRY_GROUPS {
-                            if ui.selectable_value(&mut self.geometry_group, *group, locale.text(group)).changed() {
-                                self.primitive = None;
-                            }
+            egui::ComboBox::from_id_salt("geometry_group")
+                .width(theme::GEOMETRY_SELECTOR_WIDTH.min(ui.available_width()))
+                .selected_text(locale.text(self.geometry_group))
+                .show_ui(ui, |ui| {
+                    for group in crate::create_panel::groups(self.category) {
+                        if ui.selectable_value(&mut self.geometry_group, *group, locale.text(group)).changed() {
+                            self.primitive = None;
                         }
-                    });
-                if self.geometry_group != "Standard Primitives" {
-                    ui.label(locale.text("Category controls pending"));
-                    return;
-                }
+                    }
+                });
+            ui.push_id((self.category, self.geometry_group), |ui| {
                 egui::CollapsingHeader::new(locale.text("Object Type")).default_open(true).show(ui, |ui| {
+                    if self.category == 0 && matches!(self.geometry_group, "Standard Primitives" | "Extended Primitives") {
+                        ui.checkbox(&mut self.create_drafts.auto_grid, locale.text("AutoGrid"));
+                    }
                     let button_width = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.0)
                         .clamp(0.0, theme::PRIMITIVE_BUTTON_WIDTH);
                     egui::Grid::new("primitive_grid").num_columns(2).show(ui, |ui| {
-                        for (i, name) in menus::PRIMITIVES.iter().enumerate() {
-                            let fill = if self.primitive == Some(*name) { theme::SELECTION } else { theme::INACTIVE_WIDGET };
+                        for (i, &name) in crate::create_panel::object_types(self.category, self.geometry_group).iter().enumerate() {
+                            let fill = if self.primitive == Some(name) { theme::SELECTION } else { theme::INACTIVE_WIDGET };
                             if ui.add_sized(
                                 [button_width, theme::PRIMITIVE_BUTTON_HEIGHT],
                                 egui::Button::new(locale.text(name)).fill(fill),
                             ).clicked() {
-                                self.primitive = Some(*name);
+                                self.primitive = Some(name);
                                 self.pending(name);
                             }
                             if i % 2 == 1 { ui.end_row(); }
@@ -219,16 +221,8 @@ impl Workspace {
                     let _ = self.name_and_color(ui);
                     ui.label(locale.text("No object selected"));
                 });
-                egui::CollapsingHeader::new(locale.text("Creation Method")).show(ui, |ui| {
-                    ui.label(locale.text("Pending geometry engine"));
-                });
-                egui::CollapsingHeader::new(locale.text("Parameters")).default_open(true).show(ui, |ui| {
-                    ui.label(locale.text("Parameters will appear when implemented."));
-                });
-            } else {
-                ui.label(locale.text(menus::CATEGORIES[self.category]));
-                ui.label(locale.text("Category controls pending"));
-            }
+                self.create_drafts.show(ui, locale, self.primitive, self.category, self.geometry_group);
+            });
         } else {
             ui.heading(locale.text(menus::PANELS[self.panel]));
             if self.panel == 1 {
@@ -630,6 +624,37 @@ mod tests {
                     });
                 }
             }
+        }
+    }
+
+    #[test]
+    fn create_box_parameters_preserve_viewport_layout() {
+        for locale in Locale::ALL {
+            let ctx = egui::Context::default();
+            theme::apply(&ctx);
+            let mut workspace = Workspace::initial();
+            workspace.locale = locale;
+            workspace.dispatch("Box");
+            let size = Vec2::new(1024.0, 720.0);
+            let mut baseline: Option<Vec2> = None;
+            for frame in 0..32 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    events: vec![egui::Event::PointerMoved(Pos2::new(760.0 + frame as f32 * 5.0, 300.0))],
+                    ..Default::default()
+                };
+                let mut rect = Rect::NOTHING;
+                let _ = ctx.run(input, |ctx| { rect = workspace.render(ctx); });
+                assert!(rect.width() >= size.x * 0.30);
+                if frame == 8 {
+                    baseline = Some(rect.size());
+                } else if let Some(expected) = baseline {
+                    assert!((rect.size() - expected).length() <= 2.0);
+                }
+            }
+            workspace.dispatch("Chamfer Box");
+            assert_eq!(workspace.geometry_group, "Extended Primitives");
+            assert_eq!(workspace.primitive, Some("Chamfer Box"));
         }
     }
 
