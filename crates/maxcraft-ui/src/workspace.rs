@@ -26,10 +26,8 @@ pub struct Workspace {
     locale: Locale,
     pending_action: Option<&'static str>,
     object_name: String,
-    selected_tool: &'static str,
     main_toolbar: bool,
-    selection_filter: &'static str,
-    coordinate_system: &'static str,
+    toolbar: crate::main_toolbar::Toolbar,
     geometry_group: &'static str,
     object_color: [u8; 3],
 }
@@ -48,8 +46,8 @@ impl Workspace {
             frame: 0, playing: false, last_playback_time: None,
             explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
             coords: [0.0; 3], locale: Locale::default(), pending_action: None,
-            object_name: String::new(), selected_tool: "Select",
-            main_toolbar: true, selection_filter: "All", coordinate_system: "View",
+            object_name: String::new(),
+            main_toolbar: true, toolbar: crate::main_toolbar::Toolbar::default(),
             geometry_group: "Standard Primitives", object_color: theme::OBJECT_COLOR,
         }
     }
@@ -68,6 +66,10 @@ impl Workspace {
     fn dispatch(&mut self, label: &'static str) {
         match label {
             "Scene Explorer" => self.scene = !self.scene,
+            "Layer Explorer" => {
+                self.scene = true;
+                self.explorer.show_layers();
+            }
             "Ribbon" => self.ribbon = !self.ribbon,
             "Main Toolbar" => self.main_toolbar = !self.main_toolbar,
             "Command Panel" => self.commands = !self.commands,
@@ -382,6 +384,7 @@ impl Workspace {
 impl Workspace {
     fn render(&mut self, ctx: &egui::Context) -> Rect {
         let locale = self.locale;
+        self.toolbar.shortcuts(ctx);
         if !ctx.wants_keyboard_input() {
             if ctx.input(|input| input.modifiers.alt && !input.modifiers.ctrl
                 && !input.modifiers.shift && !input.modifiers.mac_cmd
@@ -414,48 +417,9 @@ impl Workspace {
             });
             ui.separator();
             if self.main_toolbar {
-                egui::ScrollArea::horizontal().id_salt("main_toolbar_scroll").show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
-                        for name in menus::TOOLS {
-                            let is_mode = matches!(*name, "Select" | "Region" | "Move" | "Rotate" | "Scale");
-                            if crate::icons::button(ui, name, locale.text(name), is_mode && self.selected_tool == *name, Vec2::splat(theme::TOOL_BUTTON_SIZE)).clicked() {
-                                if is_mode { self.selected_tool = name; }
-                                self.pending(name);
-                            }
-                            match *name {
-                                "Redo" | "Region" | "Align" => { ui.separator(); }
-                                "Unlink" => {
-                                    ui.separator();
-                                    egui::ComboBox::from_id_salt("selection_filter")
-                                        .width(theme::FILTER_WIDTH)
-                                        .selected_text(locale.text(self.selection_filter))
-                                        .show_ui(ui, |ui| {
-                                            for filter in menus::SELECTION_FILTERS {
-                                                ui.selectable_value(&mut self.selection_filter, *filter, locale.text(filter));
-                                            }
-                                        }).response.on_hover_text(locale.text("Selection Filter"));
-                                }
-                                "Scale" => {
-                                    egui::ComboBox::from_id_salt("reference_coordinates")
-                                        .width(theme::COORDINATE_WIDTH)
-                                        .selected_text(locale.text(self.coordinate_system))
-                                        .show_ui(ui, |ui| {
-                                            for system in menus::COORDINATE_SYSTEMS {
-                                                ui.selectable_value(&mut self.coordinate_system, *system, locale.text(system));
-                                            }
-                                        }).response.on_hover_text(locale.text("Reference Coordinate System"));
-                                    ui.separator();
-                                }
-                                _ => {}
-                            }
-                        }
-                        ui.separator();
-                        if crate::icons::button(ui, "Ribbon", locale.text("Ribbon"), self.ribbon, Vec2::splat(theme::TOOL_BUTTON_SIZE)).clicked() {
-                            self.ribbon = !self.ribbon;
-                        }
-                    });
-                });
+                if let Some(action) = self.toolbar.show(ui, locale, self.scene, self.ribbon) {
+                    self.dispatch(action);
+                }
             }
             if self.ribbon {
                 ui.separator();

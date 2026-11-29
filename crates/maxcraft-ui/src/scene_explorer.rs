@@ -11,6 +11,10 @@ pub(crate) struct Explorer {
 }
 
 impl Explorer {
+    pub(crate) fn show_layers(&mut self) {
+        self.by_layer = true;
+    }
+
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, maximized: &mut bool) {
         ui.heading(locale.text("Scene Explorer"));
         ui.separator();

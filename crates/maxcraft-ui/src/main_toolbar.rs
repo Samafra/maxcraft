@@ -1,0 +1,177 @@
+//! Main toolbar UI preferences, independent of future scene and transform engines.
+use crate::{icons, menus};
+use eframe::egui::{self, Vec2};
+use maxcraft_i18n::Locale;
+use maxcraft_theme as theme;
+
+const TOGGLES: &[&str] = &["Window/Crossing", "Keyboard Shortcut Override Toggle", "Snaps Toggle", "Angle Snap Toggle", "Percent Snap Toggle", "Spinner Snap Toggle"];
+const FLYOUTS: &[(&str, &[&str])] = &[
+    ("Region", &["Rectangular Selection Region", "Circular Selection Region", "Fence Selection Region", "Lasso Selection Region", "Paint Selection Region"]),
+    ("Scale", &["Uniform Scale", "Non-Uniform Scale", "Squash"]),
+    ("Select and Place", &["Select and Place", "Select and Rotate"]),
+    ("Use Center", &["Use Pivot Point Center", "Use Selection Center", "Use Transform Coordinate Center"]),
+    ("Snaps Toggle", &["2D Snap", "2.5D Snap", "3D Snap"]),
+    ("Align", &["Align", "Quick Align", "Normal Align", "Place Highlight", "Align Camera", "Align to View"]),
+    ("Material Editor", &["Compact Material Editor", "Slate Material Editor"]),
+    ("Render", &["Render Production", "Render Iterative", "ActiveShade"]),
+];
+
+pub(crate) struct Toolbar {
+    mode: &'static str,
+    filter: &'static str,
+    coordinates: &'static str,
+    toggles: [bool; 6],
+    choices: [usize; 8],
+    selection_name: String,
+}
+
+impl Default for Toolbar {
+    fn default() -> Self {
+        Self {
+            mode: "Select",
+            filter: "All",
+            coordinates: "View",
+            toggles: [true, false, false, false, false, false],
+            choices: [0, 0, 0, 0, 2, 0, 0, 0],
+            selection_name: String::new(),
+        }
+    }
+}
+
+impl Toolbar {
+    fn toggle(&mut self, key: &str) -> bool {
+        if let Some(index) = TOGGLES.iter().position(|item| *item == key) {
+            self.toggles[index] = !self.toggles[index];
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.wants_keyboard_input() {
+            return;
+        }
+        for (key, command) in [(egui::Key::S, "Snaps Toggle"), (egui::Key::A, "Angle Snap Toggle")] {
+            if ctx.input(|input| input.modifiers.is_none() && input.key_pressed(key)) {
+                self.toggle(command);
+            }
+        }
+    }
+
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, scene: bool, ribbon: bool) -> Option<&'static str> {
+        let mut action = None;
+        egui::ScrollArea::horizontal().id_salt("main_toolbar_scroll").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
+                for &key in menus::TOOLS {
+                    let mode = matches!(key, "Select" | "Region" | "Move" | "Rotate" | "Scale" | "Select and Place" | "Select and Manipulate");
+                    let toggle_index = TOGGLES.iter().position(|item| *item == key);
+                    let active = (mode && self.mode == key)
+                        || toggle_index.is_some_and(|index| self.toggles[index])
+                        || (key == "Scene Explorer" && scene)
+                        || (key == "Ribbon" && ribbon);
+                    let flyout = FLYOUTS.iter().position(|(item, _)| *item == key);
+                    let label = flyout.map_or(key, |index| FLYOUTS[index].1[self.choices[index]]);
+                    let response = icons::button(ui, key, locale.text(label), active, Vec2::splat(theme::TOOL_BUTTON_SIZE));
+                    if response.clicked() {
+                        if mode {
+                            self.mode = key;
+                        }
+                        if !self.toggle(key) {
+                            action = Some(label);
+                        }
+                    }
+                    if matches!(key, "Move" | "Rotate" | "Scale") && response.secondary_clicked() {
+                        action = Some("Transform Type-In");
+                    }
+                    if matches!(key, "Snaps Toggle" | "Angle Snap Toggle" | "Percent Snap Toggle" | "Spinner Snap Toggle") && response.secondary_clicked() {
+                        action = Some("Grid and Snap Settings");
+                    }
+                    if let Some(index) = flyout {
+                        ui.push_id(key, |ui| {
+                            ui.menu_button("▾", |ui| {
+                                for (choice, &option) in FLYOUTS[index].1.iter().enumerate() {
+                                    if ui.selectable_value(&mut self.choices[index], choice, locale.text(option)).clicked() {
+                                        if mode {
+                                            self.mode = key;
+                                        }
+                                        ui.close_menu();
+                                    }
+                                }
+                            }).response.on_hover_text(locale.text(key));
+                        });
+                    }
+                    match key {
+                        "Redo" | "Window/Crossing" | "Use Center" | "Keyboard Shortcut Override Toggle" | "Spinner Snap Toggle" | "Align" | "Ribbon" | "Schematic View" => { ui.separator(); }
+                        "Bind to Space Warp" => {
+                            ui.separator();
+                            egui::ComboBox::from_id_salt("selection_filter")
+                                .width(theme::FILTER_WIDTH)
+                                .selected_text(locale.text(self.filter))
+                                .show_ui(ui, |ui| {
+                                    for &filter in menus::SELECTION_FILTERS {
+                                        ui.selectable_value(&mut self.filter, filter, locale.text(filter));
+                                    }
+                                }).response.on_hover_text(locale.text("Selection Filter"));
+                        }
+                        "Select and Place" => {
+                            egui::ComboBox::from_id_salt("reference_coordinates")
+                                .width(theme::COORDINATE_WIDTH)
+                                .selected_text(locale.text(self.coordinates))
+                                .show_ui(ui, |ui| {
+                                    for &system in menus::COORDINATE_SYSTEMS {
+                                        ui.selectable_value(&mut self.coordinates, system, locale.text(system));
+                                    }
+                                }).response.on_hover_text(locale.text("Reference Coordinate System"));
+                        }
+                        "Edit Named Selection Sets" => {
+                            let response = ui.add(egui::TextEdit::singleline(&mut self.selection_name)
+                                .desired_width(theme::SELECTION_NAME_WIDTH)
+                                .clip_text(true)
+                                .hint_text(locale.text("Named Selection Sets")));
+                            if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                                action = Some("Named Selection Sets");
+                            }
+                            response.on_hover_text(locale.text("Named Selection Sets"));
+                            ui.separator();
+                        }
+                        _ => {}
+                    }
+                }
+            });
+        });
+        action
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toggle_states_are_independent() {
+        let mut toolbar = Toolbar::default();
+        assert!(toolbar.toggle("Snaps Toggle"));
+        assert!(toolbar.toggles[2]);
+        assert!(!toolbar.toggles[3]);
+        assert!(toolbar.toggle("Angle Snap Toggle"));
+        assert!(toolbar.toggles[2] && toolbar.toggles[3]);
+        assert!(!toolbar.toggle("Undo"));
+        assert!(toolbar.toggle("Snaps Toggle"));
+        assert!(!toolbar.toggles[2]);
+    }
+
+    #[test]
+    fn flyout_defaults_and_translations_are_valid() {
+        let toolbar = Toolbar::default();
+        for (index, (key, options)) in FLYOUTS.iter().enumerate() {
+            assert!(menus::TOOLS.contains(key));
+            assert!(toolbar.choices[index] < options.len());
+            for option in *options {
+                assert!(Locale::Es.has_translation(option), "{option}");
+            }
+        }
+        assert_eq!(FLYOUTS[4].1[toolbar.choices[4]], "3D Snap");
+    }
+}

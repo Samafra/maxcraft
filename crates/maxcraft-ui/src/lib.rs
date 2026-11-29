@@ -1,4 +1,5 @@
 mod icons;
+mod main_toolbar;
 mod menus;
 mod scene_explorer;
 mod timeline;

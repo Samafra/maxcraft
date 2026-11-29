@@ -25,7 +25,7 @@ pub const MENUS: &[(&str, &[Entry])] = &[
 pub const PANELS: &[&str] = &["Create", "Modify", "Hierarchy", "Motion", "Display", "Utilities"];
 pub const CATEGORIES: &[&str] = &["Geometry", "Shapes", "Lights", "Cameras", "Helpers", "Space Warps", "Systems"];
 pub const PRIMITIVES: &[&str] = &["Box", "Sphere", "Cylinder", "Torus", "Teapot", "Cone", "GeoSphere", "Tube", "Pyramid", "Plane", "TextPlus"];
-pub const TOOLS: &[&str] = &["Undo", "Redo", "Link", "Unlink", "Select", "Select by Name", "Region", "Move", "Rotate", "Scale", "Mirror", "Align", "Material Editor", "Render Setup", "Render"];
+pub const TOOLS: &[&str] = &["Undo", "Redo", "Link", "Unlink", "Bind to Space Warp", "Select", "Select by Name", "Region", "Window/Crossing", "Move", "Rotate", "Scale", "Select and Place", "Use Center", "Select and Manipulate", "Keyboard Shortcut Override Toggle", "Snaps Toggle", "Angle Snap Toggle", "Percent Snap Toggle", "Spinner Snap Toggle", "Edit Named Selection Sets", "Mirror", "Align", "Scene Explorer", "Layer Explorer", "Ribbon", "Curve Editor", "Schematic View", "Material Editor", "Render Setup", "Render Frame Window", "Render"];
 
 pub const SELECTION_FILTERS: &[&str] = &["All", "Geometry", "Shapes", "Lights", "Cameras", "Helpers", "Space Warps"];
 pub const COORDINATE_SYSTEMS: &[&str] = &["View", "Screen", "World", "Parent", "Local", "Gimbal", "Grid", "Working", "Pick"];

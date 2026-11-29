@@ -90,6 +90,8 @@ pub const TRACK_CURSOR: Color32 = Color32::from_rgb(220, 184, 70);
 pub const EXPLORER_BUTTON_SIZE: f32 = 24.0;
 pub const PREVIEW_FPS: f64 = 30.0;
 
+pub const SELECTION_NAME_WIDTH: f32 = 120.0;
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

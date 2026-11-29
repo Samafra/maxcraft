@@ -272,3 +272,40 @@ Play Animation	Reproducir animación
 Stop Animation	Detener animación
 Next Frame	Fotograma siguiente
 Go to End	Ir al final
+Bind to Space Warp	Vincular a deformación espacial
+Window/Crossing	Ventana/cruce
+Select and Place	Seleccionar y colocar
+Use Center	Usar centro
+Select and Manipulate	Seleccionar y manipular
+Keyboard Shortcut Override Toggle	Alternar prioridad de atajos
+Snaps Toggle	Activar ajuste
+Angle Snap Toggle	Ajuste angular
+Percent Snap Toggle	Ajuste porcentual
+Spinner Snap Toggle	Ajuste de incrementos
+Edit Named Selection Sets	Editar conjuntos de selección
+Named Selection Sets	Conjuntos de selección con nombre
+Curve Editor	Editor de curvas
+Rectangular Selection Region	Región rectangular
+Circular Selection Region	Región circular
+Fence Selection Region	Región poligonal
+Lasso Selection Region	Región de lazo
+Paint Selection Region	Región de pincel
+Uniform Scale	Escala uniforme
+Non-Uniform Scale	Escala no uniforme
+Squash	Compresión
+Use Pivot Point Center	Usar centro del pivote
+Use Selection Center	Usar centro de selección
+Use Transform Coordinate Center	Usar centro de coordenadas
+2D Snap	Ajuste 2D
+2.5D Snap	Ajuste 2,5D
+3D Snap	Ajuste 3D
+Quick Align	Alineación rápida
+Normal Align	Alinear normales
+Place Highlight	Colocar resaltado
+Align Camera	Alinear cámara
+Align to View	Alinear a vista
+Compact Material Editor	Editor compacto de materiales
+Slate Material Editor	Editor de materiales por nodos
+Render Production	Render de producción
+Render Iterative	Render iterativo
+ActiveShade	Sombreado interactivo
