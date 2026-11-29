@@ -122,3 +122,7 @@ Latest user capture confirms two empty-scene quad groups and hover appearance, n
 ## Command Panel Create increment
 
 User screenshot shows Ribbon minimized to panel titles with Polygon Modeling popup; full Ribbon mode not visually confirmed. Added initial Create catalogs and seven editable primitive drafts, see [command panel inventory](command-panel-inventory.md). Added regression test for the expanded Box form; retained previous layout tests. No scene operations or Actions. Local checks pending.
+
+## Remaining command panels
+
+User screenshot shows Box draft fields, AutoGrid and intact viewports. User reported successful check/test/Clippy in previous validation; Cargo.lock now tracked. Added five empty-scene panels and layout regression test, no engines. Local validation pending. No Actions.

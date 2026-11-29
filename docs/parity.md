@@ -59,3 +59,7 @@ See [ribbon inventory](ribbon-inventory.md). Initial empty-scene context, five t
 ## Command Panel Create increment
 
 See [command panel inventory](command-panel-inventory.md). Partial object catalogs and seven parameter forms; all scene operations and full factory UI parity remain pending.
+
+## Command Panel continuation
+
+Six tabs have initial UI catalogs. Full selected-object behavior, all rollouts, exact layout and factory parity remain pending.

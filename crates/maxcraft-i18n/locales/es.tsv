@@ -608,3 +608,78 @@ X	X
 Y	Y
 Z	Z
 Creation settings only	Solo ajustes de creación
+Pivot	Pivote
+IK	Cinemática inversa
+Link Info	Información de vínculos
+Trajectories	Trayectorias
+Measure	Medir
+Reset XForm	Restablecer XForm
+Collapse	Contraer
+Resource Collector	Recopilador de recursos
+Channel Info	Información de canales
+Link Inheritance	Herencia de vínculos
+Color Clipboard	Portapapeles de colores
+Motion Capture	Captura de movimiento
+Make Unique	Hacer único
+Remove Modifier	Eliminar modificador
+Configure Modifier Sets	Configurar conjuntos de modificadores
+Modifier Stack	Pila de modificadores
+Adjust Pivot	Ajustar pivote
+Affect Pivot Only	Afectar solo al pivote
+Affect Object Only	Afectar solo al objeto
+Affect Hierarchy Only	Afectar solo a la jerarquía
+Center to Object	Centrar en el objeto
+Align to Object	Alinear al objeto
+Align to World	Alinear al mundo
+Reset Pivot	Restablecer pivote
+Adjust Transform	Ajustar transformación
+Don't Affect Children	No afectar a los hijos
+Reset Transform	Restablecer transformación
+Reset Scale	Restablecer escala
+Interactive IK	IK interactiva
+Applied IK	IK aplicada
+Bind	Vincular
+Unbind	Desvincular
+Sliding Joints	Articulaciones deslizantes
+Rotational Joints	Articulaciones rotatorias
+Locks	Bloqueos
+Inherit	Heredar
+Assign Controller	Asignar controlador
+Position	Posición
+Rotation	Rotación
+PRS Parameters	Parámetros PRS
+Create Key	Crear clave
+Delete Key	Eliminar clave
+Sub-Object	Subobjeto
+Convert To Spline	Convertir a spline
+Convert From Spline	Convertir desde spline
+Display Color	Color de visualización
+Material Color	Color del material
+Shaded	Sombreado
+Hide By Category	Ocultar por categoría
+None	Ninguno
+Invert	Invertir
+Display settings only	Solo ajustes de visualización
+Display Properties	Propiedades de visualización
+See-Through	Transparencia
+Display as Box	Mostrar como caja
+Backface Cull	Ocultar caras posteriores
+Edges Only	Solo aristas
+Vertex Ticks	Marcas de vértices
+Trajectory	Trayectoria
+Show Frozen in Gray	Mostrar congelados en gris
+Hide	Ocultar
+Hide Unselected	Ocultar no seleccionados
+Hide by Name	Ocultar por nombre
+Freeze	Congelar
+Freeze Selection	Congelar selección
+Freeze Unselected	Congelar no seleccionados
+Freeze by Name	Congelar por nombre
+Unfreeze by Name	Descongelar por nombre
+Link Display	Visualización de vínculos
+Display Links	Mostrar vínculos
+Link Replaces Object	El vínculo sustituye al objeto
+More...	Más...
+Sets	Conjuntos
+Utility not implemented	Utilidad no implementada
+Reset Selected	Restablecer selección

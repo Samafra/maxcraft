@@ -1,3 +1,4 @@
+mod command_panels;
 mod command_search;
 mod create_panel;
 mod icons;

@@ -33,6 +33,7 @@ pub struct Workspace {
     quad: crate::quad_menu::QuadMenu,
     geometry_group: &'static str,
     create_drafts: crate::create_panel::CreateDrafts,
+    other_panels: crate::command_panels::Panels,
     object_color: [u8; 3],
 }
 
@@ -57,6 +58,7 @@ impl Workspace {
             quad: crate::quad_menu::QuadMenu::default(),
             geometry_group: "Standard Primitives", object_color: theme::OBJECT_COLOR,
             create_drafts: crate::create_panel::CreateDrafts::default(),
+            other_panels: crate::command_panels::Panels::default(),
         }
     }
 
@@ -224,15 +226,7 @@ impl Workspace {
                 self.create_drafts.show(ui, locale, self.primitive, self.category, self.geometry_group);
             });
         } else {
-            ui.heading(locale.text(menus::PANELS[self.panel]));
-            if self.panel == 1 {
-                ui.label(locale.text("Modifier List"));
-                ui.add_enabled(false, egui::Button::new(locale.text("Select a modifier")));
-                ui.separator();
-                ui.label(locale.text("Modifier stack - no object selected"));
-            } else {
-                ui.label(locale.text("Panel controls pending"));
-            }
+            self.other_panels.show(ui, locale, self.panel);
         }
     }
 
@@ -622,6 +616,36 @@ mod tests {
                             });
                         });
                     });
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn other_command_panels_preserve_viewport_layout() {
+        for locale in Locale::ALL {
+            for panel in 1..6 {
+                let ctx = egui::Context::default();
+                theme::apply(&ctx);
+                let mut workspace = Workspace::initial();
+                workspace.locale = locale;
+                workspace.panel = panel;
+                let size = Vec2::new(1024.0, 720.0);
+                let mut baseline: Option<Vec2> = None;
+                for frame in 0..24 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                        events: vec![egui::Event::PointerMoved(Pos2::new(760.0 + frame as f32 * 5.0, 300.0))],
+                        ..Default::default()
+                    };
+                    let mut rect = Rect::NOTHING;
+                    let _ = ctx.run(input, |ctx| { rect = workspace.render(ctx); });
+                    assert!(rect.width() >= size.x * 0.30);
+                    if frame == 8 {
+                        baseline = Some(rect.size());
+                    } else if let Some(expected) = baseline {
+                        assert!((rect.size() - expected).length() <= 2.0, "{locale:?} panel {panel}: {rect:?}");
+                    }
                 }
             }
         }
