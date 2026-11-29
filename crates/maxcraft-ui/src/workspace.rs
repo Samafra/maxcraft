@@ -413,10 +413,12 @@ impl Workspace {
         if !self.search.open && !menu_open {
             self.toolbar.shortcuts(ctx);
         }
-        if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
-            if ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::X)) {
-                self.search.open(ctx.pointer_hover_pos());
-            }
+        if !self.search.open
+            && !menu_open
+            && !ctx.wants_keyboard_input()
+            && ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::X))
+        {
+            self.search.open(ctx.pointer_hover_pos());
         }
         if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
             if ctx.input(|input| input.modifiers.alt && !input.modifiers.ctrl
