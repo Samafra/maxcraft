@@ -169,9 +169,11 @@ mod tests {
 
     #[test]
     fn graph_modes_reset_navigation_without_scene_data() {
-        let mut editor = GraphEditors::default();
-        editor.zoom = 2.0;
-        editor.offset = Vec2::new(25.0, 10.0);
+        let mut editor = GraphEditors {
+            zoom: 2.0,
+            offset: Vec2::new(25.0, 10.0),
+            ..Default::default()
+        };
         editor.set_mode(GraphMode::Dope);
         assert_eq!(editor.zoom, 1.0);
         assert_eq!(editor.offset, Vec2::ZERO);
