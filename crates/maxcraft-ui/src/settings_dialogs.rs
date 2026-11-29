@@ -1,0 +1,334 @@
+//! Session-only configuration drafts; no engine or timeline effects.
+use eframe::egui;
+use maxcraft_i18n::Locale;
+use maxcraft_theme as theme;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Dialog {
+    Grid,
+    Units,
+    Time,
+}
+
+impl Dialog {
+    fn from_action(key: &str) -> Option<Self> {
+        match key {
+            "Grid and Snap Settings" => Some(Self::Grid),
+            "Units Setup..." => Some(Self::Units),
+            "Time Configuration" => Some(Self::Time),
+            _ => None,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Grid => "Grid and Snap Settings",
+            Self::Units => "Units Setup...",
+            Self::Time => "Time Configuration",
+        }
+    }
+}
+
+const SNAP_TABS: &[&str] = &["Snaps", "Options", "Home Grid", "User Grids"];
+const SNAP_TYPES: &[&str] = &["Grid Points", "Grid Lines", "Vertex", "Edge", "Midpoint", "Endpoint", "Face", "Center", "Pivot", "Perpendicular", "Tangent"];
+const DISPLAY_UNITS: &[&str] = &["Generic Units", "Metric", "US Standard"];
+const METRIC: &[&str] = &["Millimeters", "Centimeters", "Meters", "Kilometers"];
+const IMPERIAL: &[&str] = &["Inches", "Feet", "Miles"];
+const SYSTEM_UNITS: &[&str] = &["Inches", "Feet", "Miles", "Millimeters", "Centimeters", "Meters", "Kilometers"];
+const RATES: &[&str] = &["NTSC", "PAL", "Film", "Custom"];
+const TIME_DISPLAY: &[&str] = &["Frames", "SMPTE", "Frame:Ticks", "MIN:SEC:TICKS"];
+const SPEEDS: &[&str] = &["1/4x", "1/2x", "1x", "2x", "4x"];
+
+#[derive(Clone)]
+struct GridSettings {
+    snaps: [bool; 11],
+    angle: f64,
+    percent: f64,
+    radius: i32,
+    axis_constraints: bool,
+    spacing: f64,
+    major: i32,
+    extent: i32,
+    inhibit: bool,
+    world_space: bool,
+}
+
+impl Default for GridSettings {
+    fn default() -> Self {
+        Self {
+            snaps: [true, false, false, false, false, false, false, false, false, false, false],
+            angle: 5.0, percent: 10.0, radius: 10, axis_constraints: false,
+            spacing: 10.0, major: 10, extent: 7, inhibit: false, world_space: true,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct UnitSettings {
+    display: usize,
+    metric: usize,
+    imperial: usize,
+    system: usize,
+    scale: f64,
+    respect: bool,
+}
+
+impl Default for UnitSettings {
+    fn default() -> Self {
+        Self { display: 0, metric: 1, imperial: 0, system: 0, scale: 1.0, respect: true }
+    }
+}
+
+#[derive(Clone)]
+struct TimeSettings {
+    rate: usize,
+    custom_fps: i32,
+    display: usize,
+    real_time: bool,
+    active_only: bool,
+    looped: bool,
+    speed: usize,
+    start: i32,
+    end: i32,
+}
+
+impl Default for TimeSettings {
+    fn default() -> Self {
+        Self { rate: 0, custom_fps: 30, display: 0, real_time: true, active_only: true, looped: true, speed: 2, start: 0, end: 100 }
+    }
+}
+
+#[derive(Clone, Default)]
+struct Settings {
+    grid: GridSettings,
+    units: UnitSettings,
+    time: TimeSettings,
+}
+
+#[derive(Default)]
+pub(crate) struct Dialogs {
+    active: Option<Dialog>,
+    grid_tab: usize,
+    system_units: bool,
+    saved: Settings,
+    draft: Settings,
+}
+
+fn choices(ui: &mut egui::Ui, locale: Locale, value: &mut usize, labels: &[&str]) {
+    ui.horizontal_wrapped(|ui| {
+        for (index, key) in labels.iter().enumerate() {
+            ui.radio_value(value, index, locale.text(key));
+        }
+    });
+}
+
+fn combo(ui: &mut egui::Ui, locale: Locale, id: &str, value: &mut usize, labels: &[&str]) {
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(locale.text(labels[*value]))
+        .show_ui(ui, |ui| {
+            for (index, key) in labels.iter().enumerate() {
+                ui.selectable_value(value, index, locale.text(key));
+            }
+        });
+}
+
+fn decimal(ui: &mut egui::Ui, locale: Locale, label: &str, value: &mut f64, min: f64, max: f64) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(locale.text(label));
+        ui.add_sized([theme::DIALOG_NUMBER_WIDTH, theme::PRIMITIVE_BUTTON_HEIGHT],
+            egui::DragValue::new(value).range(min..=max).speed(theme::PARAMETER_SPEED));
+    });
+}
+
+fn integer(ui: &mut egui::Ui, locale: Locale, label: &str, value: &mut i32, min: i32, max: i32) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(locale.text(label));
+        ui.add_sized([theme::DIALOG_NUMBER_WIDTH, theme::PRIMITIVE_BUTTON_HEIGHT],
+            egui::DragValue::new(value).range(min..=max));
+    });
+}
+
+impl Dialogs {
+    pub(crate) fn is_open(&self) -> bool {
+        self.active.is_some()
+    }
+
+    pub(crate) fn open_action(&mut self, key: &str) -> bool {
+        let Some(dialog) = Dialog::from_action(key) else { return false; };
+        if self.active != Some(dialog) {
+            self.draft = self.saved.clone();
+            self.active = Some(dialog);
+            self.system_units = false;
+        }
+        true
+    }
+
+    fn finish(&mut self, accept: bool) {
+        if accept {
+            self.saved = self.draft.clone();
+        }
+        self.active = None;
+    }
+
+    fn grid(&mut self, ui: &mut egui::Ui, locale: Locale) {
+        ui.horizontal_wrapped(|ui| {
+            for (index, key) in SNAP_TABS.iter().enumerate() {
+                ui.selectable_value(&mut self.grid_tab, index, locale.text(key));
+            }
+        });
+        ui.separator();
+        let s = &mut self.draft.grid;
+        match self.grid_tab {
+            0 => {
+                ui.label(locale.text("Standard"));
+                egui::Grid::new("snap_types").num_columns(2).show(ui, |ui| {
+                    for (index, key) in SNAP_TYPES.iter().enumerate() {
+                        ui.checkbox(&mut s.snaps[index], locale.text(key));
+                        if index % 2 == 1 { ui.end_row(); }
+                    }
+                    ui.end_row();
+                });
+                ui.horizontal(|ui| {
+                    if ui.button(locale.text("Clear All")).clicked() { s.snaps.fill(false); }
+                    if ui.button(locale.text("Select All")).clicked() { s.snaps.fill(true); }
+                });
+            }
+            1 => {
+                decimal(ui, locale, "Angle", &mut s.angle, 0.01, 360.0);
+                decimal(ui, locale, "Percent", &mut s.percent, 0.01, 100.0);
+                integer(ui, locale, "Snap Radius", &mut s.radius, 1, 100);
+                ui.checkbox(&mut s.axis_constraints, locale.text("Use Axis Constraints"));
+            }
+            2 => {
+                decimal(ui, locale, "Grid Spacing", &mut s.spacing, 0.001, 1000000.0);
+                integer(ui, locale, "Major Lines Every Nth Grid Line", &mut s.major, 1, 1000);
+                integer(ui, locale, "Perspective View Grid Extent", &mut s.extent, 1, 1000);
+                ui.checkbox(&mut s.inhibit, locale.text("Inhibit Grid Subdivision Below Grid Spacing"));
+            }
+            _ => {
+                ui.label(locale.text("AutoGrid"));
+                ui.radio_value(&mut s.world_space, true, locale.text("World Space"));
+                ui.radio_value(&mut s.world_space, false, locale.text("Object Space"));
+            }
+        }
+    }
+
+    fn units(&mut self, ui: &mut egui::Ui, locale: Locale) {
+        let s = &mut self.draft.units;
+        if ui.button(locale.text("System Unit Setup")).clicked() {
+            self.system_units = !self.system_units;
+        }
+        if self.system_units {
+            ui.group(|ui| {
+                ui.strong(locale.text("System Unit Scale"));
+                decimal(ui, locale, "Unit Scale", &mut s.scale, 0.000001, 1000000.0);
+                combo(ui, locale, "system_unit", &mut s.system, SYSTEM_UNITS);
+                ui.checkbox(&mut s.respect, locale.text("Respect System Units in Files"));
+            });
+        }
+        ui.group(|ui| {
+            ui.strong(locale.text("Display Unit Scale"));
+            for (index, key) in DISPLAY_UNITS.iter().enumerate() {
+                ui.radio_value(&mut s.display, index, locale.text(key));
+                if index == 1 {
+                    ui.add_enabled_ui(s.display == 1, |ui| combo(ui, locale, "metric", &mut s.metric, METRIC));
+                } else if index == 2 {
+                    ui.add_enabled_ui(s.display == 2, |ui| combo(ui, locale, "imperial", &mut s.imperial, IMPERIAL));
+                }
+            }
+        });
+    }
+
+    fn time(&mut self, ui: &mut egui::Ui, locale: Locale) {
+        let s = &mut self.draft.time;
+        ui.group(|ui| {
+            ui.strong(locale.text("Frame Rate"));
+            choices(ui, locale, &mut s.rate, RATES);
+            ui.add_enabled_ui(s.rate == 3, |ui| integer(ui, locale, "FPS", &mut s.custom_fps, 1, 240));
+        });
+        ui.group(|ui| {
+            ui.strong(locale.text("Time Display"));
+            choices(ui, locale, &mut s.display, TIME_DISPLAY);
+        });
+        ui.group(|ui| {
+            ui.strong(locale.text("Playback"));
+            ui.checkbox(&mut s.real_time, locale.text("Real Time"));
+            ui.checkbox(&mut s.active_only, locale.text("Active Viewport Only"));
+            ui.checkbox(&mut s.looped, locale.text("Loop"));
+            choices(ui, locale, &mut s.speed, SPEEDS);
+        });
+        ui.group(|ui| {
+            ui.strong(locale.text("Animation"));
+            integer(ui, locale, "Start Time", &mut s.start, -100000, s.end);
+            integer(ui, locale, "End Time", &mut s.end, s.start, 100000);
+            ui.label(format!("{}: {}", locale.text("Length"), s.end - s.start));
+        });
+    }
+
+    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale) {
+        let Some(dialog) = self.active else { return; };
+        if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.finish(false);
+            return;
+        }
+        let mut open = true;
+        let mut accept = None;
+        egui::Window::new(locale.text(dialog.title()))
+            .id(egui::Id::new("settings_dialog"))
+            .open(&mut open)
+            .collapsible(false)
+            .default_width(theme::DIALOG_WIDTH)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() * theme::DIALOG_HEIGHT_FRACTION).max(1.0)).show(ui, |ui| {
+                    match dialog {
+                        Dialog::Grid => self.grid(ui, locale),
+                        Dialog::Units => self.units(ui, locale),
+                        Dialog::Time => self.time(ui, locale),
+                    }
+                    ui.separator();
+                    ui.weak(locale.text("Session settings only"));
+                    ui.horizontal(|ui| {
+                        if ui.button(locale.text("OK")).clicked() { accept = Some(true); }
+                        if ui.button(locale.text("Cancel")).clicked() { accept = Some(false); }
+                    });
+                });
+            });
+        if let Some(value) = accept {
+            self.finish(value);
+        } else if !open {
+            self.finish(false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_commit_and_cancel_are_transactional() {
+        let mut dialogs = Dialogs::default();
+        assert!(dialogs.open_action("Grid and Snap Settings"));
+        dialogs.draft.grid.spacing = 25.0;
+        dialogs.finish(false);
+        assert!(dialogs.open_action("Grid and Snap Settings"));
+        assert_eq!(dialogs.draft.grid.spacing, 10.0);
+        dialogs.draft.grid.spacing = 25.0;
+        dialogs.finish(true);
+        assert!(dialogs.open_action("Units Setup..."));
+        assert_eq!(dialogs.draft.grid.spacing, 25.0);
+        assert_eq!(dialogs.draft.units.scale, 1.0);
+        dialogs.finish(false);
+        assert!(!dialogs.is_open());
+        assert!(!dialogs.open_action("Render"));
+    }
+
+    #[test]
+    fn time_defaults_and_catalogs_are_valid() {
+        let s = TimeSettings::default();
+        assert_eq!((s.start, s.end, s.custom_fps), (0, 100, 30));
+        for key in SNAP_TABS.iter().chain(SNAP_TYPES).chain(DISPLAY_UNITS).chain(METRIC).chain(IMPERIAL).chain(SYSTEM_UNITS).chain(RATES).chain(TIME_DISPLAY).chain(SPEEDS) {
+            assert!(Locale::Es.has_translation(key), "{key}");
+        }
+    }
+}

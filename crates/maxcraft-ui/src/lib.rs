@@ -8,6 +8,7 @@ mod menus;
 mod quad_menu;
 mod ribbon;
 mod scene_explorer;
+mod settings_dialogs;
 mod timeline;
 mod viewport_controls;
 mod viewport_preview;

@@ -117,6 +117,11 @@ pub const RIBBON_TOOLS_PER_ROW: usize = 6;
 pub const PARAMETER_WIDTH: f32 = 66.0;
 pub const PARAMETER_SPEED: f64 = 0.1;
 
+// Provisional settings dialog metrics.
+pub const DIALOG_WIDTH: f32 = 400.0;
+pub const DIALOG_NUMBER_WIDTH: f32 = 76.0;
+pub const DIALOG_HEIGHT_FRACTION: f32 = 0.75;
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

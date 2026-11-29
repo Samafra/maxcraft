@@ -126,3 +126,7 @@ User screenshot shows Ribbon minimized to panel titles with Polygon Modeling pop
 ## Remaining command panels
 
 User screenshot shows Box draft fields, AutoGrid and intact viewports. User reported successful check/test/Clippy in previous validation; Cargo.lock now tracked. Added five empty-scene panels and layout regression test, no engines. Local validation pending. No Actions.
+
+## Settings dialogs increment
+
+User screenshot confirms Hierarchy > Pivot, disabled controls and visible viewports. Added three session-only settings windows and regression test. See [dialog inventory](dialog-inventory.md). No engine or existing palette changes; local validation pending.

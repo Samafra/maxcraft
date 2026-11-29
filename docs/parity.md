@@ -63,3 +63,7 @@ See [command panel inventory](command-panel-inventory.md). Partial object catalo
 ## Command Panel continuation
 
 Six tabs have initial UI catalogs. Full selected-object behavior, all rollouts, exact layout and factory parity remain pending.
+
+## Settings dialogs increment
+
+Three initial settings windows; see [dialog inventory](dialog-inventory.md). Exact factory behavior and layout, further windows and engine integration pending.

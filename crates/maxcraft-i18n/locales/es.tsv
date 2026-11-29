@@ -683,3 +683,64 @@ More...	Más...
 Sets	Conjuntos
 Utility not implemented	Utilidad no implementada
 Reset Selected	Restablecer selección
+Snaps	Ajustes
+Options	Opciones
+Home Grid	Rejilla inicial
+User Grids	Rejillas de usuario
+Grid Points	Puntos de rejilla
+Grid Lines	Líneas de rejilla
+Midpoint	Punto medio
+Endpoint	Punto final
+Face	Cara
+Perpendicular	Perpendicular
+Tangent	Tangente
+Generic Units	Unidades genéricas
+Metric	Métrico
+US Standard	Estándar estadounidense
+Millimeters	Milímetros
+Centimeters	Centímetros
+Meters	Metros
+Kilometers	Kilómetros
+Inches	Pulgadas
+Feet	Pies
+Miles	Millas
+NTSC	NTSC
+PAL	PAL
+Film	Cine
+Custom	Personalizado
+Frames	Fotogramas
+SMPTE	SMPTE
+Frame:Ticks	Fotograma:ticks
+MIN:SEC:TICKS	MIN:SEG:TICKS
+1/4x	1/4x
+1/2x	1/2x
+1x	1x
+2x	2x
+4x	4x
+Clear All	Borrar todo
+Angle	Ángulo
+Percent	Porcentaje
+Snap Radius	Radio de ajuste
+Use Axis Constraints	Usar restricciones de eje
+Grid Spacing	Espaciado de rejilla
+Major Lines Every Nth Grid Line	Líneas principales cada N líneas
+Perspective View Grid Extent	Extensión de rejilla en perspectiva
+Inhibit Grid Subdivision Below Grid Spacing	Impedir subdivisión inferior al espaciado
+World Space	Espacio global
+Object Space	Espacio del objeto
+System Unit Setup	Configurar unidades del sistema
+System Unit Scale	Escala de unidades del sistema
+Unit Scale	Escala de unidad
+Respect System Units in Files	Respetar unidades del sistema en archivos
+Display Unit Scale	Escala de unidades de visualización
+Frame Rate	Frecuencia de fotogramas
+FPS	FPS
+Time Display	Visualización del tiempo
+Playback	Reproducción
+Real Time	Tiempo real
+Active Viewport Only	Solo visor activo
+Loop	Bucle
+Start Time	Tiempo inicial
+End Time	Tiempo final
+Session settings only	Solo ajustes de sesión
+OK	Aceptar

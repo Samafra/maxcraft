@@ -34,6 +34,7 @@ pub struct Workspace {
     geometry_group: &'static str,
     create_drafts: crate::create_panel::CreateDrafts,
     other_panels: crate::command_panels::Panels,
+    dialogs: crate::settings_dialogs::Dialogs,
     object_color: [u8; 3],
 }
 
@@ -59,6 +60,7 @@ impl Workspace {
             geometry_group: "Standard Primitives", object_color: theme::OBJECT_COLOR,
             create_drafts: crate::create_panel::CreateDrafts::default(),
             other_panels: crate::command_panels::Panels::default(),
+            dialogs: crate::settings_dialogs::Dialogs::default(),
         }
     }
 
@@ -75,6 +77,10 @@ impl Workspace {
 
     fn dispatch(&mut self, label: &'static str) {
         if !crate::menu_ui::enabled(label) { return; }
+        if self.dialogs.open_action(label) {
+            self.pending_action = None;
+            return;
+        }
         if self.toolbar.menu_action(label) {
             return;
         }
@@ -334,7 +340,7 @@ impl Workspace {
         painter.rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(theme::VIEW_BORDER, border), egui::StrokeKind::Inside);
         crate::viewport_preview::draw_axes(&painter, rect, kind.preview_index());
         if let (true, Some(point)) = (
-            !self.quad.is_open() && !self.search.open && response.secondary_clicked(),
+            !self.dialogs.is_open() && !self.quad.is_open() && !self.search.open && response.secondary_clicked(),
             response.interact_pointer_pos(),
         ) {
             let below_labels = point.y > rect.top() + theme::VIEW_MENU_HEIGHT;
@@ -424,7 +430,7 @@ impl Workspace {
 impl Workspace {
     fn render(&mut self, ctx: &egui::Context) -> Rect {
         let locale = self.locale;
-        let menu_open = self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
+        let menu_open = self.dialogs.is_open() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
         if !self.search.open && !menu_open {
             self.toolbar.shortcuts(ctx);
         }
@@ -509,7 +515,7 @@ impl Workspace {
                         }
                     }
                     if crate::icons::button(ui, "Time Configuration", locale.text("Time Configuration"), false, Vec2::splat(theme::NAV_BUTTON_SIZE)).clicked() {
-                        self.pending("Time Configuration");
+                        self.dispatch("Time Configuration");
                     }
                 },
             );
@@ -572,6 +578,7 @@ impl Workspace {
         if let Some(action) = self.search.show(ctx, locale) {
             self.dispatch(action);
         }
+        self.dialogs.show(ctx, locale);
         rect
     }
 }
@@ -617,6 +624,35 @@ mod tests {
                         });
                     });
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn settings_dialog_dispatch_preserves_viewport_layout() {
+        for locale in Locale::ALL {
+            let ctx = egui::Context::default();
+            theme::apply(&ctx);
+            let mut workspace = Workspace::initial();
+            workspace.locale = locale;
+            let size = Vec2::new(1024.0, 720.0);
+            let mut baseline = Rect::NOTHING;
+            for frame in 0..32 {
+                if frame == 10 { workspace.dispatch("Grid and Snap Settings"); }
+                if frame == 17 { workspace.dispatch("Units Setup..."); }
+                if frame == 24 { workspace.dispatch("Time Configuration"); }
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    events: vec![egui::Event::PointerMoved(Pos2::new(500.0, 300.0 + frame as f32))],
+                    ..Default::default()
+                };
+                let mut rect = Rect::NOTHING;
+                let _ = ctx.run(input, |ctx| { rect = workspace.render(ctx); });
+                if frame == 8 { baseline = rect; }
+                if frame > 8 {
+                    assert!((rect.size() - baseline.size()).length() <= 2.0);
+                }
+                if frame >= 10 { assert!(workspace.dialogs.is_open()); }
             }
         }
     }
