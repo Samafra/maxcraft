@@ -309,3 +309,109 @@ Slate Material Editor	Editor de materiales por nodos
 Render Production	Render de producción
 Render Iterative	Render iterativo
 ActiveShade	Sombreado interactivo
+Save Incremental (+)	Guardar incremental (+)
+References	Referencias
+Inherit Container	Heredar contenedor
+XRef Objects	Objetos XRef
+XRef Scene	Escena XRef
+Asset Tracking	Seguimiento de recursos
+Project	Proyecto
+Automatic switch	Cambio automático
+Recent Projects	Proyectos recientes
+Set Active Project...	Establecer proyecto activo...
+Create Empty...	Crear vacío...
+Create Default...	Crear predeterminado...
+Create from Current	Crear desde el actual
+Configure User Paths	Configurar rutas de usuario
+Properties	Propiedades
+File Properties...	Propiedades de archivo...
+Summary Info...	Información resumida...
+Window	Ventana
+Crossing	Cruce
+Hedra	Hedro
+Torus Knot	Nudo toroidal
+Chamfer Box	Caja biselada
+Chamfer Cylinder	Cilindro biselado
+Oil Tank	Depósito
+Capsule	Cápsula
+Spindle	Husillo
+L-Ext	Extrusión en L
+Gengon	Polígono generalizado
+C-Ext	Extrusión en C
+RingWave	Onda anular
+Hose	Manguera
+Prism	Prisma
+Patch Select	Seleccionar parches
+Spline Select	Seleccionar splines
+Point Select	Seleccionar puntos
+Surface Select	Seleccionar superficies
+Cap Holes	Tapar agujeros
+Chamfer	Biselar
+Boolean	Booleana
+Conform	Conformar
+Edit Normals	Editar normales
+Edit Patch	Editar parches
+MeshSmooth	Suavizado de malla
+Optimize	Optimizar
+ProOptimizer	Optimizador avanzado
+Quadify Mesh	Convertir malla en cuadrángulos
+Relax	Relajar
+Slice	Cortar
+Tessellate	Teselar
+Vertex Weld	Soldar vértices
+Weighted Normals	Normales ponderadas
+Melt	Derretir
+Noise Plus	Ruido avanzado
+Push	Empujar
+Ripple	Ondulación
+Spherify	Esferizar
+Squeeze	Comprimir
+Wave	Onda
+Displace	Desplazar
+XForm	Transformación XForm
+Free-Form Deformation	Deformación de forma libre
+FFD 2x2x2	FFD 2x2x2
+FFD 3x3x3	FFD 3x3x3
+FFD 4x4x4	FFD 4x4x4
+FFD Box	FFD caja
+FFD Cylinder	FFD cilindro
+Surface Modeling	Modelado de superficies
+Extrude	Extruir
+Bevel	Bisel
+Bevel Profile	Perfil de bisel
+Face Extrude	Extruir caras
+Lathe	Torno
+Lattice	Celosía
+Sweep	Barrido
+CrossSection	Sección transversal
+Spline Editing	Edición de splines
+Edit Spline	Editar splines
+Spline Chamfer	Bisel de spline
+Normalize Spline	Normalizar spline
+Renderable Spline	Spline renderizable
+Spline Mirror	Simetría de spline
+Spline Relax	Relajar spline
+MapScaler	Escalador de mapa
+Projection	Proyección
+Material Modifiers	Modificadores de material
+Material	Material
+MaterialByElement	Material por elemento
+VertexPaint	Pintura de vértices
+Skin Morph	Deformación de piel
+Skin Wrap	Envoltura de piel
+Skin Wrap Patch	Envoltura de piel por parches
+Flex	Flexión
+Point Cache	Caché de puntos
+Spline IK Control	Control IK de spline
+Position Controllers	Controladores de posición
+Spring	Resorte
+Attachment Constraint	Restricción de vinculación
+Path Constraint	Restricción de trayectoria
+Position Constraint	Restricción de posición
+Surface Constraint	Restricción de superficie
+Rotation Controllers	Controladores de rotación
+Orientation Constraint	Restricción de orientación
+LookAt Constraint	Restricción de orientación a objetivo
+Link Constraint	Restricción de enlace
+Wire Parameters	Conectar parámetros
+Parameter Wiring Dialog	Diálogo de conexión de parámetros

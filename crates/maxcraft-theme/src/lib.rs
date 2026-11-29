@@ -92,6 +92,9 @@ pub const PREVIEW_FPS: f64 = 30.0;
 
 pub const SELECTION_NAME_WIDTH: f32 = 120.0;
 
+pub const FLYOUT_ARROW_HALF_WIDTH: f32 = 3.0;
+pub const FLYOUT_ARROW_HALF_HEIGHT: f32 = 2.0;
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

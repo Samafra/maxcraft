@@ -39,3 +39,7 @@ Pointer-only shrink regression and compact color row accepted by the user. Viewp
 ## Explorer and timeline increment
 
 Initial Explorer filter/search/mode UI and interactive preview frame slider, ruler and playback counter. Scene queries, hierarchy data, layer editing, keyframes, animation playback, docking and full factory control inventory remain pending. Exact visual parity unverified.
+
+## Main menu increment 1
+
+See [menu inventory](menu-inventory.md). Expanded source catalog, not a verified complete 2027 factory menu. Local compilation, Clippy, tests, native interaction and exact visual comparison remain pending.
