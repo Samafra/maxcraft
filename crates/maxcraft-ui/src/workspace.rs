@@ -1,4 +1,5 @@
 use crate::menus::{self, Entry};
+use crate::viewport_controls::{self, CubeVisibility, ViewKind, ViewState};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
@@ -13,7 +14,8 @@ pub struct Workspace {
     ribbon: bool,
     commands: bool,
     track: bool,
-    grid: bool,
+    views: [ViewState; 4],
+    cube_visibility: CubeVisibility,
     frame: i32,
     auto_key: bool,
     set_key: bool,
@@ -39,7 +41,8 @@ impl Workspace {
         Self {
             panel: 0, category: 0, primitive: None, active_view: 3,
             maximized: false, scene: true, ribbon: false, commands: true,
-            track: true, grid: true, frame: 0, auto_key: false, set_key: false,
+            track: true, views: ViewKind::ALL.map(ViewState::new), cube_visibility: CubeVisibility::Active,
+            frame: 0, auto_key: false, set_key: false,
             coords: [0.0; 3], locale: Locale::default(), pending_action: None,
             object_name: String::new(), selected_tool: "Select",
             main_toolbar: true, selection_filter: "All", coordinate_system: "View",
@@ -65,7 +68,7 @@ impl Workspace {
             "Main Toolbar" => self.main_toolbar = !self.main_toolbar,
             "Command Panel" => self.commands = !self.commands,
             "Track Bar" => self.track = !self.track,
-            "Show Grids" => self.grid = !self.grid,
+            "Show Grids" => self.views[self.active_view].grid = !self.views[self.active_view].grid,
             "Auto Key" => self.auto_key = !self.auto_key,
             "Set Key" => self.set_key = !self.set_key,
             _ => self.pending(label),
@@ -190,9 +193,88 @@ impl Workspace {
         }
     }
 
+    fn viewport_menus(&mut self, ui: &mut egui::Ui, index: usize) {
+        let locale = self.locale;
+        let label = |key: &str| egui::RichText::new(format!("[{}]", locale.text(key))).size(theme::VIEW_LABEL_SIZE);
+        ui.spacing_mut().item_spacing.x = theme::VIEW_MENU_GAP;
+        ui.spacing_mut().button_padding = Vec2::new(theme::VIEW_MENU_PADDING, 0.0);
+        ui.visuals_mut().button_frame = false;
+        let general = ui.menu_button(label("+"), |ui| {
+            self.active_view = index;
+            let key = if self.maximized { "Minimize Viewport" } else { "Maximize Viewport" };
+            if ui.button(locale.text(key)).clicked() {
+                self.maximized = !self.maximized;
+                ui.close_menu();
+            }
+            ui.checkbox(&mut self.views[index].grid, locale.text("Show Grids"));
+            ui.menu_button(locale.text("Orientation Cube"), |ui| {
+                for (key, value) in [
+                    ("Hide Orientation Cube", CubeVisibility::Hidden),
+                    ("Show for Active View", CubeVisibility::Active),
+                    ("Show for All Views", CubeVisibility::All),
+                ] {
+                    if ui.selectable_value(&mut self.cube_visibility, value, locale.text(key)).clicked() {
+                        ui.close_menu();
+                    }
+                }
+                if ui.button(locale.text("Home")).clicked() {
+                    self.views[index].reset_home();
+                    ui.close_menu();
+                }
+                if ui.button(locale.text("Set Current View as Home")).clicked() {
+                    self.views[index].home = self.views[index].kind;
+                    ui.close_menu();
+                }
+            });
+            ui.separator();
+            for key in ["Disable Viewport", "SteeringWheels", "Create Preview", "Configure Viewports", "2D Pan Zoom Mode"] {
+                if ui.button(locale.text(key)).clicked() {
+                    self.pending(key);
+                    ui.close_menu();
+                }
+            }
+        });
+        if general.response.clicked() { self.active_view = index; }
+        let pov = ui.menu_button(label(self.views[index].kind.label()), |ui| {
+            self.active_view = index;
+            for kind in ViewKind::ALL {
+                if ui.selectable_label(self.views[index].kind == kind, locale.text(kind.label())).clicked() {
+                    self.views[index].set_kind(kind);
+                    ui.close_menu();
+                }
+            }
+            for key in ["Bottom", "Back", "Right", "Orthographic", "Cameras"] {
+                if ui.button(locale.text(key)).clicked() {
+                    self.pending(key);
+                    ui.close_menu();
+                }
+            }
+        });
+        if pov.response.clicked() { self.active_view = index; }
+        let preset = ui.menu_button(label(self.views[index].preset), |ui| {
+            self.active_view = index;
+            for key in viewport_controls::PRESETS {
+                if ui.selectable_value(&mut self.views[index].preset, *key, locale.text(key)).clicked() {
+                    self.pending(key);
+                    ui.close_menu();
+                }
+            }
+        });
+        if preset.response.clicked() { self.active_view = index; }
+        let shading = ui.menu_button(label(self.views[index].shading), |ui| {
+            self.active_view = index;
+            for key in viewport_controls::SHADING {
+                if ui.selectable_value(&mut self.views[index].shading, *key, locale.text(key)).clicked() {
+                    self.pending(key);
+                    ui.close_menu();
+                }
+            }
+        });
+        if shading.response.clicked() { self.active_view = index; }
+    }
+
     fn draw_view(&mut self, ui: &mut egui::Ui, rect: Rect, index: usize) {
         let locale = self.locale;
-        let names = ["Top", "Front", "Left", "Perspective"];
         let response = ui.interact(rect, ui.id().with(("viewport", index)), egui::Sense::click());
         if response.clicked() || response.secondary_clicked() { self.active_view = index; }
         if response.double_clicked() {
@@ -200,9 +282,10 @@ impl Workspace {
             self.maximized = !self.maximized;
         }
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, if index == 3 { theme::VIEW_PERSPECTIVE } else { theme::VIEW_ORTHOGRAPHIC });
-        if self.grid && rect.width() > 40.0 && rect.height() > 40.0 {
-            crate::viewport_preview::draw_grid(&painter, rect, index);
+        let kind = self.views[index].kind;
+        painter.rect_filled(rect, 0.0, if kind == ViewKind::Perspective { theme::VIEW_PERSPECTIVE } else { theme::VIEW_ORTHOGRAPHIC });
+        if self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
+            crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index());
         }
         let border = if self.active_view != index {
             theme::INACTIVE_BORDER
@@ -212,17 +295,52 @@ impl Workspace {
             theme::ACTIVE_BORDER
         };
         painter.rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(theme::VIEW_BORDER, border), egui::StrokeKind::Inside);
-        let label = format!("[+] [{}] [{}] [{}]", locale.text(names[index]), locale.text("Standard"),
-            locale.text(if index == 3 { "Default Shading" } else { "Wireframe" }));
-        painter.text(rect.left_top() + Vec2::new(7.0, 5.0), egui::Align2::LEFT_TOP,
-            label, egui::FontId::proportional(theme::VIEW_LABEL_SIZE), theme::TEXT);
-        crate::viewport_preview::draw_axes(&painter, rect, index);
+        crate::viewport_preview::draw_axes(&painter, rect, kind.preview_index());
         response.context_menu(|ui| {
             for name in ["Move", "Rotate", "Scale", "Object Properties", "Hide Selection"] {
                 if ui.button(locale.text(name)).clicked() { self.pending(name); ui.close_menu(); }
             }
         });
+        // Detached child: overlay widgets must not advance or resize the central layout.
+        let menu_bounds = Rect::from_min_max(
+            rect.left_top() + Vec2::new(theme::VIEW_MENU_INSET, theme::VIEW_MENU_INSET),
+            Pos2::new(rect.right() - theme::VIEW_MENU_INSET, rect.top() + theme::VIEW_MENU_HEIGHT),
+        );
+        if menu_bounds.width() > 0.0 && menu_bounds.height() > 0.0 {
+            let mut overlay = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(("viewport_labels", index))
+                    .max_rect(menu_bounds)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            overlay.set_clip_rect(rect.intersect(ui.clip_rect()));
+            self.viewport_menus(&mut overlay, index);
+        }
+        if self.cube_visibility.visible(self.active_view == index)
+            && viewport_controls::orientation_cube(ui, rect, index, locale, &mut self.views[index])
+        {
+            self.active_view = index;
+        }
     }
+
+    fn navigation(&mut self, ui: &mut egui::Ui) {
+        let keys = viewport_controls::NAVIGATION;
+        let width = keys.len() as f32 * (theme::NAV_BUTTON_SIZE + ui.spacing().item_spacing.x);
+        ui.add_space((ui.available_width() - width).max(0.0));
+        for key in keys {
+            let label = if *key == "Field of View" && self.views[self.active_view].kind != ViewKind::Perspective {
+                "Zoom Region"
+            } else { key };
+            if crate::icons::button(ui, label, self.locale.text(label), *key == "Maximize Viewport" && self.maximized, Vec2::splat(theme::NAV_BUTTON_SIZE)).clicked() {
+                if *key == "Maximize Viewport" {
+                    self.maximized = !self.maximized;
+                } else {
+                    self.pending(label);
+                }
+            }
+        }
+    }
+
 }
 
 impl Workspace {
@@ -235,7 +353,7 @@ impl Workspace {
                 self.maximized = !self.maximized;
             }
             if ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::G)) {
-                self.grid = !self.grid;
+                self.views[self.active_view].grid = !self.views[self.active_view].grid;
             }
         }
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
@@ -339,7 +457,7 @@ impl Workspace {
                 if ui.button("<").clicked() { self.frame = (self.frame - 1).max(0); }
                 if ui.button(">").clicked() { self.frame = (self.frame + 1).min(100); }
                 if ui.button(">|").clicked() { self.frame = 100; }
-                if ui.button(locale.text("Maximize Viewport")).clicked() { self.maximized = !self.maximized; }
+                self.navigation(ui);
             });
         });
         if self.scene {

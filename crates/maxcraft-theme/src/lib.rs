@@ -63,6 +63,23 @@ pub const COMMAND_MAX_WIDTH: f32 = 420.0;
 pub const COMMAND_MAX_FRACTION: f32 = 0.45;
 pub const OBJECT_COLOR: [u8; 3] = [128, 170, 200];
 
+// Provisional viewport overlay and navigation metrics.
+pub const VIEW_MENU_INSET: f32 = 5.0;
+pub const VIEW_MENU_HEIGHT: f32 = 24.0;
+pub const VIEW_MENU_GAP: f32 = 0.0;
+pub const VIEW_MENU_PADDING: f32 = 1.0;
+pub const NAV_BUTTON_SIZE: f32 = 24.0;
+pub const CUBE_SIZE: f32 = 66.0;
+pub const CUBE_MARGIN: f32 = 12.0;
+pub const CUBE_TOP_OFFSET: f32 = 30.0;
+pub const CUBE_LABEL_SIZE: f32 = 9.0;
+pub const CUBE_TOP: Color32 = Color32::from_gray(165);
+pub const CUBE_FRONT: Color32 = Color32::from_gray(125);
+pub const CUBE_SIDE: Color32 = Color32::from_gray(145);
+pub const CUBE_HOVER: Color32 = Color32::from_rgb(110, 170, 210);
+pub const CUBE_OUTLINE: Color32 = Color32::from_gray(72);
+pub const CUBE_TEXT: Color32 = Color32::from_gray(30);
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

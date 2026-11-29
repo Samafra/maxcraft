@@ -31,3 +31,7 @@ Palette, typography, icons, metrics, state colors and DPI behavior are unverifie
 ## 2026-11-29 baseline
 
 See [visual audit](visual-audit.md) for user-confirmed local compilation/tests/Clippy and the first graphical capture. Exact reference colors and metrics remain unverified.
+
+## Viewport controls increment
+
+Pointer-only shrink regression and compact color row accepted by the user. Viewport label menus, local grid state, original orientation pictogram and lower navigation buttons now have UI scaffolding; exact layout and new native behavior remain to be validated. Cameras, scene navigation, real shading, full cube rotation, remaining viewpoints and full command inventory are pending.
