@@ -32,6 +32,10 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
+        Self::initial()
+    }
+
+    fn initial() -> Self {
         Self {
             panel: 0, category: 0, primitive: None, active_view: 3,
             maximized: false, scene: true, ribbon: false, commands: true,
@@ -110,7 +114,7 @@ impl Workspace {
             ui.separator();
             if self.category == 0 {
                 egui::ComboBox::from_id_salt("geometry_group")
-                    .width(theme::GEOMETRY_SELECTOR_WIDTH)
+                    .width(theme::GEOMETRY_SELECTOR_WIDTH.min(ui.available_width()))
                     .selected_text(locale.text(self.geometry_group))
                     .show_ui(ui, |ui| {
                         for group in menus::GEOMETRY_GROUPS {
@@ -124,11 +128,13 @@ impl Workspace {
                     return;
                 }
                 egui::CollapsingHeader::new(locale.text("Object Type")).default_open(true).show(ui, |ui| {
+                    let button_width = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.0)
+                        .clamp(0.0, theme::PRIMITIVE_BUTTON_WIDTH);
                     egui::Grid::new("primitive_grid").num_columns(2).show(ui, |ui| {
                         for (i, name) in menus::PRIMITIVES.iter().enumerate() {
                             let fill = if self.primitive == Some(*name) { theme::SELECTION } else { theme::INACTIVE_WIDGET };
                             if ui.add_sized(
-                                [theme::PRIMITIVE_BUTTON_WIDTH, theme::PRIMITIVE_BUTTON_HEIGHT],
+                                [button_width, theme::PRIMITIVE_BUTTON_HEIGHT],
                                 egui::Button::new(locale.text(name)).fill(fill),
                             ).clicked() {
                                 self.primitive = Some(*name);
@@ -140,10 +146,17 @@ impl Workspace {
                     });
                 });
                 egui::CollapsingHeader::new(locale.text("Name and Color")).default_open(true).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let width = (ui.available_width() - theme::COLOR_CONTROL_RESERVE).max(theme::NAME_MIN_WIDTH);
-                        ui.add_sized([width, theme::PRIMITIVE_BUTTON_HEIGHT], egui::TextEdit::singleline(&mut self.object_name));
-                        ui.color_edit_button_srgb(&mut self.object_color).on_hover_text(locale.text("Object Color"));
+                    // Allocate the swatch and its spacing first. The text field
+                    // consumes only the remainder, including its own padding.
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.color_edit_button_srgb(&mut self.object_color)
+                            .on_hover_text(locale.text("Object Color"));
+                        let remaining = ui.available_width();
+                        if remaining >= theme::NAME_MIN_WIDTH {
+                            ui.add(egui::TextEdit::singleline(&mut self.object_name)
+                                .desired_width(remaining)
+                                .clip_text(true));
+                        }
                     });
                     ui.label(locale.text("No object selected"));
                 });
@@ -205,8 +218,8 @@ impl Workspace {
     }
 }
 
-impl eframe::App for Workspace {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+impl Workspace {
+    fn render(&mut self, ctx: &egui::Context) -> Rect {
         let locale = self.locale;
         if !ctx.wants_keyboard_input() {
             if ctx.input(|input| input.modifiers.alt && !input.modifiers.ctrl
@@ -323,10 +336,18 @@ impl eframe::App for Workspace {
             });
         });
         if self.scene {
-            egui::SidePanel::left("scene_explorer").default_width(theme::EXPLORER_WIDTH).resizable(true).show(ctx, |ui| {
+            let max_width = (ctx.available_rect().width() * theme::EXPLORER_MAX_FRACTION)
+                .clamp(0.0, theme::EXPLORER_MAX_WIDTH);
+            egui::SidePanel::left("scene_explorer")
+                .default_width(theme::EXPLORER_WIDTH.min(max_width))
+                .width_range(theme::EXPLORER_MIN_WIDTH.min(max_width)..=max_width)
+                .resizable(true).show(ctx, |ui| {
                 ui.heading(locale.text("Scene Explorer"));
                 ui.separator();
-                ui.label(format!("{}                         {}", locale.text("Name"), locale.text("Type")));
+                ui.columns(2, |columns| {
+                    columns[0].label(locale.text("Name"));
+                    columns[1].label(locale.text("Type"));
+                });
                 ui.weak(locale.text("Empty scene"));
                 ui.separator();
                 ui.label(locale.text("Viewport Layouts"));
@@ -335,8 +356,20 @@ impl eframe::App for Workspace {
             });
         }
         if self.commands {
-            egui::SidePanel::right("commands").default_width(theme::COMMAND_WIDTH).resizable(true).show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.command_panel(ui));
+            let max_width = (ctx.available_rect().width() * theme::COMMAND_MAX_FRACTION)
+                .clamp(0.0, theme::COMMAND_MAX_WIDTH);
+            egui::SidePanel::right("commands")
+                .default_width(theme::COMMAND_WIDTH.min(max_width))
+                .width_range(theme::COMMAND_MIN_WIDTH.min(max_width)..=max_width)
+                .resizable(true).show(ctx, |ui| {
+                let width = ui.available_width().max(0.0);
+                egui::ScrollArea::both()
+                    .max_width(width)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_max_width(width);
+                        self.command_panel(ui);
+                    });
             });
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
@@ -355,6 +388,54 @@ impl eframe::App for Workspace {
                     self.draw_view(ui, region, i);
                 }
             }
-        });
+            rect
+        }).inner
+    }
+}
+
+impl eframe::App for Workspace {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.render(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pointer_movement_does_not_shrink_central_viewports() {
+        for locale in Locale::ALL {
+            for size in [Vec2::new(1440.0, 900.0), Vec2::new(1024.0, 720.0)] {
+                let ctx = egui::Context::default();
+                theme::apply(&ctx);
+                let mut workspace = Workspace::initial();
+                workspace.locale = locale;
+                let mut baseline = None;
+                for frame in 0..80 {
+                    let pointer = Pos2::new(
+                        size.x * (0.12 + 0.84 * (frame % 17) as f32 / 16.0),
+                        size.y * (0.18 + 0.60 * (frame % 13) as f32 / 12.0),
+                    );
+                    let input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                        events: vec![egui::Event::PointerMoved(pointer)],
+                        ..Default::default()
+                    };
+                    let mut rect = Rect::NOTHING;
+                    let _ = ctx.run(input, |ctx| {
+                        rect = workspace.render(ctx);
+                    });
+                    assert!(rect.width() >= size.x * 0.30, "{locale:?} frame {frame}: {rect:?}");
+                    // Allow initial egui layout/scrollbar measurement to settle.
+                    if frame == 8 {
+                        baseline = Some(rect.width());
+                    } else if let Some(width) = baseline {
+                        assert!((rect.width() - width).abs() <= 2.0,
+                            "{locale:?} frame {frame}: baseline {width}, now {}", rect.width());
+                    }
+                }
+            }
+        }
     }
 }

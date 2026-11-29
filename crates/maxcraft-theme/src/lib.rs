@@ -52,8 +52,13 @@ pub const ICON_GAP: f32 = 2.0;
 pub const FILTER_WIDTH: f32 = 92.0;
 pub const COORDINATE_WIDTH: f32 = 88.0;
 pub const GEOMETRY_SELECTOR_WIDTH: f32 = 220.0;
-pub const COLOR_CONTROL_RESERVE: f32 = 32.0;
 pub const NAME_MIN_WIDTH: f32 = 40.0;
+pub const EXPLORER_MIN_WIDTH: f32 = 120.0;
+pub const EXPLORER_MAX_WIDTH: f32 = 320.0;
+pub const EXPLORER_MAX_FRACTION: f32 = 0.30;
+pub const COMMAND_MIN_WIDTH: f32 = 230.0;
+pub const COMMAND_MAX_WIDTH: f32 = 420.0;
+pub const COMMAND_MAX_FRACTION: f32 = 0.45;
 pub const OBJECT_COLOR: [u8; 3] = [128, 170, 200];
 
 pub fn apply(ctx: &Context) {
