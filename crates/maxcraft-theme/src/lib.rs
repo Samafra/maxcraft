@@ -144,6 +144,18 @@ pub const MATERIAL_NAV_HEIGHT: f32 = 100.0;
 pub const MATERIAL_WINDOW_WIDTH: f32 = 960.0;
 pub const MATERIAL_NODE_LIMIT: usize = 12;
 
+// Provisional graph and scripting editor geometry.
+pub const GRAPH_WINDOW_WIDTH: f32 = 840.0;
+pub const GRAPH_TREE_WIDTH: f32 = 175.0;
+pub const GRAPH_CANVAS_WIDTH: f32 = 560.0;
+pub const GRAPH_CANVAS_HEIGHT: f32 = 300.0;
+pub const GRAPH_STEP: f32 = 48.0;
+pub const GRAPH_LABEL_MARGIN: f32 = 24.0;
+pub const GRAPH_PAN_LIMIT: f32 = 100000.0;
+pub const SCRIPT_TAB_LIMIT: usize = 8;
+pub const SCRIPT_EDITOR_ROWS: usize = 14;
+pub const SCRIPT_LISTENER_ROWS: usize = 5;
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

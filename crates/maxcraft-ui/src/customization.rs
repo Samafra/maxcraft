@@ -83,6 +83,10 @@ fn matches_chord(modifiers: egui::Modifiers, alt: bool) -> bool {
 }
 
 impl Customization {
+    pub(crate) fn sync_hotkey_selection(&self, state: &mut EditorState) {
+        state.proposed = self.keys[state.selected_action];
+    }
+
     pub(crate) fn shortcut(&self, action: &str) -> &'static str {
         ACTIONS.iter().position(|key| *key == action).map_or("", |i| CHORDS[self.keys[i]].0)
     }
@@ -274,6 +278,20 @@ mod tests {
         assert!(c.assign(0, 2));
         assert_eq!(c.shortcut("Search Commands"), "M");
         assert_eq!(c.shortcut("Material Editor"), "");
+    }
+
+    #[test]
+    fn hotkey_selector_matches_saved_assignment_on_open() {
+        let mut c = Customization::default();
+        let mut state = EditorState::default();
+        c.sync_hotkey_selection(&mut state);
+        assert_eq!(state.proposed, 1);
+        assert!(c.assign(0, 10));
+        c.sync_hotkey_selection(&mut state);
+        assert_eq!(state.proposed, 10);
+        assert!(c.assign(0, 0));
+        c.sync_hotkey_selection(&mut state);
+        assert_eq!(state.proposed, 0);
     }
 
     #[test]

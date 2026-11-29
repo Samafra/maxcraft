@@ -15,6 +15,11 @@ enum Dialog {
     Interface,
     Menus,
     Hotkeys,
+    Curve,
+    Dope,
+    Schematic,
+    ScriptEditor,
+    ScriptListener,
 }
 
 impl Dialog {
@@ -30,6 +35,11 @@ impl Dialog {
             "Customize User Interface..." => Some(Self::Interface),
             "Menu Editor" => Some(Self::Menus),
             "Hotkey Editor" => Some(Self::Hotkeys),
+            "Track View - Curve Editor" | "Curve Editor" => Some(Self::Curve),
+            "Track View - Dope Sheet" => Some(Self::Dope),
+            "Schematic View" => Some(Self::Schematic),
+            "Script Editor" | "New Script" => Some(Self::ScriptEditor),
+            "Script Listener" => Some(Self::ScriptListener),
             _ => None,
         }
     }
@@ -46,6 +56,11 @@ impl Dialog {
             Self::Interface => "Customize User Interface...",
             Self::Menus => "Menu Editor",
             Self::Hotkeys => "Hotkey Editor",
+            Self::Curve => "Track View - Curve Editor",
+            Self::Dope => "Track View - Dope Sheet",
+            Self::Schematic => "Schematic View",
+            Self::ScriptEditor => "Script Editor",
+            Self::ScriptListener => "Script Listener",
         }
     }
 }
@@ -127,6 +142,8 @@ struct Settings {
     rendering: crate::render_dialogs::RenderDrafts,
     materials: crate::material_editors::MaterialDrafts,
     customization: crate::customization::Customization,
+    graph_editors: crate::graph_editors::GraphEditors,
+    script_editors: crate::script_editors::ScriptEditors,
 }
 
 #[derive(Default)]
@@ -188,6 +205,18 @@ impl Dialogs {
             self.draft = self.saved.clone();
             self.active = Some(dialog);
             self.system_units = false;
+            if dialog == Dialog::Hotkeys {
+                self.draft.customization.sync_hotkey_selection(&mut self.customization_editor);
+            }
+        }
+        match dialog {
+            Dialog::Curve => self.draft.graph_editors.set_mode(crate::graph_editors::GraphMode::Curve),
+            Dialog::Dope => self.draft.graph_editors.set_mode(crate::graph_editors::GraphMode::Dope),
+            Dialog::Schematic => self.draft.graph_editors.set_mode(crate::graph_editors::GraphMode::Schematic),
+            _ => {}
+        }
+        if key == "New Script" {
+            self.draft.script_editors.new_script();
         }
         match key {
             "Render Elements" => self.render_tab = 2,
@@ -335,9 +364,19 @@ impl Dialogs {
         let id = match (materials, self.compact_materials) {
             (true, true) => "compact_material_editor",
             (true, false) => "slate_material_editor",
-            _ => "settings_dialog",
+            _ => match dialog {
+                Dialog::Curve => "curve_editor",
+                Dialog::Dope => "dope_sheet",
+                Dialog::Schematic => "schematic_view",
+                Dialog::ScriptEditor => "script_editor",
+                Dialog::ScriptListener => "script_listener",
+                _ => "settings_dialog",
+            },
         };
-        let width = if materials && !self.compact_materials {
+        let wide_editor = matches!(dialog, Dialog::Curve | Dialog::Dope | Dialog::Schematic | Dialog::ScriptEditor | Dialog::ScriptListener);
+        let width = if wide_editor {
+            theme::GRAPH_WINDOW_WIDTH.min(ctx.screen_rect().width())
+        } else if materials && !self.compact_materials {
             theme::MATERIAL_WINDOW_WIDTH.min(ctx.screen_rect().width())
         } else {
             theme::DIALOG_WIDTH
@@ -359,6 +398,9 @@ impl Dialogs {
                         Dialog::Interface => self.draft.customization.interface(ui, locale, &mut self.customization_editor),
                         Dialog::Menus => self.draft.customization.menus(ui, locale, &mut self.customization_editor),
                         Dialog::Hotkeys => self.draft.customization.hotkeys(ui, locale, &mut self.customization_editor),
+                        Dialog::Curve | Dialog::Dope | Dialog::Schematic => self.draft.graph_editors.show(ui, locale),
+                        Dialog::ScriptEditor => self.draft.script_editors.editor(ui, locale),
+                        Dialog::ScriptListener => self.draft.script_editors.listener(ui, locale),
                         Dialog::Materials => {
                             ui.horizontal_wrapped(|ui| {
                                 ui.selectable_value(&mut self.compact_materials, true, locale.text("Compact Material Editor"));
@@ -448,6 +490,25 @@ mod tests {
         d.finish(true);
         assert_eq!(d.take_visibility(), Some([true; 5]));
         assert_eq!(d.take_visibility(), None);
+    }
+
+    #[test]
+    fn graph_and_script_actions_open_the_expected_editors() {
+        let mut d = Dialogs::default();
+        for (action, expected) in [
+            ("Curve Editor", Dialog::Curve),
+            ("Track View - Curve Editor", Dialog::Curve),
+            ("Track View - Dope Sheet", Dialog::Dope),
+            ("Schematic View", Dialog::Schematic),
+            ("Script Editor", Dialog::ScriptEditor),
+            ("New Script", Dialog::ScriptEditor),
+            ("Script Listener", Dialog::ScriptListener),
+        ] {
+            assert!(d.open_action(action));
+            assert_eq!(d.active, Some(expected));
+            d.finish(true);
+        }
+        assert!(!d.open_action("Run Script..."));
     }
 
     #[test]

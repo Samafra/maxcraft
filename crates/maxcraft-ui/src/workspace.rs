@@ -635,7 +635,7 @@ mod tests {
             workspace.locale = locale;
             let size = Vec2::new(1024.0, 720.0);
             let mut baseline = Rect::NOTHING;
-            for frame in 0..44 {
+            for frame in 0..59 {
                 if frame == 10 { workspace.dispatch("Grid and Snap Settings"); }
                 if frame == 17 { workspace.dispatch("Units Setup..."); }
                 if frame == 24 { workspace.dispatch("Time Configuration"); }
@@ -647,6 +647,11 @@ mod tests {
                 if frame == 35 { workspace.dispatch("Customize User Interface..."); }
                 if frame == 38 { workspace.dispatch("Menu Editor"); }
                 if frame == 41 { workspace.dispatch("Hotkey Editor"); }
+                if frame == 44 { workspace.dispatch("Track View - Curve Editor"); }
+                if frame == 47 { workspace.dispatch("Track View - Dope Sheet"); }
+                if frame == 50 { workspace.dispatch("Schematic View"); }
+                if frame == 53 { workspace.dispatch("Script Editor"); }
+                if frame == 56 { workspace.dispatch("Script Listener"); }
                 let input = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
                     events: vec![egui::Event::PointerMoved(Pos2::new(500.0, 300.0 + frame as f32))],

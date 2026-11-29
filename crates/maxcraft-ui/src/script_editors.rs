@@ -1,0 +1,99 @@
+//! Script text drafts, without file access, interpreter or execution.
+use eframe::egui;
+use maxcraft_i18n::Locale;
+use maxcraft_theme as theme;
+
+#[derive(Clone)]
+pub(crate) struct ScriptEditors {
+    buffers: Vec<String>,
+    active: usize,
+    input: String,
+}
+
+impl Default for ScriptEditors {
+    fn default() -> Self {
+        Self { buffers: vec![String::new()], active: 0, input: String::new() }
+    }
+}
+
+impl ScriptEditors {
+    pub(crate) fn new_script(&mut self) {
+        if self.buffers.len() < theme::SCRIPT_TAB_LIMIT {
+            self.buffers.push(String::new());
+            self.active = self.buffers.len() - 1;
+        }
+    }
+
+    pub(crate) fn editor(&mut self, ui: &mut egui::Ui, locale: Locale) {
+        egui::menu::bar(ui, |ui| {
+            ui.menu_button(locale.text("File"), |ui| {
+                if ui.add_enabled(self.buffers.len() < theme::SCRIPT_TAB_LIMIT, egui::Button::new(locale.text("New Script"))).clicked() {
+                    self.new_script();
+                    ui.close_menu();
+                }
+                for key in ["Open Script...", "Save", "Save As..."] {
+                    let _ = ui.add_enabled(false, egui::Button::new(locale.text(key)));
+                }
+            });
+            ui.menu_button(locale.text("Tools"), |ui| {
+                let _ = ui.add_enabled(false, egui::Button::new(locale.text("Evaluate All")));
+                let _ = ui.add_enabled(false, egui::Button::new(locale.text("Evaluate Selection")));
+            });
+        });
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            for i in 0..self.buffers.len() {
+                let label = format!("{} {}", locale.text("Untitled"), i + 1);
+                ui.selectable_value(&mut self.active, i, label);
+            }
+        });
+        ui.separator();
+        ui.push_id(("script_buffer", self.active), |ui| {
+            let _ = ui.add(egui::TextEdit::multiline(&mut self.buffers[self.active])
+                .code_editor()
+                .desired_rows(theme::SCRIPT_EDITOR_ROWS)
+                .desired_width(theme::GRAPH_CANVAS_WIDTH));
+        });
+        ui.weak(locale.text("Script draft - execution unavailable"));
+    }
+
+    pub(crate) fn listener(&mut self, ui: &mut egui::Ui, locale: Locale) {
+        ui.strong(locale.text("Macro Recorder"));
+        ui.group(|ui| {
+            ui.weak(locale.text("No recorded macros"));
+        });
+        ui.strong(locale.text("Output"));
+        ui.group(|ui| {
+            ui.weak(locale.text("No script output"));
+            ui.weak(locale.text("Pending scripting engine"));
+        });
+        ui.separator();
+        ui.strong(locale.text("Input"));
+        let _ = ui.add(egui::TextEdit::multiline(&mut self.input)
+            .code_editor()
+            .desired_rows(theme::SCRIPT_LISTENER_ROWS)
+            .desired_width(theme::GRAPH_CANVAS_WIDTH));
+        let _ = ui.add_enabled(false, egui::Button::new(locale.text("Evaluate")));
+        ui.weak(locale.text("Script draft - execution unavailable"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_buffers_are_independent_and_bounded() {
+        let mut editor = ScriptEditors::default();
+        editor.buffers[0] = "draft".to_owned();
+        editor.new_script();
+        assert_eq!(editor.active, 1);
+        assert!(editor.buffers[1].is_empty());
+        assert_eq!(editor.buffers[0], "draft");
+        for _ in 0..theme::SCRIPT_TAB_LIMIT {
+            editor.new_script();
+        }
+        assert_eq!(editor.buffers.len(), theme::SCRIPT_TAB_LIMIT);
+        assert_eq!(editor.active, theme::SCRIPT_TAB_LIMIT - 1);
+    }
+}

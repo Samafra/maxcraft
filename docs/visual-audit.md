@@ -142,3 +142,7 @@ Render Setup capture shows initial common controls; bottom requires scrolling ve
 ## Customization increment
 
 Slate screenshot confirms two nodes, browser, navigator and parameters. Connection and Compact not yet visually verified. Added initial customization dialogs; local checks pending.
+
+## Graph and scripting editors
+
+Hotkey screenshot shows nine assignments and mismatch in initial proposal (fixed in code). No verification of reassignment interaction yet. Added initial five graph/script editor surfaces and regression tests. Local checks pending.
