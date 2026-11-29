@@ -471,3 +471,51 @@ Snap Settings	Configuración de ajustes
 Materials and Lighting	Materiales e iluminación
 Repeat Last Command	Repetir último comando
 On	Activado
+Polygon Modeling	Modelado poligonal
+Vertex	Vértice
+Edge	Arista
+Border	Borde
+Polygon	Polígono
+Element	Elemento
+Toggle Command Panel	Alternar panel de comandos
+Pin Stack	Fijar pila
+Show End Result	Mostrar resultado final
+Preview Off	Desactivar vista previa
+Preview SubObject	Vista previa de subobjeto
+Preview Multi	Vista previa múltiple
+Ignore Backfacing	Ignorar caras posteriores
+Use Soft Selection	Usar selección suave
+Collapse Stack	Contraer pila
+Convert to Poly	Convertir a polígono
+Apply Edit Poly Mod	Aplicar modificador Edit Poly
+Generate Topology	Generar topología
+Symmetry Tools	Herramientas de simetría
+Full Interactivity	Interactividad completa
+Defaults	Valores predeterminados
+Set Current Settings as Default	Establecer ajustes actuales como predeterminados
+Load Defaults	Cargar valores predeterminados
+Paint Objects	Pintar objetos
+Paint With Selected Object(s)	Pintar con objetos seleccionados
+Paint With Object(s) in List	Pintar con objetos de la lista
+Pick Object(s)	Elegir objetos
+Edit Object List	Editar lista de objetos
+Fill	Rellenar
+Paint On	Pintar sobre
+Brush Settings	Ajustes de pincel
+Spacing	Espaciado
+Commit	Aplicar
+Cancel	Cancelar
+Define Flows	Definir flujos
+Create Flow	Crear flujo
+Define Idle Areas	Definir áreas de estancia
+Create Seat	Crear asiento
+Create Free Idle Area	Crear área de estancia libre
+Create Rectangle Idle Area	Crear área de estancia rectangular
+Create Circle Idle Area	Crear área de estancia circular
+Simulate	Simular
+Delete People	Eliminar personas
+Show Flows and Idle Areas	Mostrar flujos y áreas de estancia
+Minimize to Tabs	Minimizar a pestañas
+Minimize to Panel Titles	Minimizar a títulos de panel
+Minimize to Panel Buttons	Minimizar a botones de panel
+Show Full Ribbon	Mostrar cinta completa

@@ -4,6 +4,7 @@ mod menu_ui;
 mod main_toolbar;
 mod menus;
 mod quad_menu;
+mod ribbon;
 mod scene_explorer;
 mod timeline;
 mod viewport_controls;

@@ -51,3 +51,7 @@ All thirteen top-level families now have initial inventories; see [menu inventor
 ## Quad menu increment
 
 Empty-scene right-side groups and four modifier variants scaffolded. Full command sets, customization, object-specific left quadrants, cascading menus, exact styling and native interaction remain pending. No engine implementation.
+
+## Graphite Modeling Ribbon increment
+
+See [ribbon inventory](ribbon-inventory.md). Initial empty-scene context, five tabs and four presentation modes. Full selected-object catalog, custom panels, docking, factory visual/behavior parity and engines remain pending.

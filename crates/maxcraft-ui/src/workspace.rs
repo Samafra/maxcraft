@@ -12,6 +12,7 @@ pub struct Workspace {
     maximized: bool,
     scene: bool,
     ribbon: bool,
+    ribbon_ui: crate::ribbon::Ribbon,
     commands: bool,
     track: bool,
     views: [ViewState; 4],
@@ -44,6 +45,7 @@ impl Workspace {
         Self {
             panel: 0, category: 0, primitive: None, active_view: 3,
             maximized: false, scene: true, ribbon: false, commands: true,
+            ribbon_ui: crate::ribbon::Ribbon::default(),
             track: true, views: ViewKind::ALL.map(ViewState::new), cube_visibility: CubeVisibility::Active,
             frame: 0, playing: false, last_playback_time: None,
             explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
@@ -95,6 +97,10 @@ impl Workspace {
             "Ribbon" => self.ribbon = !self.ribbon,
             "Main Toolbar" => self.main_toolbar = !self.main_toolbar,
             "Command Panel" => self.commands = !self.commands,
+            "Toggle Command Panel" => {
+                self.commands = !self.commands;
+                self.panel = 1;
+            }
             "Track Bar" => self.track = !self.track,
             "Maximize Viewport" => self.maximized = !self.maximized,
             "Show Grids" => self.views[self.active_view].grid = !self.views[self.active_view].grid,
@@ -479,11 +485,9 @@ impl Workspace {
             }
             if self.ribbon {
                 ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    for name in ["Modeling", "Freeform", "Selection", "Object Paint", "Populate"] {
-                        if ui.button(locale.text(name)).clicked() { self.pending(name); }
-                    }
-                });
+                if let Some(action) = self.ribbon_ui.show(ui, locale) {
+                    self.dispatch(action);
+                }
             }
         });
         self.update_preview_playback(ctx);
@@ -624,6 +628,38 @@ mod tests {
                             });
                         });
                     });
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn full_ribbon_preserves_viewport_size_on_pointer_motion() {
+        for locale in Locale::ALL {
+            let ctx = egui::Context::default();
+            theme::apply(&ctx);
+            let mut workspace = Workspace::initial();
+            workspace.locale = locale;
+            workspace.ribbon = true;
+            workspace.ribbon_ui.full_for_test();
+            let size = Vec2::new(1024.0, 720.0);
+            let mut baseline: Option<Vec2> = None;
+            for frame in 0..32 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    events: vec![egui::Event::PointerMoved(Pos2::new(250.0 + frame as f32 * 10.0, 350.0))],
+                    ..Default::default()
+                };
+                let mut rect = Rect::NOTHING;
+                let _ = ctx.run(input, |ctx| {
+                    rect = workspace.render(ctx);
+                });
+                assert!(rect.width() >= size.x * 0.30);
+                assert!(rect.height() >= size.y * 0.30);
+                if frame == 8 {
+                    baseline = Some(rect.size());
+                } else if let Some(expected) = baseline {
+                    assert!((rect.size() - expected).length() <= 2.0);
                 }
             }
         }

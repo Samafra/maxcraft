@@ -109,6 +109,10 @@ pub const QUAD_MARGIN: f32 = 6.0;
 pub const QUAD_HEADER: Color32 = Color32::from_gray(72);
 pub const QUAD_BACKGROUND: Color32 = Color32::from_gray(47);
 
+// Provisional ribbon geometry.
+pub const RIBBON_TOOL_SIZE: f32 = 26.0;
+pub const RIBBON_TOOLS_PER_ROW: usize = 6;
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

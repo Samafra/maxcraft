@@ -1,0 +1,192 @@
+//! Ribbon presentation for the actual empty-scene context.
+//! No mesh, paint or crowd simulation is performed here.
+use eframe::egui::{self, Vec2};
+use maxcraft_i18n::Locale;
+use maxcraft_theme as theme;
+
+struct Panel {
+    title: &'static str,
+    icon: &'static str,
+    tools: &'static [&'static str],
+}
+
+const TABS: &[(&str, &[Panel])] = &[
+    ("Modeling", &[Panel { title: "Polygon Modeling", icon: "Modify", tools: &["Vertex", "Edge", "Border", "Polygon", "Element", "Toggle Command Panel", "Pin Stack", "Show End Result", "Preview Off", "Preview SubObject", "Preview Multi", "Ignore Backfacing", "Use Soft Selection", "Collapse Stack", "Convert to Poly", "Apply Edit Poly Mod", "Generate Topology", "Symmetry Tools", "Full Interactivity"] }]),
+    ("Freeform", &[Panel { title: "Defaults", icon: "Utilities", tools: &["Set Current Settings as Default", "Load Defaults"] }]),
+    ("Selection", &[]),
+    ("Object Paint", &[Panel { title: "Paint Objects", icon: "Geometry", tools: &["Paint With Selected Object(s)", "Paint With Object(s) in List", "Pick Object(s)", "Edit Object List", "Fill", "Paint On"] }, Panel { title: "Brush Settings", icon: "Utilities", tools: &["Spacing", "Commit", "Cancel"] }]),
+    ("Populate", &[Panel { title: "Define Flows", icon: "Space Warps", tools: &["Create Flow"] }, Panel { title: "Define Idle Areas", icon: "Region", tools: &["Create Seat", "Create Free Idle Area", "Create Rectangle Idle Area", "Create Circle Idle Area"] }, Panel { title: "Simulate", icon: "Play Animation", tools: &["Simulate", "Delete People"] }, Panel { title: "Display", icon: "Display", tools: &["Show Flows and Idle Areas"] }]),
+];
+
+const ICON_TOOLS: &[&str] = &["Vertex", "Edge", "Border", "Polygon", "Element", "Toggle Command Panel", "Pin Stack", "Show End Result"];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Mode {
+    Tabs,
+    #[default]
+    Titles,
+    Buttons,
+    Full,
+}
+
+impl Mode {
+    const ALL: [Self; 4] = [Self::Tabs, Self::Titles, Self::Buttons, Self::Full];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Tabs => "Minimize to Tabs",
+            Self::Titles => "Minimize to Panel Titles",
+            Self::Buttons => "Minimize to Panel Buttons",
+            Self::Full => "Show Full Ribbon",
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Ribbon {
+    tab: usize,
+    mode: Mode,
+}
+
+fn enabled(key: &str) -> bool {
+    // No scene exists. Object-specific tools must not pretend to be usable.
+    // Creation commands can be requested but report pending engine behavior.
+    matches!(key, "Toggle Command Panel" | "Create Flow" | "Create Seat"
+        | "Create Free Idle Area" | "Create Rectangle Idle Area" | "Create Circle Idle Area")
+}
+
+fn tool(ui: &mut egui::Ui, locale: Locale, key: &'static str) -> bool {
+    let active = enabled(key);
+    if ICON_TOOLS.contains(&key) {
+        let response = ui.add_enabled_ui(active, |ui| {
+            ui.add_sized(Vec2::splat(theme::RIBBON_TOOL_SIZE), egui::Button::new(""))
+        }).inner;
+        let color = if active { theme::ICON_FOREGROUND } else { theme::MENU_DISABLED };
+        crate::icons::paint(ui, key, response.rect, color, theme::ICON_DRAW_SIZE);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, active, locale.text(key)));
+        response.on_hover_text(locale.text(key)).clicked()
+    } else {
+        ui.add_enabled(active, egui::Button::new(locale.text(key))).clicked()
+    }
+}
+
+fn panel_tools(ui: &mut egui::Ui, locale: Locale, panel: &Panel, action: &mut Option<&'static str>) {
+    for chunk in panel.tools.chunks(theme::RIBBON_TOOLS_PER_ROW) {
+        ui.horizontal(|ui| {
+            for &key in chunk {
+                if tool(ui, locale, key) {
+                    *action = Some(key);
+                    ui.close_menu();
+                }
+            }
+        });
+    }
+}
+
+impl Ribbon {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale) -> Option<&'static str> {
+        let mut action = None;
+        egui::ScrollArea::horizontal().id_salt("ribbon_tabs_scroll").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (index, (name, _)) in TABS.iter().enumerate() {
+                    if ui.selectable_label(self.tab == index, locale.text(name)).clicked() {
+                        self.tab = index;
+                        if self.mode == Mode::Tabs {
+                            self.mode = Mode::Titles;
+                        }
+                    }
+                }
+                ui.separator();
+                ui.menu_button(locale.text(self.mode.label()), |ui| {
+                    for mode in Mode::ALL {
+                        if ui.selectable_value(&mut self.mode, mode, locale.text(mode.label())).clicked() {
+                            ui.close_menu();
+                        }
+                    }
+                });
+            });
+        });
+
+        if self.mode == Mode::Tabs {
+            return None;
+        }
+        let panels = TABS[self.tab].1;
+        if panels.is_empty() {
+            // Selection is deliberately empty without an active sub-object level.
+            return None;
+        }
+        egui::ScrollArea::horizontal().id_salt("ribbon_panels_scroll").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for panel in panels {
+                    ui.push_id(panel.title, |ui| {
+                        match self.mode {
+                            Mode::Tabs => {}
+                            Mode::Titles => {
+                                ui.menu_button(locale.text(panel.title), |ui| {
+                                    panel_tools(ui, locale, panel, &mut action);
+                                });
+                            }
+                            Mode::Buttons => {
+                                let response = ui.menu_button("      ", |ui| {
+                                    panel_tools(ui, locale, panel, &mut action);
+                                }).response;
+                                crate::icons::paint(ui, panel.icon, response.rect, theme::ICON_FOREGROUND, theme::MENU_ICON_SIZE);
+                                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, locale.text(panel.title)));
+                                response.on_hover_text(locale.text(panel.title));
+                            }
+                            Mode::Full => {
+                                ui.vertical(|ui| {
+                                    panel_tools(ui, locale, panel, &mut action);
+                                    ui.separator();
+                                    ui.label(locale.text(panel.title));
+                                });
+                            }
+                        }
+                    });
+                    ui.separator();
+                }
+            });
+        });
+        action
+    }
+
+    #[cfg(test)]
+    pub(crate) fn full_for_test(&mut self) {
+        self.mode = Mode::Full;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_scene_has_no_subobject_selection_panels() {
+        assert_eq!(TABS.len(), 5);
+        assert_eq!(TABS[0].1.len(), 1);
+        assert_eq!(TABS[0].1[0].title, "Polygon Modeling");
+        assert!(TABS[2].1.is_empty());
+        assert!(!enabled("Vertex"));
+        assert!(!enabled("Convert to Poly"));
+        assert!(!enabled("Simulate"));
+        assert!(enabled("Toggle Command Panel"));
+        assert!(enabled("Create Flow"));
+        assert_eq!(Ribbon::default().mode, Mode::Titles);
+    }
+
+    #[test]
+    fn ribbon_labels_are_localized() {
+        for (tab, panels) in TABS {
+            assert!(Locale::Es.has_translation(tab), "{tab}");
+            for panel in *panels {
+                assert!(Locale::Es.has_translation(panel.title), "{}", panel.title);
+                for key in panel.tools {
+                    assert!(Locale::Es.has_translation(key), "{key}");
+                }
+            }
+        }
+        for mode in Mode::ALL {
+            assert!(Locale::Es.has_translation(mode.label()));
+        }
+    }
+}

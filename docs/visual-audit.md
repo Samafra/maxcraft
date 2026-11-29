@@ -114,3 +114,7 @@ The latest user screenshot shows the existing workspace without visible menu pop
 User capture confirms search result presentation for Box, Chamfer Box and FFD Box. Replaced the five-item viewport context menu with a detached foreground menu, two right groups for the empty scene. Shift, Ctrl, Alt and Ctrl+Alt variants are initial subsets of documented families. Added viewport association, screen-boundary placement, dismissal and repeat of recent group command. Transform, snap and standard primitive selection reuse UI state; engines remain pending. Object-dependent left quadrants, cascading submenus, customization and exact appearance are deferred. New tokens provisional; local checks pending. No Actions.
 
 References: https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/3ds_max_interface_overview/GUID-3A803F43-6F87-40FB-97CA-33844078AF9A.html and https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/3ds_max_interface_overview/quad_menu/GUID-B913CA16-7AA0-4477-85F8-38BC9519AE75.html
+
+## Ribbon increment
+
+Latest user capture confirms two empty-scene quad groups and hover appearance, not every interaction. Added independent Ribbon UI module; see [ribbon inventory](ribbon-inventory.md) for evidence and limitations. Retained earlier layout tests and added full-ribbon pointer-only regression, context and localization tests. Local validation pending. No Actions.
