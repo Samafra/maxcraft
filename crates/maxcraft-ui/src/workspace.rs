@@ -90,6 +90,24 @@ impl Workspace {
         }
     }
 
+    fn name_and_color(&mut self, ui: &mut egui::Ui) -> egui::Response {
+        let locale = self.locale;
+        // A horizontal row uses its natural height, even inside a scroll area.
+        // Reserve the swatch, spacing and text-edit padding before sizing the field.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.x = theme::COLOR_SWATCH_WIDTH;
+            let width = (ui.available_width() - theme::COLOR_SWATCH_WIDTH
+                - ui.spacing().item_spacing.x - theme::NAME_FIELD_PADDING).max(0.0);
+            if width >= theme::NAME_MIN_WIDTH {
+                ui.add(egui::TextEdit::singleline(&mut self.object_name)
+                    .desired_width(width)
+                    .clip_text(true));
+            }
+            ui.color_edit_button_srgb(&mut self.object_color)
+                .on_hover_text(locale.text("Object Color"));
+        }).response
+    }
+
     fn command_panel(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
         ui.horizontal_wrapped(|ui| {
@@ -146,18 +164,7 @@ impl Workspace {
                     });
                 });
                 egui::CollapsingHeader::new(locale.text("Name and Color")).default_open(true).show(ui, |ui| {
-                    // Allocate the swatch and its spacing first. The text field
-                    // consumes only the remainder, including its own padding.
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.color_edit_button_srgb(&mut self.object_color)
-                            .on_hover_text(locale.text("Object Color"));
-                        let remaining = ui.available_width();
-                        if remaining >= theme::NAME_MIN_WIDTH {
-                            ui.add(egui::TextEdit::singleline(&mut self.object_name)
-                                .desired_width(remaining)
-                                .clip_text(true));
-                        }
-                    });
+                    let _ = self.name_and_color(ui);
                     ui.label(locale.text("No object selected"));
                 });
                 egui::CollapsingHeader::new(locale.text("Creation Method")).show(ui, |ui| {
@@ -402,6 +409,41 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn name_and_color_row_stays_compact_and_within_width() {
+        for locale in Locale::ALL {
+            for width in [180.0_f32, 230.0, 285.0, 420.0] {
+                let ctx = egui::Context::default();
+                theme::apply(&ctx);
+                let mut workspace = Workspace::initial();
+                workspace.locale = locale;
+                workspace.object_name = "Long object name ".repeat(20);
+                for _ in 0..3 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 900.0))),
+                        ..Default::default()
+                    };
+                    let _ = ctx.run(input, |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                                ui.set_max_width(width);
+                                let available = ui.available_width();
+                                let top = ui.cursor().min.y;
+                                let row = workspace.name_and_color(ui);
+                                assert!(row.rect.width() <= available + 1.0,
+                                    "{locale:?} width {width}: {:?}", row.rect);
+                                assert!(row.rect.height() <= 2.0 * theme::PRIMITIVE_BUTTON_HEIGHT,
+                                    "{locale:?} width {width}: {:?}", row.rect);
+                                assert!(ui.cursor().min.y - top <= 2.0 * theme::PRIMITIVE_BUTTON_HEIGHT + ui.spacing().item_spacing.y,
+                                    "{locale:?} width {width}: excessive vertical allocation");
+                            });
+                        });
+                    });
+                }
+            }
+        }
+    }
 
     #[test]
     fn pointer_movement_does_not_shrink_central_viewports() {
