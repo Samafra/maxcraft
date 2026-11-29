@@ -122,6 +122,28 @@ pub const DIALOG_WIDTH: f32 = 400.0;
 pub const DIALOG_NUMBER_WIDTH: f32 = 76.0;
 pub const DIALOG_HEIGHT_FRACTION: f32 = 0.75;
 
+// Provisional material editor geometry and original preview artwork.
+pub const MATERIAL_SLOT_SIZE: f32 = 86.0;
+pub const MATERIAL_SAMPLE: Color32 = Color32::from_gray(180);
+pub const MATERIAL_WIRE: Color32 = Color32::from_rgb(170, 170, 110);
+pub const MATERIAL_NODE_WIDTH: f32 = 144.0;
+pub const MATERIAL_NODE_HEIGHT: f32 = 70.0;
+pub const MATERIAL_NODE_HEADER: f32 = 24.0;
+pub const MATERIAL_NODE_STEP_X: f32 = 176.0;
+pub const MATERIAL_NODE_STEP_Y: f32 = 94.0;
+pub const MATERIAL_GRAPH_WIDTH: f32 = 550.0;
+pub const MATERIAL_GRAPH_HEIGHT: f32 = 400.0;
+pub const MATERIAL_GRAPH_INSET: f32 = 12.0;
+pub const MATERIAL_GRID_STEP: f32 = 24.0;
+pub const MATERIAL_SOCKET_HIT: f32 = 16.0;
+pub const MATERIAL_SOCKET_RADIUS: f32 = 4.0;
+pub const MATERIAL_BROWSER_WIDTH: f32 = 155.0;
+pub const MATERIAL_PROPERTIES_WIDTH: f32 = 210.0;
+pub const MATERIAL_NAV_WIDTH: f32 = 150.0;
+pub const MATERIAL_NAV_HEIGHT: f32 = 100.0;
+pub const MATERIAL_WINDOW_WIDTH: f32 = 960.0;
+pub const MATERIAL_NODE_LIMIT: usize = 12;
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

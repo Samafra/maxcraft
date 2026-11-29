@@ -441,6 +441,11 @@ impl Workspace {
         {
             self.search.open(ctx.pointer_hover_pos());
         }
+        if !self.search.open && !menu_open && !ctx.wants_keyboard_input()
+            && ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::M))
+        {
+            self.dispatch("Material Editor");
+        }
         if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
             if ctx.input(|input| input.modifiers.alt && !input.modifiers.ctrl
                 && !input.modifiers.shift && !input.modifiers.mac_cmd
@@ -643,6 +648,8 @@ mod tests {
                 if frame == 24 { workspace.dispatch("Time Configuration"); }
                 if frame == 26 { workspace.dispatch("Render Setup..."); }
                 if frame == 29 { workspace.dispatch("Effects..."); }
+                if frame == 30 { workspace.dispatch("Compact Material Editor"); }
+                if frame == 31 { workspace.dispatch("Slate Material Editor"); }
                 let input = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
                     events: vec![egui::Event::PointerMoved(Pos2::new(500.0, 300.0 + frame as f32))],

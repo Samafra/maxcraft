@@ -10,6 +10,7 @@ enum Dialog {
     Time,
     Render,
     Environment,
+    Materials,
 }
 
 impl Dialog {
@@ -20,6 +21,7 @@ impl Dialog {
             "Time Configuration" => Some(Self::Time),
             "Render Setup" | "Render Setup..." | "Render Elements" => Some(Self::Render),
             "Environment..." | "Effects..." => Some(Self::Environment),
+            "Material Editor" | "Compact Material Editor" | "Slate Material Editor" => Some(Self::Materials),
             _ => None,
         }
     }
@@ -31,6 +33,7 @@ impl Dialog {
             Self::Time => "Time Configuration",
             Self::Render => "Render Setup",
             Self::Environment => "Environment and Effects",
+            Self::Materials => "Material Editor",
         }
     }
 }
@@ -110,6 +113,7 @@ struct Settings {
     units: UnitSettings,
     time: TimeSettings,
     rendering: crate::render_dialogs::RenderDrafts,
+    materials: crate::material_editors::MaterialDrafts,
 }
 
 #[derive(Default)]
@@ -119,6 +123,7 @@ pub(crate) struct Dialogs {
     system_units: bool,
     render_tab: usize,
     environment_tab: usize,
+    compact_materials: bool,
     saved: Settings,
     draft: Settings,
 }
@@ -174,6 +179,8 @@ impl Dialogs {
             "Render Setup" | "Render Setup..." => self.render_tab = 0,
             "Effects..." => self.environment_tab = 1,
             "Environment..." => self.environment_tab = 0,
+            "Compact Material Editor" => self.compact_materials = true,
+            "Slate Material Editor" => self.compact_materials = false,
             _ => {}
         }
         true
@@ -289,11 +296,27 @@ impl Dialogs {
         }
         let mut open = true;
         let mut accept = None;
-        egui::Window::new(locale.text(dialog.title()))
-            .id(egui::Id::new("settings_dialog"))
+        let materials = dialog == Dialog::Materials;
+        let title = if materials {
+            if self.compact_materials { "Compact Material Editor" } else { "Slate Material Editor" }
+        } else {
+            dialog.title()
+        };
+        let id = match (materials, self.compact_materials) {
+            (true, true) => "compact_material_editor",
+            (true, false) => "slate_material_editor",
+            _ => "settings_dialog",
+        };
+        let width = if materials && !self.compact_materials {
+            theme::MATERIAL_WINDOW_WIDTH.min(ctx.screen_rect().width())
+        } else {
+            theme::DIALOG_WIDTH
+        };
+        egui::Window::new(locale.text(title))
+            .id(egui::Id::new(id))
             .open(&mut open)
             .collapsible(false)
-            .default_width(theme::DIALOG_WIDTH)
+            .default_width(width)
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() * theme::DIALOG_HEIGHT_FRACTION).max(1.0)).show(ui, |ui| {
                     match dialog {
@@ -302,6 +325,17 @@ impl Dialogs {
                         Dialog::Time => self.time(ui, locale),
                         Dialog::Render => self.draft.rendering.render_setup(ui, locale, &mut self.render_tab),
                         Dialog::Environment => self.draft.rendering.environment(ui, locale, &mut self.environment_tab),
+                        Dialog::Materials => {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.selectable_value(&mut self.compact_materials, true, locale.text("Compact Material Editor"));
+                                ui.selectable_value(&mut self.compact_materials, false, locale.text("Slate Material Editor"));
+                            });
+                            if self.compact_materials {
+                                self.draft.materials.compact(ui, locale);
+                            } else {
+                                self.draft.materials.slate(ui, locale);
+                            }
+                        }
                     }
                     ui.separator();
                     ui.weak(locale.text("Session settings only"));
@@ -353,6 +387,19 @@ mod tests {
         assert_eq!(dialogs.environment_tab, 1);
         assert!(dialogs.open_action("Environment..."));
         assert_eq!(dialogs.environment_tab, 0);
+    }
+
+    #[test]
+    fn material_editor_routes_preserve_mode() {
+        let mut d = Dialogs::default();
+        assert!(d.open_action("Compact Material Editor"));
+        assert!(d.compact_materials);
+        d.finish(true);
+        assert!(d.open_action("Material Editor"));
+        assert!(d.compact_materials);
+        assert!(d.open_action("Slate Material Editor"));
+        assert!(!d.compact_materials);
+        assert_eq!(d.active, Some(Dialog::Materials));
     }
 
     #[test]

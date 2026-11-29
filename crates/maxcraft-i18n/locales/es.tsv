@@ -803,3 +803,30 @@ Interactive	Interactivo
 Show Original	Mostrar original
 Update Scene	Actualizar escena
 Update Effect	Actualizar efecto
+Bitmap	Mapa de bits
+Checker	Damero
+Gradient	Degradado
+Physical Material	Material físico
+Basic Parameters	Parámetros básicos
+Base Color	Color base
+Roughness	Rugosidad
+Metalness	Metalizado
+Assign to Selection	Asignar a selección
+Sample Slot	Ranura de muestra
+Get Material	Obtener material
+Pick From Object	Elegir desde objeto
+Put to Scene	Colocar en escena
+Material/Map Browser	Explorador de materiales y mapas
+Search Materials and Maps	Buscar materiales y mapas
+Materials	Materiales
+Sample Slots	Ranuras de muestras
+Maps	Mapas
+Draft node limit reached	Límite de nodos de borrador alcanzado
+Output	Salida
+Navigator	Navegador
+Cancel Connection	Cancelar conexión
+Click a map output, then a material input	Pulsa una salida de mapa y después una entrada de material
+Active View	Vista activa
+Parameter Editor	Editor de parámetros
+Pending material engine	Motor de materiales pendiente
+No node selected	Ningún nodo seleccionado

@@ -134,3 +134,7 @@ User screenshot confirms Hierarchy > Pivot, disabled controls and visible viewpo
 ## Rendering dialogs
 
 User capture shows Grid and Snap Settings and intact viewport layout. Added Render Setup and shared Environment and Effects window; see dialog-inventory.md. Local validation pending.
+
+## Material editors
+
+Render Setup capture shows initial common controls; bottom requires scrolling verification. Added initial two material editors with shared drafts, graph interaction and tests. Local checks pending.

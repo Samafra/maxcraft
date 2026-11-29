@@ -71,3 +71,7 @@ Three initial settings windows; see [dialog inventory](dialog-inventory.md). Exa
 ## Rendering dialogs
 
 Initial render and environment/effects UI drafts only. Renderer, materials, exposure and actual image effects pending; see dialog-inventory.md.
+
+## Material editors
+
+Initial Compact and Slate UI drafts. Full catalog, native workflow and material engine pending; see dialog-inventory.md.

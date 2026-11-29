@@ -5,6 +5,7 @@ use maxcraft_theme as theme;
 pub(crate) fn shortcut(key: &str) -> &'static str {
     match key {
         "Search Commands" => "X",
+        "Material Editor" => "M",
         "Show Grids" => "G",
         "Maximize Viewport" => "Alt+W",
         "Snaps Toggle" => "S",

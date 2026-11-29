@@ -5,6 +5,7 @@ mod icons;
 mod menu_ui;
 mod main_toolbar;
 mod menus;
+mod material_editors;
 mod quad_menu;
 mod ribbon;
 mod render_dialogs;
