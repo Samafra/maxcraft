@@ -7,6 +7,7 @@ mod main_toolbar;
 mod menus;
 mod quad_menu;
 mod ribbon;
+mod render_dialogs;
 mod scene_explorer;
 mod settings_dialogs;
 mod timeline;

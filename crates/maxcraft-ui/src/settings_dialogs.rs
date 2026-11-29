@@ -8,6 +8,8 @@ enum Dialog {
     Grid,
     Units,
     Time,
+    Render,
+    Environment,
 }
 
 impl Dialog {
@@ -16,6 +18,8 @@ impl Dialog {
             "Grid and Snap Settings" => Some(Self::Grid),
             "Units Setup..." => Some(Self::Units),
             "Time Configuration" => Some(Self::Time),
+            "Render Setup" | "Render Setup..." | "Render Elements" => Some(Self::Render),
+            "Environment..." | "Effects..." => Some(Self::Environment),
             _ => None,
         }
     }
@@ -25,6 +29,8 @@ impl Dialog {
             Self::Grid => "Grid and Snap Settings",
             Self::Units => "Units Setup...",
             Self::Time => "Time Configuration",
+            Self::Render => "Render Setup",
+            Self::Environment => "Environment and Effects",
         }
     }
 }
@@ -103,6 +109,7 @@ struct Settings {
     grid: GridSettings,
     units: UnitSettings,
     time: TimeSettings,
+    rendering: crate::render_dialogs::RenderDrafts,
 }
 
 #[derive(Default)]
@@ -110,11 +117,13 @@ pub(crate) struct Dialogs {
     active: Option<Dialog>,
     grid_tab: usize,
     system_units: bool,
+    render_tab: usize,
+    environment_tab: usize,
     saved: Settings,
     draft: Settings,
 }
 
-fn choices(ui: &mut egui::Ui, locale: Locale, value: &mut usize, labels: &[&str]) {
+pub(crate) fn choices(ui: &mut egui::Ui, locale: Locale, value: &mut usize, labels: &[&str]) {
     ui.horizontal_wrapped(|ui| {
         for (index, key) in labels.iter().enumerate() {
             ui.radio_value(value, index, locale.text(key));
@@ -122,7 +131,7 @@ fn choices(ui: &mut egui::Ui, locale: Locale, value: &mut usize, labels: &[&str]
     });
 }
 
-fn combo(ui: &mut egui::Ui, locale: Locale, id: &str, value: &mut usize, labels: &[&str]) {
+pub(crate) fn combo(ui: &mut egui::Ui, locale: Locale, id: &str, value: &mut usize, labels: &[&str]) {
     egui::ComboBox::from_id_salt(id)
         .selected_text(locale.text(labels[*value]))
         .show_ui(ui, |ui| {
@@ -132,7 +141,7 @@ fn combo(ui: &mut egui::Ui, locale: Locale, id: &str, value: &mut usize, labels:
         });
 }
 
-fn decimal(ui: &mut egui::Ui, locale: Locale, label: &str, value: &mut f64, min: f64, max: f64) {
+pub(crate) fn decimal(ui: &mut egui::Ui, locale: Locale, label: &str, value: &mut f64, min: f64, max: f64) {
     ui.horizontal_wrapped(|ui| {
         ui.label(locale.text(label));
         ui.add_sized([theme::DIALOG_NUMBER_WIDTH, theme::PRIMITIVE_BUTTON_HEIGHT],
@@ -140,7 +149,7 @@ fn decimal(ui: &mut egui::Ui, locale: Locale, label: &str, value: &mut f64, min:
     });
 }
 
-fn integer(ui: &mut egui::Ui, locale: Locale, label: &str, value: &mut i32, min: i32, max: i32) {
+pub(crate) fn integer(ui: &mut egui::Ui, locale: Locale, label: &str, value: &mut i32, min: i32, max: i32) {
     ui.horizontal_wrapped(|ui| {
         ui.label(locale.text(label));
         ui.add_sized([theme::DIALOG_NUMBER_WIDTH, theme::PRIMITIVE_BUTTON_HEIGHT],
@@ -159,6 +168,13 @@ impl Dialogs {
             self.draft = self.saved.clone();
             self.active = Some(dialog);
             self.system_units = false;
+        }
+        match key {
+            "Render Elements" => self.render_tab = 2,
+            "Render Setup" | "Render Setup..." => self.render_tab = 0,
+            "Effects..." => self.environment_tab = 1,
+            "Environment..." => self.environment_tab = 0,
+            _ => {}
         }
         true
     }
@@ -284,6 +300,8 @@ impl Dialogs {
                         Dialog::Grid => self.grid(ui, locale),
                         Dialog::Units => self.units(ui, locale),
                         Dialog::Time => self.time(ui, locale),
+                        Dialog::Render => self.draft.rendering.render_setup(ui, locale, &mut self.render_tab),
+                        Dialog::Environment => self.draft.rendering.environment(ui, locale, &mut self.environment_tab),
                     }
                     ui.separator();
                     ui.weak(locale.text("Session settings only"));
@@ -321,6 +339,20 @@ mod tests {
         dialogs.finish(false);
         assert!(!dialogs.is_open());
         assert!(!dialogs.open_action("Render"));
+    }
+
+    #[test]
+    fn rendering_routes_share_environment_window() {
+        let mut dialogs = Dialogs::default();
+        assert!(dialogs.open_action("Render Setup"));
+        assert_eq!(dialogs.active, Some(Dialog::Render));
+        assert!(dialogs.open_action("Render Elements"));
+        assert_eq!(dialogs.render_tab, 2);
+        assert!(dialogs.open_action("Effects..."));
+        assert_eq!(dialogs.active, Some(Dialog::Environment));
+        assert_eq!(dialogs.environment_tab, 1);
+        assert!(dialogs.open_action("Environment..."));
+        assert_eq!(dialogs.environment_tab, 0);
     }
 
     #[test]

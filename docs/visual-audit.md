@@ -130,3 +130,7 @@ User screenshot shows Box draft fields, AutoGrid and intact viewports. User repo
 ## Settings dialogs increment
 
 User screenshot confirms Hierarchy > Pivot, disabled controls and visible viewports. Added three session-only settings windows and regression test. See [dialog inventory](dialog-inventory.md). No engine or existing palette changes; local validation pending.
+
+## Rendering dialogs
+
+User capture shows Grid and Snap Settings and intact viewport layout. Added Render Setup and shared Environment and Effects window; see dialog-inventory.md. Local validation pending.

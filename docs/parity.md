@@ -67,3 +67,7 @@ Six tabs have initial UI catalogs. Full selected-object behavior, all rollouts, 
 ## Settings dialogs increment
 
 Three initial settings windows; see [dialog inventory](dialog-inventory.md). Exact factory behavior and layout, further windows and engine integration pending.
+
+## Rendering dialogs
+
+Initial render and environment/effects UI drafts only. Renderer, materials, exposure and actual image effects pending; see dialog-inventory.md.

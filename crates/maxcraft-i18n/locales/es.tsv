@@ -744,3 +744,62 @@ Start Time	Tiempo inicial
 End Time	Tiempo final
 Session settings only	Solo ajustes de sesión
 OK	Aceptar
+Single	Individual
+Active Time Segment	Segmento de tiempo activo
+Range	Intervalo
+Selected	Seleccionado
+Crop	Recortar
+Blowup	Ampliar
+Active Viewport	Visor activo
+Common	Común
+Renderer	Motor de renderizado
+Environment	Entorno
+Effects	Efectos
+Environment and Effects	Entorno y efectos
+Fire Effect	Efecto de fuego
+Fog	Niebla
+Volume Fog	Niebla volumétrica
+Volume Light	Luz volumétrica
+Blur	Desenfoque
+Brightness and Contrast	Brillo y contraste
+Color Balance	Equilibrio de color
+Film Grain	Grano de película
+No effects configured	Sin efectos configurados
+Add	Añadir
+Move Up	Subir
+Move Down	Bajar
+Available draft types	Tipos de borrador disponibles
+Active	Activo
+Target	Destino
+View to Render	Vista para renderizar
+No renderer installed	Sin motor de renderizado instalado
+Pending render engine	Motor de renderizado pendiente
+Common Parameters	Parámetros comunes
+Time Output	Salida temporal
+Every Nth Frame	Cada N fotogramas
+File Number Base	Número base de archivo
+Area to Render	Área para renderizar
+Output Size	Tamaño de salida
+Image Aspect	Proporción de imagen
+Pixel Aspect	Proporción de píxel
+Render Output	Salida de renderizado
+Save File	Guardar archivo
+Files...	Archivos...
+Rendered Frame Window	Ventana de imagen renderizada
+Background	Fondo
+Color	Color
+Environment Map	Mapa de entorno
+Use Map	Usar mapa
+Global Lighting	Iluminación global
+Tint	Tinte
+Level	Nivel
+Ambient	Ambiente
+Exposure Control	Control de exposición
+No Exposure Control	Sin control de exposición
+Atmosphere	Atmósfera
+Preview	Vista previa
+Current	Actual
+Interactive	Interactivo
+Show Original	Mostrar original
+Update Scene	Actualizar escena
+Update Effect	Actualizar efecto

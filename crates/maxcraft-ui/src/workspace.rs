@@ -641,6 +641,8 @@ mod tests {
                 if frame == 10 { workspace.dispatch("Grid and Snap Settings"); }
                 if frame == 17 { workspace.dispatch("Units Setup..."); }
                 if frame == 24 { workspace.dispatch("Time Configuration"); }
+                if frame == 26 { workspace.dispatch("Render Setup..."); }
+                if frame == 29 { workspace.dispatch("Effects..."); }
                 let input = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
                     events: vec![egui::Event::PointerMoved(Pos2::new(500.0, 300.0 + frame as f32))],
