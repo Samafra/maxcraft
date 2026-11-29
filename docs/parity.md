@@ -27,3 +27,7 @@ Every engine operation is pending. Visual acceptance requires reference screensh
 ## Visual and localization gate
 
 Palette, typography, icons, metrics, state colors and DPI behavior are unverified. Record approved reference measurements in the visual audit before claiming equivalence. Spanish and English runtime UI scaffolding is available in source, not yet compiled or visually validated. Other languages and locale persistence are pending. See [architecture](architecture.md).
+
+## 2026-11-29 baseline
+
+See [visual audit](visual-audit.md) for user-confirmed local compilation/tests/Clippy and the first graphical capture. Exact reference colors and metrics remain unverified.
