@@ -75,3 +75,7 @@ Initial render and environment/effects UI drafts only. Renderer, materials, expo
 ## Material editors
 
 Initial Compact and Slate UI drafts. Full catalog, native workflow and material engine pending; see dialog-inventory.md.
+
+## Customization
+
+Initial preferences, UI visibility, top-level menu visibility and session hotkey editor. Full factory customization, presets, persistence and exact appearance pending.

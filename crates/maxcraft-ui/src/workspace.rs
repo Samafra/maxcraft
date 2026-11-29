@@ -78,6 +78,9 @@ impl Workspace {
     fn dispatch(&mut self, label: &'static str) {
         if !crate::menu_ui::enabled(label) { return; }
         if self.dialogs.open_action(label) {
+            if label == "Customize User Interface..." {
+                self.dialogs.set_visibility_draft([self.main_toolbar, self.ribbon, self.scene, self.commands, self.track]);
+            }
             self.pending_action = None;
             return;
         }
@@ -139,7 +142,7 @@ impl Workspace {
                         "Set Key" => Some(self.set_key),
                         _ => self.toolbar.checked(label),
                     };
-                    if crate::menu_ui::action(ui, label, locale.text(label), checked) {
+                    if crate::menu_ui::action(ui, label, locale.text(label), checked, self.dialogs.customization().shortcut(label)) {
                         self.dispatch(label);
                         ui.close_menu();
                     }
@@ -431,35 +434,18 @@ impl Workspace {
     fn render(&mut self, ctx: &egui::Context) -> Rect {
         let locale = self.locale;
         let menu_open = self.dialogs.is_open() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
-        if !self.search.open && !menu_open {
-            self.toolbar.shortcuts(ctx);
-        }
-        if !self.search.open
-            && !menu_open
-            && !ctx.wants_keyboard_input()
-            && ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::X))
-        {
-            self.search.open(ctx.pointer_hover_pos());
-        }
-        if !self.search.open && !menu_open && !ctx.wants_keyboard_input()
-            && ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::M))
-        {
-            self.dispatch("Material Editor");
-        }
         if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
-            if ctx.input(|input| input.modifiers.alt && !input.modifiers.ctrl
-                && !input.modifiers.shift && !input.modifiers.mac_cmd
-                && input.key_pressed(egui::Key::W)) {
-                self.maximized = !self.maximized;
-            }
-            if ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::G)) {
-                self.views[self.active_view].grid = !self.views[self.active_view].grid;
+            match self.dialogs.customization().pressed_action(ctx) {
+                Some("Search Commands") => self.search.open(ctx.pointer_hover_pos()),
+                Some(action) => self.dispatch(action),
+                None => {}
             }
         }
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
                 ui.strong("MaxCraft");
                 for (name, entries) in menus::MENUS {
+                    if !self.dialogs.customization().menu_visible(name) { continue; }
                     ui.menu_button(locale.text(name), |ui| {
                         self.menu_entries(ui, entries);
                         if *name == "Customize" {
@@ -584,6 +570,13 @@ impl Workspace {
             self.dispatch(action);
         }
         self.dialogs.show(ctx, locale);
+        if let Some([toolbar, ribbon, scene, commands, track]) = self.dialogs.take_visibility() {
+            self.main_toolbar = toolbar;
+            self.ribbon = ribbon;
+            self.scene = scene;
+            self.commands = commands;
+            self.track = track;
+        }
         rect
     }
 }
@@ -642,7 +635,7 @@ mod tests {
             workspace.locale = locale;
             let size = Vec2::new(1024.0, 720.0);
             let mut baseline = Rect::NOTHING;
-            for frame in 0..32 {
+            for frame in 0..44 {
                 if frame == 10 { workspace.dispatch("Grid and Snap Settings"); }
                 if frame == 17 { workspace.dispatch("Units Setup..."); }
                 if frame == 24 { workspace.dispatch("Time Configuration"); }
@@ -650,6 +643,10 @@ mod tests {
                 if frame == 29 { workspace.dispatch("Effects..."); }
                 if frame == 30 { workspace.dispatch("Compact Material Editor"); }
                 if frame == 31 { workspace.dispatch("Slate Material Editor"); }
+                if frame == 32 { workspace.dispatch("Preferences..."); }
+                if frame == 35 { workspace.dispatch("Customize User Interface..."); }
+                if frame == 38 { workspace.dispatch("Menu Editor"); }
+                if frame == 41 { workspace.dispatch("Hotkey Editor"); }
                 let input = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
                     events: vec![egui::Event::PointerMoved(Pos2::new(500.0, 300.0 + frame as f32))],

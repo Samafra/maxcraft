@@ -138,3 +138,7 @@ User capture shows Grid and Snap Settings and intact viewport layout. Added Rend
 ## Material editors
 
 Render Setup capture shows initial common controls; bottom requires scrolling verification. Added initial two material editors with shared drafts, graph interaction and tests. Local checks pending.
+
+## Customization increment
+
+Slate screenshot confirms two nodes, browser, navigator and parameters. Connection and Compact not yet visually verified. Added initial customization dialogs; local checks pending.

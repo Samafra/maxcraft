@@ -2,21 +2,6 @@
 use eframe::egui::{self, Vec2};
 use maxcraft_theme as theme;
 
-pub(crate) fn shortcut(key: &str) -> &'static str {
-    match key {
-        "Search Commands" => "X",
-        "Material Editor" => "M",
-        "Show Grids" => "G",
-        "Maximize Viewport" => "Alt+W",
-        "Snaps Toggle" => "S",
-        "Angle Snap Toggle" => "A",
-        "Select and Move" => "W",
-        "Select and Rotate" => "E",
-        "Select and Scale" => "R",
-        _ => "",
-    }
-}
-
 // Empty-scene capabilities, not a general scene-selection model.
 pub(crate) fn enabled(key: &str) -> bool {
     !matches!(key, "Undo" | "Redo" | "Delete" | "Clone" | "Group..." | "Ungroup"
@@ -36,7 +21,7 @@ fn icon_key(key: &str) -> &str {
     }
 }
 
-pub(crate) fn action(ui: &mut egui::Ui, key: &str, label: &str, checked: Option<bool>) -> bool {
+pub(crate) fn action(ui: &mut egui::Ui, key: &str, label: &str, checked: Option<bool>, shortcut: &str) -> bool {
     let enabled = enabled(key);
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(theme::MENU_ICON_SIZE), egui::Sense::hover());
@@ -49,7 +34,7 @@ pub(crate) fn action(ui: &mut egui::Ui, key: &str, label: &str, checked: Option<
         } else if checked.is_none() {
             crate::icons::paint(ui, icon_key(key), rect, color, theme::MENU_ICON_SIZE);
         }
-        ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut(key)).frame(false)).clicked()
+        ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut).frame(false)).clicked()
     }).inner
 }
 
@@ -58,9 +43,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn initial_shortcuts_and_empty_scene_availability() {
-        assert_eq!(shortcut("Search Commands"), "X");
-        assert_eq!(shortcut("Maximize Viewport"), "Alt+W");
+    fn empty_scene_availability() {
         assert!(!enabled("Delete"));
         assert!(enabled("Box"));
         assert!(enabled("Show Grids"));

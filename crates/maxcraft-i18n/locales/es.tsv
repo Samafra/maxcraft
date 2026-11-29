@@ -830,3 +830,40 @@ Active View	Vista activa
 Parameter Editor	Editor de parámetros
 Pending material engine	Motor de materiales pendiente
 No node selected	Ningún nodo seleccionado
+Preference Settings	Configuración de preferencias
+General	General
+Files	Archivos
+Viewports	Visores
+Gizmos	Gizmos
+Toolbars	Barras de herramientas
+Colors	Colores
+Scene Undo	Deshacer escena
+Levels	Niveles
+Auto Backup	Copia de seguridad automática
+Enable Auto Backup	Activar copia automática
+Backup Interval (minutes)	Intervalo de copia (minutos)
+Number of Backup Files	Número de archivos de copia
+Viewport Display	Visualización del visor
+Vertex Size	Tamaño de vértice
+Auto Key Default Frame	Fotograma predeterminado de clave automática
+Default Frame	Fotograma predeterminado
+Enable Transform Gizmos	Activar gizmos de transformación
+Gizmo Size	Tamaño del gizmo
+Engine preferences are drafts only	Las preferencias de motor son solo borradores
+Selection Color	Color de selección
+Color Preview	Vista previa del color
+Reset Color Preview	Restablecer vista previa de color
+Preview only - theme unchanged	Solo vista previa; tema sin cambios
+Main Menu Bar	Barra de menús principal
+Restore Default Menus	Restaurar menús predeterminados
+Menu Contents	Contenido del menú
+Individual menu editing pending	Edición individual de menús pendiente
+Session Hotkey Set	Conjunto de atajos de sesión
+Assigned Hotkeys Only	Solo atajos asignados
+Action	Acción
+Hotkey	Atajo
+Hotkey conflict	Conflicto de atajos
+Assign	Asignar
+Remove	Quitar
+Restore Default Hotkeys	Restaurar atajos predeterminados
+Done	Listo

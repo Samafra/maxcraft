@@ -11,6 +11,10 @@ enum Dialog {
     Render,
     Environment,
     Materials,
+    Preferences,
+    Interface,
+    Menus,
+    Hotkeys,
 }
 
 impl Dialog {
@@ -22,6 +26,10 @@ impl Dialog {
             "Render Setup" | "Render Setup..." | "Render Elements" => Some(Self::Render),
             "Environment..." | "Effects..." => Some(Self::Environment),
             "Material Editor" | "Compact Material Editor" | "Slate Material Editor" => Some(Self::Materials),
+            "Preferences..." => Some(Self::Preferences),
+            "Customize User Interface..." => Some(Self::Interface),
+            "Menu Editor" => Some(Self::Menus),
+            "Hotkey Editor" => Some(Self::Hotkeys),
             _ => None,
         }
     }
@@ -34,6 +42,10 @@ impl Dialog {
             Self::Render => "Render Setup",
             Self::Environment => "Environment and Effects",
             Self::Materials => "Material Editor",
+            Self::Preferences => "Preference Settings",
+            Self::Interface => "Customize User Interface...",
+            Self::Menus => "Menu Editor",
+            Self::Hotkeys => "Hotkey Editor",
         }
     }
 }
@@ -114,6 +126,7 @@ struct Settings {
     time: TimeSettings,
     rendering: crate::render_dialogs::RenderDrafts,
     materials: crate::material_editors::MaterialDrafts,
+    customization: crate::customization::Customization,
 }
 
 #[derive(Default)]
@@ -124,6 +137,8 @@ pub(crate) struct Dialogs {
     render_tab: usize,
     environment_tab: usize,
     compact_materials: bool,
+    customization_editor: crate::customization::EditorState,
+    accepted_visibility: Option<[bool; 5]>,
     saved: Settings,
     draft: Settings,
 }
@@ -186,8 +201,23 @@ impl Dialogs {
         true
     }
 
+    pub(crate) fn customization(&self) -> &crate::customization::Customization {
+        &self.saved.customization
+    }
+
+    pub(crate) fn set_visibility_draft(&mut self, values: [bool; 5]) {
+        self.draft.customization.visibility = values;
+    }
+
+    pub(crate) fn take_visibility(&mut self) -> Option<[bool; 5]> {
+        self.accepted_visibility.take()
+    }
+
     fn finish(&mut self, accept: bool) {
         if accept {
+            if self.active == Some(Dialog::Interface) {
+                self.accepted_visibility = Some(self.draft.customization.visibility);
+            }
             self.saved = self.draft.clone();
         }
         self.active = None;
@@ -325,6 +355,10 @@ impl Dialogs {
                         Dialog::Time => self.time(ui, locale),
                         Dialog::Render => self.draft.rendering.render_setup(ui, locale, &mut self.render_tab),
                         Dialog::Environment => self.draft.rendering.environment(ui, locale, &mut self.environment_tab),
+                        Dialog::Preferences => self.draft.customization.preferences(ui, locale, &mut self.customization_editor),
+                        Dialog::Interface => self.draft.customization.interface(ui, locale, &mut self.customization_editor),
+                        Dialog::Menus => self.draft.customization.menus(ui, locale, &mut self.customization_editor),
+                        Dialog::Hotkeys => self.draft.customization.hotkeys(ui, locale, &mut self.customization_editor),
                         Dialog::Materials => {
                             ui.horizontal_wrapped(|ui| {
                                 ui.selectable_value(&mut self.compact_materials, true, locale.text("Compact Material Editor"));
@@ -340,7 +374,7 @@ impl Dialogs {
                     ui.separator();
                     ui.weak(locale.text("Session settings only"));
                     ui.horizontal(|ui| {
-                        if ui.button(locale.text("OK")).clicked() { accept = Some(true); }
+                        if ui.button(locale.text(if dialog == Dialog::Hotkeys { "Done" } else { "OK" })).clicked() { accept = Some(true); }
                         if ui.button(locale.text("Cancel")).clicked() { accept = Some(false); }
                     });
                 });
@@ -400,6 +434,20 @@ mod tests {
         assert!(d.open_action("Slate Material Editor"));
         assert!(!d.compact_materials);
         assert_eq!(d.active, Some(Dialog::Materials));
+    }
+
+    #[test]
+    fn customization_visibility_is_applied_only_on_accept() {
+        let mut d = Dialogs::default();
+        assert!(d.open_action("Customize User Interface..."));
+        d.set_visibility_draft([false; 5]);
+        d.finish(false);
+        assert_eq!(d.take_visibility(), None);
+        assert!(d.open_action("Customize User Interface..."));
+        d.set_visibility_draft([true; 5]);
+        d.finish(true);
+        assert_eq!(d.take_visibility(), Some([true; 5]));
+        assert_eq!(d.take_visibility(), None);
     }
 
     #[test]

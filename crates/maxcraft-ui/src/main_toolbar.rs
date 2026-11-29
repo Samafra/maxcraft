@@ -73,22 +73,6 @@ impl Toolbar {
         self.mode = key;
     }
 
-    pub(crate) fn shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.wants_keyboard_input() {
-            return;
-        }
-        for (key, mode) in [(egui::Key::W, "Move"), (egui::Key::E, "Rotate"), (egui::Key::R, "Scale")] {
-            if ctx.input(|input| input.modifiers.is_none() && input.key_pressed(key)) {
-                self.select_mode(mode);
-            }
-        }
-        for (key, command) in [(egui::Key::S, "Snaps Toggle"), (egui::Key::A, "Angle Snap Toggle")] {
-            if ctx.input(|input| input.modifiers.is_none() && input.key_pressed(key)) {
-                self.toggle(command);
-            }
-        }
-    }
-
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, scene: bool, ribbon: bool) -> Option<&'static str> {
         let mut action = None;
         egui::ScrollArea::horizontal()
