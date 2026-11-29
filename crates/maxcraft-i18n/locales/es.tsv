@@ -213,3 +213,21 @@ Single View	Vista única
 UI prototype - no scene engine	Prototipo de interfaz - sin motor de escena
 not implemented (UI phase)	no implementado (fase de interfaz)
 Language	Idioma
+Selection Filter	Filtro de selección
+Reference Coordinate System	Sistema de coordenadas de referencia
+All	Todo
+View	Vista
+Screen	Pantalla
+World	Mundo
+Parent	Principal
+Local	Local
+Gimbal	Cardán
+Grid	Rejilla
+Working	Trabajo
+Pick	Elegir
+Extended Primitives	Primitivas extendidas
+Compound Objects	Objetos compuestos
+Particle Systems	Sistemas de partículas
+Patch Grids	Rejillas de parches
+NURBS Surfaces	Superficies NURBS
+Object Color	Color del objeto

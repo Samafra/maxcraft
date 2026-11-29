@@ -57,3 +57,11 @@ The user provided a second active-window capture (2048 × 1163), confirming the 
 - Primitive buttons have rectangular backgrounds and fixed minimum sizes. Timeline endpoint labels receive padding.
 - Existing provisional palette and font are preserved except for new provisional axis/major-grid/key-state colors. Full toolbar, tabs, viewport menus, cube, splitters, docking and exact visual audit remain pending.
 - Reference: https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/viewing_and_navigating_3d_space/GUID-B39C0590-058C-4E59-B03D-AEC52DE830AB.html and https://help.autodesk.com/cloudhelp/2027/ENU/3DSMax-What-s-New/files/GUID-5ADB2162-8023-4DE4-9827-74A37D24F933.htm
+
+## Toolbar and command panel refinement
+
+Third user capture (2048 × 1166) confirms native display of four views, finite perspective grid, colored axes, primitive buttons and complete track endpoints. It does not independently verify compilation/tests or shortcut behavior. Screenshot not committed.
+
+Pending local validation: original vector pictograms for 15 existing toolbar actions, six panel tabs, seven categories and ribbon toggle; localized tooltips and accessible labels; toolbar horizontal scrolling, selection filter and reference-coordinate dropdowns, geometry subcategory selector and object color swatch. Selectors change prototype UI state only; underlying scene operations remain pending. Main Toolbar visibility toggle now works. Metrics and icon designs are provisional and no Autodesk assets are included. Full factory toolbar inventory, flyouts, docking, exact colors and typography remain pending.
+
+References: official [2027 Main Toolbar](https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/3ds_max_interface_overview/toolbars/GUID-D60DB151-D25D-498D-AF02-410D4237A140.html), [Command Panel](https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/3ds_max_interface_overview/GUID-E3CB809D-94ED-4C30-892B-1D12B8721EA5.html), and [Reference Coordinate System](https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/moving_rotating_and_scaling_objects/transform_coordinates_and_coordinate_center/GUID-0F3E2822-9296-42E5-A572-B600884B07E3.html).

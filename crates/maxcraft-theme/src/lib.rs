@@ -40,6 +40,22 @@ pub const PRIMITIVE_BUTTON_WIDTH: f32 = 100.0;
 pub const PRIMITIVE_BUTTON_HEIGHT: f32 = 21.0;
 pub const TRACK_END_PADDING: f32 = 13.0;
 
+// Original icon artwork and provisional toolbar layout metrics.
+pub const ICON_FOREGROUND: Color32 = Color32::from_gray(192);
+pub const ICON_HIGHLIGHT: Color32 = Color32::from_gray(240);
+pub const ICON_DRAW_SIZE: f32 = 20.0;
+pub const ICON_STROKE: f32 = 1.25;
+pub const TOOL_BUTTON_SIZE: f32 = 29.0;
+pub const PANEL_TAB_SIZE: f32 = 36.0;
+pub const CATEGORY_TAB_SIZE: f32 = 28.0;
+pub const ICON_GAP: f32 = 2.0;
+pub const FILTER_WIDTH: f32 = 92.0;
+pub const COORDINATE_WIDTH: f32 = 88.0;
+pub const GEOMETRY_SELECTOR_WIDTH: f32 = 220.0;
+pub const COLOR_CONTROL_RESERVE: f32 = 32.0;
+pub const NAME_MIN_WIDTH: f32 = 40.0;
+pub const OBJECT_COLOR: [u8; 3] = [128, 170, 200];
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

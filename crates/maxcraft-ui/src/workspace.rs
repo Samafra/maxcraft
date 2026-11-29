@@ -22,6 +22,11 @@ pub struct Workspace {
     pending_action: Option<&'static str>,
     object_name: String,
     selected_tool: &'static str,
+    main_toolbar: bool,
+    selection_filter: &'static str,
+    coordinate_system: &'static str,
+    geometry_group: &'static str,
+    object_color: [u8; 3],
 }
 
 impl Workspace {
@@ -33,6 +38,8 @@ impl Workspace {
             track: true, grid: true, frame: 0, auto_key: false, set_key: false,
             coords: [0.0; 3], locale: Locale::default(), pending_action: None,
             object_name: String::new(), selected_tool: "Select",
+            main_toolbar: true, selection_filter: "All", coordinate_system: "View",
+            geometry_group: "Standard Primitives", object_color: theme::OBJECT_COLOR,
         }
     }
 
@@ -51,6 +58,7 @@ impl Workspace {
         match label {
             "Scene Explorer" => self.scene = !self.scene,
             "Ribbon" => self.ribbon = !self.ribbon,
+            "Main Toolbar" => self.main_toolbar = !self.main_toolbar,
             "Command Panel" => self.commands = !self.commands,
             "Track Bar" => self.track = !self.track,
             "Show Grids" => self.grid = !self.grid,
@@ -81,8 +89,9 @@ impl Workspace {
     fn command_panel(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
             for (index, name) in menus::PANELS.iter().enumerate() {
-                if ui.selectable_label(self.panel == index, locale.text(name)).clicked() {
+                if crate::icons::button(ui, name, locale.text(name), self.panel == index, Vec2::splat(theme::PANEL_TAB_SIZE)).clicked() {
                     self.panel = index;
                 }
             }
@@ -90,8 +99,9 @@ impl Workspace {
         ui.separator();
         if self.panel == 0 {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
                 for (index, name) in menus::CATEGORIES.iter().enumerate() {
-                    if ui.selectable_label(self.category == index, locale.text(name)).clicked() {
+                    if crate::icons::button(ui, name, locale.text(name), self.category == index, Vec2::splat(theme::CATEGORY_TAB_SIZE)).clicked() {
                         self.category = index;
                         self.primitive = None;
                     }
@@ -99,7 +109,20 @@ impl Workspace {
             });
             ui.separator();
             if self.category == 0 {
-                ui.label(locale.text("Standard Primitives"));
+                egui::ComboBox::from_id_salt("geometry_group")
+                    .width(theme::GEOMETRY_SELECTOR_WIDTH)
+                    .selected_text(locale.text(self.geometry_group))
+                    .show_ui(ui, |ui| {
+                        for group in menus::GEOMETRY_GROUPS {
+                            if ui.selectable_value(&mut self.geometry_group, *group, locale.text(group)).changed() {
+                                self.primitive = None;
+                            }
+                        }
+                    });
+                if self.geometry_group != "Standard Primitives" {
+                    ui.label(locale.text("Category controls pending"));
+                    return;
+                }
                 egui::CollapsingHeader::new(locale.text("Object Type")).default_open(true).show(ui, |ui| {
                     egui::Grid::new("primitive_grid").num_columns(2).show(ui, |ui| {
                         for (i, name) in menus::PRIMITIVES.iter().enumerate() {
@@ -117,7 +140,11 @@ impl Workspace {
                     });
                 });
                 egui::CollapsingHeader::new(locale.text("Name and Color")).default_open(true).show(ui, |ui| {
-                    ui.text_edit_singleline(&mut self.object_name);
+                    ui.horizontal(|ui| {
+                        let width = (ui.available_width() - theme::COLOR_CONTROL_RESERVE).max(theme::NAME_MIN_WIDTH);
+                        ui.add_sized([width, theme::PRIMITIVE_BUTTON_HEIGHT], egui::TextEdit::singleline(&mut self.object_name));
+                        ui.color_edit_button_srgb(&mut self.object_color).on_hover_text(locale.text("Object Color"));
+                    });
                     ui.label(locale.text("No object selected"));
                 });
                 egui::CollapsingHeader::new(locale.text("Creation Method")).show(ui, |ui| {
@@ -212,15 +239,50 @@ impl eframe::App for Workspace {
                 }
             });
             ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                for name in menus::TOOLS {
-                    if ui.selectable_label(self.selected_tool == *name, locale.text(name)).clicked() {
-                        self.selected_tool = name;
-                        self.pending(name);
-                    }
-                }
-                ui.checkbox(&mut self.ribbon, locale.text("Ribbon"));
-            });
+            if self.main_toolbar {
+                egui::ScrollArea::horizontal().id_salt("main_toolbar_scroll").show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
+                        for name in menus::TOOLS {
+                            let is_mode = matches!(*name, "Select" | "Region" | "Move" | "Rotate" | "Scale");
+                            if crate::icons::button(ui, name, locale.text(name), is_mode && self.selected_tool == *name, Vec2::splat(theme::TOOL_BUTTON_SIZE)).clicked() {
+                                if is_mode { self.selected_tool = name; }
+                                self.pending(name);
+                            }
+                            match *name {
+                                "Redo" | "Region" | "Align" => { ui.separator(); }
+                                "Unlink" => {
+                                    ui.separator();
+                                    egui::ComboBox::from_id_salt("selection_filter")
+                                        .width(theme::FILTER_WIDTH)
+                                        .selected_text(locale.text(self.selection_filter))
+                                        .show_ui(ui, |ui| {
+                                            for filter in menus::SELECTION_FILTERS {
+                                                ui.selectable_value(&mut self.selection_filter, *filter, locale.text(filter));
+                                            }
+                                        }).response.on_hover_text(locale.text("Selection Filter"));
+                                }
+                                "Scale" => {
+                                    egui::ComboBox::from_id_salt("reference_coordinates")
+                                        .width(theme::COORDINATE_WIDTH)
+                                        .selected_text(locale.text(self.coordinate_system))
+                                        .show_ui(ui, |ui| {
+                                            for system in menus::COORDINATE_SYSTEMS {
+                                                ui.selectable_value(&mut self.coordinate_system, *system, locale.text(system));
+                                            }
+                                        }).response.on_hover_text(locale.text("Reference Coordinate System"));
+                                    ui.separator();
+                                }
+                                _ => {}
+                            }
+                        }
+                        ui.separator();
+                        if crate::icons::button(ui, "Ribbon", locale.text("Ribbon"), self.ribbon, Vec2::splat(theme::TOOL_BUTTON_SIZE)).clicked() {
+                            self.ribbon = !self.ribbon;
+                        }
+                    });
+                });
+            }
             if self.ribbon {
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {

@@ -1,3 +1,4 @@
+mod icons;
 mod menus;
 mod viewport_preview;
 mod workspace;

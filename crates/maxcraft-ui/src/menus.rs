@@ -27,6 +27,10 @@ pub const CATEGORIES: &[&str] = &["Geometry", "Shapes", "Lights", "Cameras", "He
 pub const PRIMITIVES: &[&str] = &["Box", "Sphere", "Cylinder", "Torus", "Teapot", "Cone", "GeoSphere", "Tube", "Pyramid", "Plane", "TextPlus"];
 pub const TOOLS: &[&str] = &["Undo", "Redo", "Link", "Unlink", "Select", "Select by Name", "Region", "Move", "Rotate", "Scale", "Mirror", "Align", "Material Editor", "Render Setup", "Render"];
 
+pub const SELECTION_FILTERS: &[&str] = &["All", "Geometry", "Shapes", "Lights", "Cameras", "Helpers", "Space Warps"];
+pub const COORDINATE_SYSTEMS: &[&str] = &["View", "Screen", "World", "Parent", "Local", "Gimbal", "Grid", "Working", "Pick"];
+pub const GEOMETRY_GROUPS: &[&str] = &["Standard Primitives", "Extended Primitives", "Compound Objects", "Particle Systems", "Patch Grids", "NURBS Surfaces"];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,7 +73,7 @@ mod localization_tests {
             assert!(Locale::Es.has_translation(key), "{key}");
             check(entries);
         }
-        for key in PANELS.iter().chain(CATEGORIES).chain(PRIMITIVES).chain(TOOLS) {
+        for key in PANELS.iter().chain(CATEGORIES).chain(PRIMITIVES).chain(TOOLS).chain(SELECTION_FILTERS).chain(COORDINATE_SYSTEMS).chain(GEOMETRY_GROUPS) {
             assert!(Locale::Es.has_translation(key), "{key}");
         }
     }
