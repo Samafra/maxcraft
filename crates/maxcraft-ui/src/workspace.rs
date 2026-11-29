@@ -103,7 +103,11 @@ impl Workspace {
                 egui::CollapsingHeader::new(locale.text("Object Type")).default_open(true).show(ui, |ui| {
                     egui::Grid::new("primitive_grid").num_columns(2).show(ui, |ui| {
                         for (i, name) in menus::PRIMITIVES.iter().enumerate() {
-                            if ui.selectable_label(self.primitive == Some(*name), locale.text(name)).clicked() {
+                            let fill = if self.primitive == Some(*name) { theme::SELECTION } else { theme::INACTIVE_WIDGET };
+                            if ui.add_sized(
+                                [theme::PRIMITIVE_BUTTON_WIDTH, theme::PRIMITIVE_BUTTON_HEIGHT],
+                                egui::Button::new(locale.text(name)).fill(fill),
+                            ).clicked() {
                                 self.primitive = Some(*name);
                                 self.pending(name);
                             }
@@ -143,54 +147,29 @@ impl Workspace {
         let locale = self.locale;
         let names = ["Top", "Front", "Left", "Perspective"];
         let response = ui.interact(rect, ui.id().with(("viewport", index)), egui::Sense::click());
-        if response.clicked() { self.active_view = index; }
+        if response.clicked() || response.secondary_clicked() { self.active_view = index; }
         if response.double_clicked() {
             self.active_view = index;
             self.maximized = !self.maximized;
         }
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, if index == 3 { theme::VIEW_PERSPECTIVE } else { theme::VIEW_ORTHOGRAPHIC });
-        let center = rect.center();
         if self.grid && rect.width() > 40.0 && rect.height() > 40.0 {
-            let grid = Stroke::new(theme::GRID_STROKE, theme::GRID);
-            if index == 3 {
-                let horizon = rect.top() + rect.height() * 0.40;
-                for i in -12..=12 {
-                    painter.line_segment([Pos2::new(center.x + i as f32 * 5.0, horizon),
-                        Pos2::new(center.x + i as f32 * 55.0, rect.bottom())], grid);
-                }
-                for i in 1..=12 {
-                    let t = i as f32 / 12.0;
-                    let y = horizon + (rect.bottom() - horizon) * t * t;
-                    painter.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], grid);
-                }
-            } else {
-                for i in -40..=40 {
-                    let x = center.x + i as f32 * theme::GRID_STEP;
-                    let y = center.y + i as f32 * theme::GRID_STEP;
-                    if x >= rect.left() && x <= rect.right() {
-                        painter.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], grid);
-                    }
-                    if y >= rect.top() && y <= rect.bottom() {
-                        painter.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], grid);
-                    }
-                }
-            }
+            crate::viewport_preview::draw_grid(&painter, rect, index);
         }
-        let border = if self.active_view == index { theme::ACTIVE_BORDER } else { theme::INACTIVE_BORDER };
+        let border = if self.active_view != index {
+            theme::INACTIVE_BORDER
+        } else if self.auto_key || self.set_key {
+            theme::KEY_ACTIVE_BORDER
+        } else {
+            theme::ACTIVE_BORDER
+        };
         painter.rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(theme::VIEW_BORDER, border), egui::StrokeKind::Inside);
         let label = format!("[+] [{}] [{}] [{}]", locale.text(names[index]), locale.text("Standard"),
             locale.text(if index == 3 { "Default Shading" } else { "Wireframe" }));
         painter.text(rect.left_top() + Vec2::new(7.0, 5.0), egui::Align2::LEFT_TOP,
             label, egui::FontId::proportional(theme::VIEW_LABEL_SIZE), theme::TEXT);
-        let origin = rect.left_bottom() + Vec2::new(21.0, -21.0);
-        for (v, color, name) in [
-            (Vec2::new(16.0, 0.0), theme::AXIS_X, "X"),
-            (Vec2::new(0.0, -16.0), theme::AXIS_YZ, if index == 0 { "Y" } else { "Z" }),
-        ] {
-            painter.line_segment([origin, origin + v], Stroke::new(theme::AXIS_STROKE, color));
-            painter.text(origin + v, egui::Align2::CENTER_CENTER, name, egui::FontId::monospace(theme::AXIS_LABEL_SIZE), color);
-        }
+        crate::viewport_preview::draw_axes(&painter, rect, index);
         response.context_menu(|ui| {
             for name in ["Move", "Rotate", "Scale", "Object Properties", "Hide Selection"] {
                 if ui.button(locale.text(name)).clicked() { self.pending(name); ui.close_menu(); }
@@ -202,6 +181,16 @@ impl Workspace {
 impl eframe::App for Workspace {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let locale = self.locale;
+        if !ctx.wants_keyboard_input() {
+            if ctx.input(|input| input.modifiers.alt && !input.modifiers.ctrl
+                && !input.modifiers.shift && !input.modifiers.mac_cmd
+                && input.key_pressed(egui::Key::W)) {
+                self.maximized = !self.maximized;
+            }
+            if ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::G)) {
+                self.grid = !self.grid;
+            }
+        }
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
                 ui.strong("MaxCraft");
@@ -248,7 +237,8 @@ impl eframe::App for Workspace {
                 let p = ui.painter_at(rect);
                 p.rect_filled(rect, 0.0, theme::TRACK_BACKGROUND);
                 for i in 0..=100 {
-                    let x = rect.left() + rect.width() * i as f32 / 100.0;
+                    let x = rect.left() + theme::TRACK_END_PADDING
+                        + (rect.width() - 2.0 * theme::TRACK_END_PADDING).max(0.0) * i as f32 / 100.0;
                     let h = if i % 10 == 0 { 9.0 } else { 4.0 };
                     p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.top() + h)], Stroke::new(theme::TRACK_TICK_STROKE, theme::TRACK_TICK));
                     if i % 10 == 0 {

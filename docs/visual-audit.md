@@ -45,3 +45,15 @@ Autodesk warns that help illustrations may depict older releases. Use the overvi
 ## Gate
 
 Next capture: active MaxCraft window, four viewports, English and same window size. Obtain an unscaled 3ds Max 2027 default-workspace capture if available; record resolution, scaling and theme. Reference screenshots need not be committed. Compare equivalent UI states and separately record intentional licensed substitutions and operating-system window decorations. Until then exact palette, typography and dimensions are unverified. Source-level structural changes may use the documented layout but must be described as provisional. No engine work in this phase. No Actions.
+
+## Four-view baseline and public-reference policy
+
+The user provided a second active-window capture (2048 × 1163), confirming the four-view layout, and reported no access to 3ds Max. Use official public documentation and version-labelled public reference images instead; don't block structural UI work on the user's access. Never infer exact 2027 palette/font metrics from an older or rescaled image. The user image is not committed.
+
+### First visual refinement (pending local tests)
+
+- Finite perspective grid preview replaces the horizon grid; orthographic major/minor grids and colored axes. Correct X/Y, X/Z and Y/Z view-axis labels, with a three-axis perspective marker. These are 2D drawings, not a renderer.
+- Active border changes to red when Auto Key or Set Key is toggled, matching documented state behavior. Alt+W and G shortcuts operate on existing UI state (grid toggle remains global in this prototype, not per viewport).
+- Primitive buttons have rectangular backgrounds and fixed minimum sizes. Timeline endpoint labels receive padding.
+- Existing provisional palette and font are preserved except for new provisional axis/major-grid/key-state colors. Full toolbar, tabs, viewport menus, cube, splitters, docking and exact visual audit remain pending.
+- Reference: https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/viewing_and_navigating_3d_space/GUID-B39C0590-058C-4E59-B03D-AEC52DE830AB.html and https://help.autodesk.com/cloudhelp/2027/ENU/3DSMax-What-s-New/files/GUID-5ADB2162-8023-4DE4-9827-74A37D24F933.htm

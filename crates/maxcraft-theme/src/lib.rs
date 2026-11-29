@@ -25,6 +25,20 @@ pub const GRID_STROKE: f32 = 0.6;
 pub const VIEW_BORDER: f32 = 2.0;
 pub const AXIS_STROKE: f32 = 1.5;
 pub const TRACK_TICK_STROKE: f32 = 1.0;
+// Provisional preview metrics and colors, not Autodesk factory values.
+pub const AXIS_Z: Color32 = Color32::from_rgb(85, 135, 220);
+pub const KEY_ACTIVE_BORDER: Color32 = Color32::from_rgb(220, 65, 65);
+pub const GRID_MAJOR: Color32 = Color32::from_gray(85);
+pub const GRID_AXIS_STROKE: f32 = 1.0;
+pub const GRID_MAJOR_STROKE: f32 = 0.8;
+pub const GRID_PREVIEW_EXTENT: i32 = 10;
+pub const GRID_PREVIEW_SCALE: f32 = 0.024;
+pub const GRID_PREVIEW_DEPTH: f32 = 0.018;
+pub const AXIS_INSET: f32 = 27.0;
+pub const AXIS_LENGTH: f32 = 16.0;
+pub const PRIMITIVE_BUTTON_WIDTH: f32 = 100.0;
+pub const PRIMITIVE_BUTTON_HEIGHT: f32 = 21.0;
+pub const TRACK_END_PADDING: f32 = 13.0;
 
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
