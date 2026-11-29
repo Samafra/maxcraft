@@ -1,0 +1,25 @@
+# Parity inventory — phase 1
+
+Reference: https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/GUID-F8326C68-F2F9-47F7-AC1D-BA41D7825C7C.html
+
+States: pending / UI scaffold / visually verified / functionally verified. No entry is verified yet.
+
+| Area | State | Remaining |
+|---|---|---|
+| Menu bar | UI scaffold | Exact menu order, nesting, context, icons, shortcuts, all commands |
+| Main toolbar | UI scaffold | Original icon set, flyouts, placement, tooltips, controls |
+| Ribbon | UI scaffold | Full tabs, groups, docking and context states |
+| Scene explorer | UI scaffold | Tree, columns, filters, layers, docking |
+| Viewport layouts | UI scaffold | All layouts, draggable dividers, preferences |
+| Viewports | UI scaffold | Real 3D renderer, camera, navigation, labels, gizmos, view cube |
+| Command panel | UI scaffold | Complete rollouts, category lists, parameters and state |
+| Timeline and track bar | UI scaffold | Editing, playback, keyframes, time configuration |
+| Status and coordinates | UI scaffold | Live scene state and scripting listener |
+| Quad menus | UI scaffold | Context-sensitive four-quadrant layout |
+| Workspace selector | Pending | Presets, docking, persistence |
+| Dialogs and editors | Pending | Full inventory and interaction |
+| Shortcuts and command search | Pending | Complete mapping, conflict and focus rules |
+| Projects toolbar | Pending | Project settings and interaction |
+| Platform builds | Pending | Native, universal and browser verification |
+
+Every engine operation is pending. Visual acceptance requires reference screenshots at matched DPI/window size, comparison of layouts and interactive states, and manual sign-off. The menu catalog is a preliminary subset, not an authoritative full inventory.
