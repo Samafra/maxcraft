@@ -23,6 +23,8 @@ pub const TRACK_LABEL_SIZE: f32 = 10.0;
 pub const GRID_STEP: f32 = 24.0;
 pub const GRID_STROKE: f32 = 0.6;
 pub const VIEW_BORDER: f32 = 2.0;
+pub const AXIS_STROKE: f32 = 1.5;
+pub const TRACK_TICK_STROKE: f32 = 1.0;
 
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();

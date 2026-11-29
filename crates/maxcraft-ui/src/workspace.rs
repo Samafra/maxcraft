@@ -188,7 +188,7 @@ impl Workspace {
             (Vec2::new(16.0, 0.0), theme::AXIS_X, "X"),
             (Vec2::new(0.0, -16.0), theme::AXIS_YZ, if index == 0 { "Y" } else { "Z" }),
         ] {
-            painter.line_segment([origin, origin + v], Stroke::new(1.5, color));
+            painter.line_segment([origin, origin + v], Stroke::new(theme::AXIS_STROKE, color));
             painter.text(origin + v, egui::Align2::CENTER_CENTER, name, egui::FontId::monospace(theme::AXIS_LABEL_SIZE), color);
         }
         response.context_menu(|ui| {
@@ -250,7 +250,7 @@ impl eframe::App for Workspace {
                 for i in 0..=100 {
                     let x = rect.left() + rect.width() * i as f32 / 100.0;
                     let h = if i % 10 == 0 { 9.0 } else { 4.0 };
-                    p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.top() + h)], Stroke::new(1.0, theme::TRACK_TICK));
+                    p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.top() + h)], Stroke::new(theme::TRACK_TICK_STROKE, theme::TRACK_TICK));
                     if i % 10 == 0 {
                         p.text(Pos2::new(x, rect.top() + 10.0), egui::Align2::CENTER_TOP, i.to_string(), egui::FontId::monospace(theme::TRACK_LABEL_SIZE), theme::TEXT);
                     }
