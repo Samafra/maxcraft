@@ -6,19 +6,23 @@ Independent cross-platform 3D creation application written in Rust, targeting wo
 
 Dark workspace, hierarchical menu subset, toolbar, scene explorer, command panel, four drawn viewport previews, and timeline controls. No 3D engine or file operations yet. The grids are 2D previews. See [parity inventory](docs/parity.md).
 
+## Architecture and languages
+
+Cargo workspace with separate UI, theme and internationalization libraries. See [architecture](docs/architecture.md). English is the default; use Customize > Language to select the initial Spanish catalog. Locale persistence and further languages are pending. The palette and typography are provisional and require visual measurement.
+
 ## Local development
 
 Install a supported Rust toolchain and platform graphics dependencies. The initial GUI uses eframe 0.31.1 with Glow (OpenGL/WebGL); this is not a validated minimum OS guarantee. On Linux install X11/Wayland and OpenGL development packages as required.
 
 ```sh
-cargo fmt
-cargo check
-cargo test
-cargo clippy --all-targets -- -D warnings
+cargo fmt --all -- --check
+cargo check --workspace
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 cargo run
 ```
 
-Generate and review Cargo.lock on the first successful dependency resolution; commit it before using --locked for reproducible validation. No CI workflows are configured.
+Generate and review Cargo.lock on the first successful dependency resolution; commit it before using --locked for reproducible validation. GitHub Actions are prohibited; use local validation only.
 
 ## Web
 

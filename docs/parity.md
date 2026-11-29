@@ -23,3 +23,7 @@ States: pending / UI scaffold / visually verified / functionally verified. No en
 | Platform builds | Pending | Native, universal and browser verification |
 
 Every engine operation is pending. Visual acceptance requires reference screenshots at matched DPI/window size, comparison of layouts and interactive states, and manual sign-off. The menu catalog is a preliminary subset, not an authoritative full inventory.
+
+## Visual and localization gate
+
+Palette, typography, icons, metrics, state colors and DPI behavior are unverified. Record approved reference measurements in the visual audit before claiming equivalence. Spanish and English runtime UI scaffolding is available in source, not yet compiled or visually validated. Other languages and locale persistence are pending. See [architecture](architecture.md).

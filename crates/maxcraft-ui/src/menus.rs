@@ -44,3 +44,33 @@ mod tests {
         assert!(PRIMITIVES.contains(&"Teapot"));
     }
 }
+
+#[cfg(test)]
+mod localization_tests {
+    use super::*;
+    use maxcraft_i18n::Locale;
+
+    fn check(entries: &[Entry]) {
+        for entry in entries {
+            match *entry {
+                Entry::Action(key) => assert!(Locale::Es.has_translation(key), "{key}"),
+                Entry::Submenu(key, children) => {
+                    assert!(Locale::Es.has_translation(key), "{key}");
+                    check(children);
+                }
+                Entry::Separator => {}
+            }
+        }
+    }
+
+    #[test]
+    fn spanish_covers_initial_menu_catalog() {
+        for (key, entries) in MENUS {
+            assert!(Locale::Es.has_translation(key), "{key}");
+            check(entries);
+        }
+        for key in PANELS.iter().chain(CATEGORIES).chain(PRIMITIVES).chain(TOOLS) {
+            assert!(Locale::Es.has_translation(key), "{key}");
+        }
+    }
+}

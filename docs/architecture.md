@@ -1,0 +1,38 @@
+# Architecture
+
+## Current Cargo workspace
+
+- Root maxcraft: native/web entry points and runtime setup.
+- maxcraft-ui: workspace, command catalog and UI interaction; depends on theme and i18n.
+- maxcraft-theme: centralized provisional colors, visual sizes and egui configuration; no engine dependency.
+- maxcraft-i18n: dependency-free UTF-8 catalog, locale selection and English fallback.
+
+## Future engine crates (planned, not implemented)
+
+| Crate | Responsibility |
+|---|---|
+| maxcraft-core | IDs, math, shared types, commands, undo/redo contracts |
+| maxcraft-scene | Scene graph, hierarchy, transforms, selection, layers |
+| maxcraft-geometry | Meshes, splines, primitives, topology, modeling |
+| maxcraft-modifiers | Non-destructive modifier stack |
+| maxcraft-viewport | Cameras, picking, navigation, interactive GPU rendering |
+| maxcraft-materials | Materials, node graphs, maps and UV data |
+| maxcraft-render | Offline rendering, lighting, image output |
+| maxcraft-animation | Tracks, keyframes, controllers, rigging, IK |
+| maxcraft-simulation | Physics, particles, cloth and hair |
+| maxcraft-interchange | Native document format, import/export |
+| maxcraft-scripting | Script runtime and public command API |
+| maxcraft-platform | Files, clipboard, storage, native/browser adapters |
+| maxcraft-automation | Headless commands, CLI and optional MCP |
+
+Dependencies point toward core and domain libraries, never toward UI. Separate interactive rendering from offline rendering. Engines use structured errors and stable IDs; UI localizes presentation. Platform-specific functionality must expose capability checks and documented fallback on WASM. Introduce crates when work on those engines begins; no empty placeholders.
+
+## Visual and localization contract
+
+Current colors are inherited from the initial scaffold, not sampled from 3ds Max. Font is the existing egui default. Widths are logical points. A visual audit must document reference capture, DPI, viewport size, theme, font license, token value and comparison. Do not silently substitute proprietary assets or assert exact parity. The initial Spanish catalog is a working draft, not verified Autodesk terminology.
+
+The language menu is Customize > Language. English is the default and fallback; Spanish can be selected at runtime. Locale persistence and formal namespaced command IDs are pending. Existing canonical labels are stable lookup keys and are never replaced by localized strings in dispatch. New languages add a catalog and locale variant with coverage tests. Browser page title and native title localization remain pending.
+
+## Validation without Actions
+
+Run local checks with cargo fmt --all -- --check, cargo check --workspace, cargo test --workspace and cargo clippy --workspace --all-targets -- -D warnings. Generate and commit Cargo.lock after validated dependency resolution. Build each native target on a supported host and check wasm32 plus browser execution. Visual regression requires actual reference and MaxCraft screenshots. No GitHub Actions or remote workflow runs.

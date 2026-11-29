@@ -1,0 +1,10 @@
+[package]
+name = "maxcraft-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+eframe.workspace = true
+maxcraft-theme.workspace = true
+maxcraft-i18n.workspace = true

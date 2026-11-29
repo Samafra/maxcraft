@@ -1,0 +1,215 @@
+File	Archivo
+New	Nuevo
+Reset	Restablecer
+Open...	Abrir...
+Open Recent	Abrir reciente
+Save	Guardar
+Save As...	Guardar como...
+Save Copy As...	Guardar copia como...
+Import	Importar
+Import...	Importar...
+Merge...	Fusionar...
+Replace...	Reemplazar...
+Link FBX...	Vincular FBX...
+Export	Exportar
+Export...	Exportar...
+Export Selected...	Exportar selección...
+Archive...	Archivar...
+Reference	Referencia
+Exit	Salir
+Edit	Editar
+Undo	Deshacer
+Redo	Rehacer
+Hold	Retener
+Fetch	Recuperar
+Delete	Eliminar
+Clone	Clonar
+Select All	Seleccionar todo
+Select None	Deseleccionar todo
+Select Invert	Invertir selección
+Select By Name	Seleccionar por nombre
+Selection Region	Región de selección
+Object Properties	Propiedades del objeto
+Tools	Herramientas
+Scene Explorer	Explorador de escena
+Layer Explorer	Explorador de capas
+Select and Move	Seleccionar y mover
+Select and Rotate	Seleccionar y rotar
+Select and Scale	Seleccionar y escalar
+Transform Type-In	Introducción de transformaciones
+Align	Alinear
+Mirror	Simetría
+Array	Matriz
+Snapshot	Instantánea
+Measure Distance	Medir distancia
+Manage Layers	Administrar capas
+Group	Grupo
+Group...	Agrupar...
+Ungroup	Desagrupar
+Open	Abrir
+Close	Cerrar
+Attach	Asociar
+Detach	Separar
+Explode	Descomponer
+Views	Vistas
+Undo View Change	Deshacer cambio de vista
+Redo View Change	Rehacer cambio de vista
+Save Active View	Guardar vista activa
+Restore Active View	Restaurar vista activa
+Viewport Configuration	Configuración de visores
+Layout	Distribución
+Visual Style	Estilo visual
+Display Performance	Rendimiento de visualización
+Show Grids	Mostrar rejillas
+Show Transform Gizmo	Mostrar gizmo de transformación
+Expert Mode	Modo experto
+Create	Crear
+Standard Primitives	Primitivas estándar
+Box	Caja
+Cone	Cono
+Sphere	Esfera
+GeoSphere	Geoesfera
+Cylinder	Cilindro
+Tube	Tubo
+Torus	Toroide
+Pyramid	Pirámide
+Teapot	Tetera
+Plane	Plano
+TextPlus	TextPlus
+Shapes	Formas
+Line	Línea
+Rectangle	Rectángulo
+Circle	Círculo
+Ellipse	Elipse
+Arc	Arco
+NGon	Polígono
+Text	Texto
+Lights	Luces
+Standard Light	Luz estándar
+Photometric Light	Luz fotométrica
+Cameras	Cámaras
+Physical Camera	Cámara física
+Free Camera	Cámara libre
+Target Camera	Cámara con objetivo
+Helpers	Ayudantes
+Space Warps	Deformaciones espaciales
+Systems	Sistemas
+Modifiers	Modificadores
+Selection	Selección
+Mesh Select	Selección de malla
+Poly Select	Selección de polígonos
+Volume Select	Selección por volumen
+Mesh Editing	Edición de malla
+Edit Mesh	Editar malla
+Edit Poly	Editar polígonos
+Smooth	Suavizar
+TurboSmooth	TurboSmooth
+Symmetry	Simetría
+Shell	Caparazón
+Parametric Deformers	Deformadores paramétricos
+Bend	Curvar
+Twist	Torsión
+Taper	Afinar
+Noise	Ruido
+Stretch	Estirar
+Skew	Sesgar
+UV Coordinates	Coordenadas UV
+UVW Map	Mapa UVW
+Unwrap UVW	Desplegar UVW
+Animation	Animación
+Skin	Piel
+Morpher	Morfer
+Auto Key	Clave automática
+Set Key	Establecer clave
+Time Configuration	Configuración de tiempo
+Animation Controllers	Controladores de animación
+Constraints	Restricciones
+IK Solvers	Solucionadores IK
+Motion Paths	Trayectorias de movimiento
+Bone Tools	Herramientas de huesos
+Graph Editors	Editores gráficos
+Track View - Curve Editor	Vista de pistas - Editor de curvas
+Track View - Dope Sheet	Vista de pistas - Hoja de claves
+Schematic View	Vista esquemática
+New Scene Explorer	Nuevo explorador de escena
+Rendering	Renderizado
+Render Setup...	Configuración de renderizado...
+Render	Renderizar
+Render Frame Window	Ventana de renderizado
+Material Editor	Editor de materiales
+Environment...	Entorno...
+Effects...	Efectos...
+Render to Texture	Renderizar a textura
+Render Elements	Elementos de renderizado
+Customize	Personalizar
+Customize User Interface...	Personalizar interfaz...
+Menu Editor	Editor de menús
+Hotkey Editor	Editor de atajos
+Preferences...	Preferencias...
+Units Setup...	Configuración de unidades...
+Grid and Snap Settings	Configuración de rejilla y ajuste
+Show UI	Mostrar interfaz
+Main Toolbar	Barra principal
+Ribbon	Cinta
+Command Panel	Panel de comandos
+Track Bar	Barra de pistas
+Scripting	Scripts
+New Script	Nuevo script
+Open Script...	Abrir script...
+Run Script...	Ejecutar script...
+Script Listener	Consola de scripts
+Script Editor	Editor de scripts
+Help	Ayuda
+Search Commands	Buscar comandos
+Keyboard Shortcuts	Atajos de teclado
+About MaxCraft	Acerca de MaxCraft
+Modify	Modificar
+Hierarchy	Jerarquía
+Motion	Movimiento
+Display	Visualización
+Utilities	Utilidades
+Geometry	Geometría
+Link	Vincular
+Unlink	Desvincular
+Select	Seleccionar
+Select by Name	Seleccionar por nombre
+Region	Región
+Move	Mover
+Rotate	Rotar
+Scale	Escalar
+Render Setup	Configuración de renderizado
+Object Type	Tipo de objeto
+Name and Color	Nombre y color
+No object selected	Ningún objeto seleccionado
+Creation Method	Método de creación
+Pending geometry engine	Motor geométrico pendiente
+Parameters	Parámetros
+Parameters will appear when implemented.	Los parámetros aparecerán cuando se implementen.
+Category controls pending	Controles de categoría pendientes
+Modifier List	Lista de modificadores
+Select a modifier	Seleccionar modificador
+Modifier stack - no object selected	Pila de modificadores - ningún objeto seleccionado
+Panel controls pending	Controles del panel pendientes
+Top	Superior
+Front	Frontal
+Left	Izquierda
+Perspective	Perspectiva
+Standard	Estándar
+Default Shading	Sombreado predeterminado
+Wireframe	Estructura alámbrica
+Hide Selection	Ocultar selección
+Modeling	Modelado
+Freeform	Forma libre
+Object Paint	Pintar objetos
+Populate	Poblar
+Frame	Fotograma
+Maximize Viewport	Maximizar visor
+Name	Nombre
+Type	Tipo
+Empty scene	Escena vacía
+Viewport Layouts	Distribución de visores
+Four Views	Cuatro vistas
+Single View	Vista única
+UI prototype - no scene engine	Prototipo de interfaz - sin motor de escena
+not implemented (UI phase)	no implementado (fase de interfaz)
+Language	Idioma

@@ -1,5 +1,4 @@
-mod menus;
-mod workspace;
+use maxcraft_ui::Workspace;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
@@ -9,7 +8,7 @@ fn main() -> eframe::Result<()> {
             viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1440.0, 900.0]),
             ..Default::default()
         },
-        Box::new(|cc| Ok(Box::new(workspace::Workspace::new(cc)))),
+        Box::new(|cc| Ok(Box::new(Workspace::new(cc)))),
     )
 }
 
@@ -29,7 +28,7 @@ fn main() {
             .start(
                 canvas,
                 eframe::WebOptions::default(),
-                Box::new(|cc| Ok(Box::new(workspace::Workspace::new(cc)))),
+                Box::new(|cc| Ok(Box::new(Workspace::new(cc)))),
             )
             .await
             .expect("MaxCraft web initialization");
