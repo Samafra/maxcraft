@@ -2,6 +2,7 @@ mod command_panels;
 mod command_search;
 mod create_panel;
 mod customization;
+mod docking;
 mod graph_editors;
 mod icons;
 mod menu_ui;

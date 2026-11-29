@@ -884,3 +884,14 @@ No script output	No hay salida de scripts
 Pending scripting engine	Motor de scripting pendiente
 Input	Entrada
 Evaluate	Evaluar
+Workspaces	Espacios de trabajo
+Dock Scene Explorer Left	Acoplar explorador a la izquierda
+Dock Scene Explorer Right	Acoplar explorador a la derecha
+Float Scene Explorer	Explorador flotante
+Dock Command Panel Left	Acoplar panel a la izquierda
+Dock Command Panel Right	Acoplar panel a la derecha
+Float Command Panel	Panel de comandos flotante
+Lock UI Layout	Bloquear distribución de interfaz
+Save Session Workspace	Guardar espacio de trabajo de sesión
+Restore Session Workspace	Restaurar espacio de trabajo de sesión
+Restore Default Workspace	Restaurar espacio de trabajo predeterminado

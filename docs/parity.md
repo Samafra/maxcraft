@@ -83,3 +83,7 @@ Initial preferences, UI visibility, top-level menu visibility and session hotkey
 ## Graph and scripting editors
 
 Initial five editor surfaces, empty-scene UI and script drafts only. Full tool catalogs, engine integration, native editor workflow and exact visual parity pending.
+
+## Workspace docking
+
+Initial lateral and floating docking, session layout snapshot and lock. See [workspace inventory](workspace-inventory.md). Full docking, persistence and reference parity pending.

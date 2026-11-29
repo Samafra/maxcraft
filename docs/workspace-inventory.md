@@ -1,0 +1,9 @@
+# Workspace and docking — initial increment
+
+Scene Explorer and Command Panel can be docked on either side or floated in an in-application window via Customize > Workspaces. Default placement, panel contents and existing dock sizing constraints are retained. Closing a floating window changes only visibility; Show UI or docking commands reopen it. Lock UI Layout blocks placement changes, restoration and manual movement/resizing of floating windows and resizing of docked panels; explicit visibility toggles and closing remain available. Save Session Workspace stores a single in-memory snapshot of two placements and five visibility flags; Restore Session Workspace restores it (default before first save). Restore Default Workspace restores factory placements and visibility, not exact panel widths, window positions or all other UI settings. Lock state is not part of snapshot. This first increment uses explicit menu actions, not drag-to-dock or automatic targets. Same-side panels are side by side, not tabbed/stacked. No disk persistence, native multi-window, top/bottom docking, toolbar docking, or measured reference parity yet. Floating panels share existing content and draft state. No engine or dependency changes. New tests for layout snapshot, lock and stable viewport dimensions during pointer movement across docking transitions; local checks pending.
+
+References:
+- https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/3ds_max_interface_overview/GUID-E3CB809D-94ED-4C30-892B-1D12B8721EA5.html
+- https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Manage-Scenes/files/GUID-D5D4379D-EE40-4000-9B6C-1800E62502F3.htm
+- https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Basics/files/GUID-CC462067-0788-4EB2-ACE9-D3897085E5F3.htm
+- https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Customizing/files/GUID-E625E116-6070-4A02-9A31-672BA6A0A954.htm
