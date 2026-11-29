@@ -28,6 +28,7 @@ pub struct Workspace {
     object_name: String,
     main_toolbar: bool,
     toolbar: crate::main_toolbar::Toolbar,
+    search: crate::command_search::Search,
     geometry_group: &'static str,
     object_color: [u8; 3],
 }
@@ -48,6 +49,7 @@ impl Workspace {
             coords: [0.0; 3], locale: Locale::default(), pending_action: None,
             object_name: String::new(),
             main_toolbar: true, toolbar: crate::main_toolbar::Toolbar::default(),
+            search: crate::command_search::Search::default(),
             geometry_group: "Standard Primitives", object_color: theme::OBJECT_COLOR,
         }
     }
@@ -64,10 +66,15 @@ impl Workspace {
     }
 
     fn dispatch(&mut self, label: &'static str) {
+        if !crate::menu_ui::enabled(label) { return; }
         if self.toolbar.menu_action(label) {
             return;
         }
         match label {
+            "Search Commands" => self.search.open(None),
+            "Select and Move" => self.toolbar.select_mode("Move"),
+            "Select and Rotate" => self.toolbar.select_mode("Rotate"),
+            "Select and Scale" => self.toolbar.select_mode("Scale"),
             "Scene Explorer" => self.scene = !self.scene,
             "Layer Explorer" => {
                 self.scene = true;
@@ -104,12 +111,7 @@ impl Workspace {
                         "Set Key" => Some(self.set_key),
                         _ => self.toolbar.checked(label),
                     };
-                    let response = if let Some(active) = checked {
-                        ui.selectable_label(active, locale.text(label))
-                    } else {
-                        ui.button(locale.text(label))
-                    };
-                    if response.clicked() {
+                    if crate::menu_ui::action(ui, label, locale.text(label), checked) {
                         self.dispatch(label);
                         ui.close_menu();
                     }
@@ -407,8 +409,16 @@ impl Workspace {
 impl Workspace {
     fn render(&mut self, ctx: &egui::Context) -> Rect {
         let locale = self.locale;
-        self.toolbar.shortcuts(ctx);
-        if !ctx.wants_keyboard_input() {
+        let menu_open = ctx.memory(|memory| memory.any_popup_open());
+        if !self.search.open && !menu_open {
+            self.toolbar.shortcuts(ctx);
+        }
+        if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
+            if ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::X)) {
+                self.search.open(ctx.pointer_hover_pos());
+            }
+        }
+        if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
             if ctx.input(|input| input.modifiers.alt && !input.modifiers.ctrl
                 && !input.modifiers.shift && !input.modifiers.mac_cmd
                 && input.key_pressed(egui::Key::W)) {
@@ -516,7 +526,7 @@ impl Workspace {
                     });
             });
         }
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+        let rect = egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
             if self.maximized {
                 self.draw_view(ui, rect, self.active_view);
@@ -533,7 +543,11 @@ impl Workspace {
                 }
             }
             rect
-        }).inner
+        }).inner;
+        if let Some(action) = self.search.show(ctx, locale) {
+            self.dispatch(action);
+        }
+        rect
     }
 }
 

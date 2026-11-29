@@ -104,3 +104,7 @@ User capture shows expanded toolbar, four visible viewports and bottom navigatio
 ## Remaining menu families increment
 
 Latest user capture shows painted flyout arrows and pending Inherit Container status; rightmost toolbar entries are still outside the visible width. Scroll access not confirmed by still image. Expanded eight menu families, synchronized snap/window-crossing UI state and exposed selected state in menus. No palette or layout changes; previous regression tests retained. See menu-inventory.md for evidence and limitations. No Actions; local Rust checks pending.
+
+## Menu presentation and command search
+
+The latest user screenshot shows the existing workspace without visible menu popups. Added original menu icon rendering, checkmarks, initial empty-scene disabled states, shortcut labels and global command search. No new engine, palette replacement or dependencies. Search and menu presentation require local tests and visual verification. See menu-inventory.md. No Actions.

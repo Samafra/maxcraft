@@ -82,9 +82,14 @@ pub(crate) fn button(ui: &mut egui::Ui, key: &str, label: &str, active: bool, si
     }
     let response = ui.add_sized(size, button);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-    let scale = theme::ICON_DRAW_SIZE / 24.0;
-    let origin = response.rect.center() - Vec2::splat(theme::ICON_DRAW_SIZE / 2.0);
     let color = if active || response.hovered() { theme::ICON_HIGHLIGHT } else { theme::ICON_FOREGROUND };
+    paint(ui, key, response.rect, color, theme::ICON_DRAW_SIZE);
+    response.on_hover_text(label)
+}
+
+pub(crate) fn paint(ui: &egui::Ui, key: &str, rect: egui::Rect, color: egui::Color32, size: f32) {
+    let scale = size / 24.0;
+    let origin = rect.center() - Vec2::splat(size / 2.0);
     for path in paths(key) {
         for pair in path.windows(2) {
             let point = |p: [u8; 2]| -> Pos2 {
@@ -93,7 +98,6 @@ pub(crate) fn button(ui: &mut egui::Ui, key: &str, label: &str, active: bool, si
             ui.painter().line_segment([point(pair[0]), point(pair[1])], Stroke::new(theme::ICON_STROKE, color));
         }
     }
-    response.on_hover_text(label)
 }
 
 #[cfg(test)]

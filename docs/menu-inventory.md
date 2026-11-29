@@ -42,3 +42,11 @@ Evidence (public documentation):
 - 2027 Scripting menu: https://help.autodesk.com/cloudhelp/2027/ENU/MAXScript-Help/files/MAXScript-Introduction/Accessing-MAXScript/GUID-9CF9AE1B-CDB5-4120-96C0-BCE410572CC9.html
 
 UI behavior: Tools > Grids and Snaps shares toolbar toggle state and Edit > Selection Region updates Window/Crossing. Menu selection highlights reflect those states, viewport maximization, visible panels, grid and key modes. No underlying snapping or selection engine is implemented. Native validation and exact factory menu paths, ordering, dynamic entries and shortcut audit remain pending.
+
+## Increment 3 — command presentation and search
+
+Menu rows show original existing icon artwork where available, painted checkmarks for active toggles, and a small subset of implemented shortcut labels. Empty-scene actions Undo, Redo, Delete, Clone, Group, Ungroup, Explode, Object Properties and Export Selected are disabled in the main menus and excluded from search results. The rest of the inventory remains reachable and reports pending engine behavior. Toolbar disabled-state parity is not yet complete.
+
+Global Search opens with X when no popup or text input is active, or Help > Search Commands. Searches English and localized names and menu paths, prioritizes prefixes, supports arrow keys/Enter/Escape and maintains up to five recent search actions in memory. A floating egui window is a provisional substitute for the factory popup; docking, outside-click dismissal, persistence, highlighting and exact styling remain pending. W/E/R select preview transform modes; no transformation engine. Shortcut scope and menu paths remain provisional.
+
+References: https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/3ds_max_interface_overview/GUID-915F3EE9-DCBD-448B-B379-8E2BE38179B3.html and https://help.autodesk.com/cloudhelp/2027/ENU/3DSMax-Basics/files/GUID-A73E1B09-7BFE-4A22-8153-1D3D2237B8E9.htm . Local compilation, tests, visual and native keyboard validation pending. No Actions.

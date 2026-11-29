@@ -1,4 +1,6 @@
+mod command_search;
 mod icons;
+mod menu_ui;
 mod main_toolbar;
 mod menus;
 mod scene_explorer;

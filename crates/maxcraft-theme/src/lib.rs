@@ -95,6 +95,12 @@ pub const SELECTION_NAME_WIDTH: f32 = 120.0;
 pub const FLYOUT_ARROW_HALF_WIDTH: f32 = 3.0;
 pub const FLYOUT_ARROW_HALF_HEIGHT: f32 = 2.0;
 
+pub const MENU_ICON_SIZE: f32 = 16.0;
+pub const MENU_DISABLED: Color32 = Color32::from_gray(100);
+pub const SEARCH_WIDTH: f32 = 420.0;
+pub const SEARCH_INPUT_WIDTH: f32 = 350.0;
+pub const SEARCH_RESULTS_HEIGHT: f32 = 260.0;
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;
