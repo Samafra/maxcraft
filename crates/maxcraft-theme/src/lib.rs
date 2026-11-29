@@ -156,6 +156,10 @@ pub const SCRIPT_TAB_LIMIT: usize = 8;
 pub const SCRIPT_EDITOR_ROWS: usize = 14;
 pub const SCRIPT_LISTENER_ROWS: usize = 5;
 
+// Provisional docking target geometry.
+pub const DOCK_ZONE_FRACTION: f32 = 0.12;
+pub const DOCK_ZONE_MAX_WIDTH: f32 = 100.0;
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

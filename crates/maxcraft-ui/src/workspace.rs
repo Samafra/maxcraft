@@ -1,9 +1,11 @@
-use crate::docking::{Docking, Placement};
+use crate::docking::{DockPanel, Docking, Placement};
 use crate::menus::{self, Entry};
 use crate::viewport_controls::{self, CubeVisibility, ViewKind, ViewState};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
+
+type LayoutWriter = Box<dyn FnMut(&str) -> bool>;
 
 pub struct Workspace {
     panel: usize,
@@ -37,6 +39,9 @@ pub struct Workspace {
     other_panels: crate::command_panels::Panels,
     dialogs: crate::settings_dialogs::Dialogs,
     docking: Docking,
+    layout_writer: Option<LayoutWriter>,
+    last_layout: String,
+    layout_storage_error: bool,
     object_color: [u8; 3],
 }
 
@@ -44,6 +49,43 @@ impl Workspace {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
         Self::initial()
+    }
+
+    pub fn with_layout_storage(
+        cc: &eframe::CreationContext<'_>,
+        stored: Option<&str>,
+        writer: impl FnMut(&str) -> bool + 'static,
+    ) -> Self {
+        let mut workspace = Self::new(cc);
+        if let Some(value) = stored {
+            if let Some((docking, visible)) = Docking::decode(value) {
+                workspace.docking = docking;
+                workspace.apply_visibility(visible);
+            } else {
+                workspace.layout_storage_error = true;
+            }
+        }
+        workspace.last_layout = workspace.docking.encode(workspace.visibility());
+        workspace.layout_writer = Some(Box::new(writer));
+        workspace
+    }
+
+    fn visibility(&self) -> [bool; 5] {
+        [self.main_toolbar, self.ribbon, self.scene, self.commands, self.track]
+    }
+
+    fn apply_visibility(&mut self, values: [bool; 5]) {
+        [self.main_toolbar, self.ribbon, self.scene, self.commands, self.track] = values;
+    }
+
+    fn persist_layout(&mut self) {
+        let encoded = self.docking.encode(self.visibility());
+        if encoded != self.last_layout {
+            if let Some(writer) = self.layout_writer.as_mut() {
+                self.layout_storage_error = !writer(&encoded);
+            }
+            self.last_layout = encoded;
+        }
     }
 
     fn initial() -> Self {
@@ -64,6 +106,9 @@ impl Workspace {
             other_panels: crate::command_panels::Panels::default(),
             dialogs: crate::settings_dialogs::Dialogs::default(),
             docking: Docking::default(),
+            layout_writer: None,
+            last_layout: String::new(),
+            layout_storage_error: false,
         }
     }
 
@@ -72,6 +117,9 @@ impl Workspace {
     }
 
     fn status(&self) -> String {
+        if self.layout_storage_error {
+            return self.locale.text("Workspace storage unavailable or invalid").to_owned();
+        }
         match self.pending_action {
             Some(key) => format!("{} - {}", self.locale.text(key), self.locale.text("not implemented (UI phase)")),
             None => self.locale.text("UI prototype - no scene engine").to_owned(),
@@ -80,9 +128,12 @@ impl Workspace {
 
     fn dispatch(&mut self, label: &'static str) {
         if !crate::menu_ui::enabled(label) { return; }
-        let mut visible = [self.main_toolbar, self.ribbon, self.scene, self.commands, self.track];
+        let mut visible = self.visibility();
         if self.docking.action(label, &mut visible) {
-            [self.main_toolbar, self.ribbon, self.scene, self.commands, self.track] = visible;
+            self.apply_visibility(visible);
+            if label == "Save Session Workspace" {
+                self.last_layout.clear();
+            }
             self.pending_action = None;
             return;
         }
@@ -440,6 +491,62 @@ impl Workspace {
 }
 
 impl Workspace {
+    fn dock_handle(&mut self, ui: &mut egui::Ui, locale: Locale, panel: DockPanel) {
+        let response = ui.add_enabled(
+            !self.docking.locked(),
+            egui::Label::new(locale.text("Drag to dock")).sense(egui::Sense::click_and_drag()),
+        ).on_hover_cursor(egui::CursorIcon::Grab);
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            self.docking.begin_drag(panel);
+        }
+    }
+
+    fn docking_zones(&mut self, ctx: &egui::Context, region: Rect) {
+        if !self.docking.dragging() {
+            return;
+        }
+        let (escape, down, released, pointer) = ctx.input(|input| (
+            input.key_pressed(egui::Key::Escape),
+            input.pointer.primary_down(),
+            input.pointer.primary_released(),
+            input.pointer.interact_pos(),
+        ));
+        if escape || self.docking.locked() || (!down && !released) {
+            self.docking.cancel_drag();
+            return;
+        }
+        let edge = (region.width() * theme::DOCK_ZONE_FRACTION).clamp(0.0, theme::DOCK_ZONE_MAX_WIDTH);
+        let left = Rect::from_min_max(region.min, Pos2::new(region.left() + edge, region.bottom()));
+        let right = Rect::from_min_max(Pos2::new(region.right() - edge, region.top()), region.max);
+        let target = pointer.filter(|p| region.contains(*p)).map(|p| {
+            if left.contains(p) {
+                Placement::Left
+            } else if right.contains(p) {
+                Placement::Right
+            } else {
+                Placement::Floating
+            }
+        });
+        if released {
+            if let Some(placement) = target {
+                let mut visible = self.visibility();
+                self.docking.finish_drag(placement, &mut visible);
+                self.apply_visibility(visible);
+            } else {
+                self.docking.cancel_drag();
+            }
+            ctx.request_repaint();
+            return;
+        }
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("dock_zones")));
+        for (rect, placement, label) in [(left, Placement::Left, "Dock Left"), (right, Placement::Right, "Dock Right")] {
+            let active = target == Some(placement);
+            painter.rect_filled(rect, 0.0, theme::SELECTION.gamma_multiply(if active { 0.55 } else { 0.25 }));
+            painter.rect_stroke(rect, 0.0, Stroke::new(theme::VIEW_BORDER, if active { theme::ACTIVE_BORDER } else { theme::SELECTION }), egui::StrokeKind::Inside);
+            painter.text(rect.center(), egui::Align2::CENTER_CENTER, self.locale.text(label), egui::TextStyle::Small.resolve(&ctx.style()), theme::TEXT);
+        }
+    }
+
     fn floating_panels(&mut self, ctx: &egui::Context, locale: Locale) {
         let locked = self.docking.locked();
         let height = (ctx.screen_rect().height() * theme::DIALOG_HEIGHT_FRACTION).max(1.0);
@@ -453,6 +560,7 @@ impl Workspace {
                 .resizable(!locked)
                 .default_width(theme::EXPLORER_WIDTH)
                 .show(ctx, |ui| {
+                    self.dock_handle(ui, locale, DockPanel::Explorer);
                     egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
                         self.explorer.show(ui, locale, &mut self.maximized);
                     });
@@ -469,6 +577,7 @@ impl Workspace {
                 .resizable(!locked)
                 .default_width(theme::COMMAND_WIDTH)
                 .show(ctx, |ui| {
+                    self.dock_handle(ui, locale, DockPanel::Command);
                     let width = ui.available_width().max(0.0);
                     egui::ScrollArea::both().max_width(width).max_height(height)
                         .auto_shrink([false, true]).show(ui, |ui| {
@@ -560,6 +669,7 @@ impl Workspace {
                 },
             );
         });
+        let docking_region = ctx.available_rect();
         if self.scene && self.docking.explorer() != Placement::Floating {
             let max_width = (ctx.available_rect().width() * theme::EXPLORER_MAX_FRACTION)
                 .clamp(0.0, theme::EXPLORER_MAX_WIDTH);
@@ -571,6 +681,7 @@ impl Workspace {
             panel.default_width(theme::EXPLORER_WIDTH.min(max_width))
                 .width_range(theme::EXPLORER_MIN_WIDTH.min(max_width)..=max_width)
                 .resizable(!self.docking.locked()).show(ctx, |ui| {
+                self.dock_handle(ui, locale, DockPanel::Explorer);
                 self.explorer.show(ui, locale, &mut self.maximized);
             });
         }
@@ -585,6 +696,7 @@ impl Workspace {
             panel.default_width(theme::COMMAND_WIDTH.min(max_width))
                 .width_range(theme::COMMAND_MIN_WIDTH.min(max_width)..=max_width)
                 .resizable(!self.docking.locked()).show(ctx, |ui| {
+                self.dock_handle(ui, locale, DockPanel::Command);
                 let width = ui.available_width().max(0.0);
                 egui::ScrollArea::both()
                     .max_width(width)
@@ -614,6 +726,7 @@ impl Workspace {
             rect
         }).inner;
         self.floating_panels(ctx, locale);
+        self.docking_zones(ctx, docking_region);
         if let Some((index, action)) = self.quad.show(ctx, locale, |key| {
             match key {
                 "Auto Key" => Some(self.auto_key),
@@ -642,6 +755,7 @@ impl Workspace {
 impl eframe::App for Workspace {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.render(ctx);
+        self.persist_layout();
     }
 }
 

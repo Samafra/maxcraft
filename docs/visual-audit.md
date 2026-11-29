@@ -150,3 +150,7 @@ Hotkey screenshot shows nine assignments and mismatch in initial proposal (fixed
 ## Workspace docking
 
 User capture confirms Curve Editor opens with empty tracks and stable background layout. Other editors and graph interactions not visually verified. Added initial docking and three tests; local checks pending.
+
+## Docking drag and persistence
+
+User screenshot shows floating Command Panel; five UI checks marked successful. Added drag handles and persisted layout, local checks pending.

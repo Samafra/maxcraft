@@ -87,3 +87,7 @@ Initial five editor surfaces, empty-scene UI and script drafts only. Full tool c
 ## Workspace docking
 
 Initial lateral and floating docking, session layout snapshot and lock. See [workspace inventory](workspace-inventory.md). Full docking, persistence and reference parity pending.
+
+## Docking drag and persistence
+
+Initial explicit drag handles, lateral drop targets, and versioned layout persistence. Exact dimensions, native and grouped docking and full workspace management pending.

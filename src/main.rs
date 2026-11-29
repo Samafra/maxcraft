@@ -1,4 +1,5 @@
 use maxcraft_ui::Workspace;
+mod layout_storage;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
@@ -8,7 +9,10 @@ fn main() -> eframe::Result<()> {
             viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1440.0, 900.0]),
             ..Default::default()
         },
-        Box::new(|cc| Ok(Box::new(Workspace::new(cc)))),
+        Box::new(|cc| {
+            let stored = layout_storage::load();
+            Ok(Box::new(Workspace::with_layout_storage(cc, stored.as_deref(), layout_storage::save)))
+        }),
     )
 }
 
@@ -28,7 +32,10 @@ fn main() {
             .start(
                 canvas,
                 eframe::WebOptions::default(),
-                Box::new(|cc| Ok(Box::new(Workspace::new(cc)))),
+                Box::new(|cc| {
+                    let stored = layout_storage::load();
+                    Ok(Box::new(Workspace::with_layout_storage(cc, stored.as_deref(), layout_storage::save)))
+                }),
             )
             .await
             .expect("MaxCraft web initialization");
