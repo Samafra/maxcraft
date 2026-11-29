@@ -154,3 +154,7 @@ User capture confirms Curve Editor opens with empty tracks and stable background
 ## Docking drag and persistence
 
 User screenshot shows floating Command Panel; five UI checks marked successful. Added drag handles and persisted layout, local checks pending.
+
+## Advanced docking C1
+
+No new capture required for drag targets. Added top/bottom and explicit grouped tabs with migration test and extended viewport regression. Local checks pending.

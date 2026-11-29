@@ -159,6 +159,10 @@ pub const SCRIPT_LISTENER_ROWS: usize = 5;
 // Provisional docking target geometry.
 pub const DOCK_ZONE_FRACTION: f32 = 0.12;
 pub const DOCK_ZONE_MAX_WIDTH: f32 = 100.0;
+// Provisional horizontal docking metrics, bounded by remaining workspace.
+pub const DOCK_HORIZONTAL_FRACTION: f32 = 0.30;
+pub const DOCK_HORIZONTAL_MIN_HEIGHT: f32 = 90.0;
+pub const DOCK_HORIZONTAL_HEIGHT: f32 = 180.0;
 
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();

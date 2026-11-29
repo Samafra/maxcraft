@@ -91,3 +91,7 @@ Initial lateral and floating docking, session layout snapshot and lock. See [wor
 ## Docking drag and persistence
 
 Initial explicit drag handles, lateral drop targets, and versioned layout persistence. Exact dimensions, native and grouped docking and full workspace management pending.
+
+## Advanced docking C1
+
+Four-edge placement and explicit tab grouping; backward compatible layout v2. Geometry persistence and exact parity pending.

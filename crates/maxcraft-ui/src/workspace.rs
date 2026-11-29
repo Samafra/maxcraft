@@ -518,11 +518,18 @@ impl Workspace {
         let edge = (region.width() * theme::DOCK_ZONE_FRACTION).clamp(0.0, theme::DOCK_ZONE_MAX_WIDTH);
         let left = Rect::from_min_max(region.min, Pos2::new(region.left() + edge, region.bottom()));
         let right = Rect::from_min_max(Pos2::new(region.right() - edge, region.top()), region.max);
+        let vertical_edge = (region.height() * theme::DOCK_ZONE_FRACTION).clamp(0.0, theme::DOCK_ZONE_MAX_WIDTH);
+        let top = Rect::from_min_max(Pos2::new(left.right(), region.top()), Pos2::new(right.left(), region.top() + vertical_edge));
+        let bottom = Rect::from_min_max(Pos2::new(left.right(), region.bottom() - vertical_edge), Pos2::new(right.left(), region.bottom()));
         let target = pointer.filter(|p| region.contains(*p)).map(|p| {
             if left.contains(p) {
                 Placement::Left
             } else if right.contains(p) {
                 Placement::Right
+            } else if top.contains(p) {
+                Placement::Top
+            } else if bottom.contains(p) {
+                Placement::Bottom
             } else {
                 Placement::Floating
             }
@@ -539,11 +546,74 @@ impl Workspace {
             return;
         }
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("dock_zones")));
-        for (rect, placement, label) in [(left, Placement::Left, "Dock Left"), (right, Placement::Right, "Dock Right")] {
+        for (rect, placement, label) in [(left, Placement::Left, "Dock Left"), (right, Placement::Right, "Dock Right"), (top, Placement::Top, "Dock Top"), (bottom, Placement::Bottom, "Dock Bottom")] {
             let active = target == Some(placement);
             painter.rect_filled(rect, 0.0, theme::SELECTION.gamma_multiply(if active { 0.55 } else { 0.25 }));
             painter.rect_stroke(rect, 0.0, Stroke::new(theme::VIEW_BORDER, if active { theme::ACTIVE_BORDER } else { theme::SELECTION }), egui::StrokeKind::Inside);
             painter.text(rect.center(), egui::Align2::CENTER_CENTER, self.locale.text(label), egui::TextStyle::Small.resolve(&ctx.style()), theme::TEXT);
+        }
+    }
+
+    fn horizontal_dock(&mut self, ctx: &egui::Context, locale: Locale, panel: DockPanel, placement: Placement, grouped: bool) {
+        let id = if grouped { "group_horizontal" } else if panel == DockPanel::Explorer { "explorer_horizontal" } else { "command_horizontal" };
+        let container = match placement {
+            Placement::Top => egui::TopBottomPanel::top(id),
+            Placement::Bottom => egui::TopBottomPanel::bottom(id),
+            _ => return,
+        };
+        let maximum = (ctx.available_rect().height() * theme::DOCK_HORIZONTAL_FRACTION).max(0.0);
+        let minimum = theme::DOCK_HORIZONTAL_MIN_HEIGHT.min(maximum);
+        container.default_height(theme::DOCK_HORIZONTAL_HEIGHT.clamp(minimum, maximum))
+            .height_range(minimum..=maximum)
+            .resizable(!self.docking.locked())
+            .show(ctx, |ui| {
+                egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                    if grouped {
+                        self.group_content(ui, locale);
+                    } else {
+                        self.dock_handle(ui, locale, panel);
+                        match panel {
+                            DockPanel::Explorer => self.explorer.show(ui, locale, &mut self.maximized),
+                            DockPanel::Command => self.command_panel(ui),
+                        }
+                    }
+                });
+            });
+    }
+
+    fn group_content(&mut self, ui: &mut egui::Ui, locale: Locale) {
+        let mut tab = self.docking.active_tab();
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut tab, DockPanel::Explorer, locale.text("Scene Explorer"));
+            ui.selectable_value(&mut tab, DockPanel::Command, locale.text("Command Panel"));
+        });
+        self.docking.select_tab(tab);
+        ui.separator();
+        self.dock_handle(ui, locale, tab);
+        match tab {
+            DockPanel::Explorer => self.explorer.show(ui, locale, &mut self.maximized),
+            DockPanel::Command => self.command_panel(ui),
+        }
+    }
+
+    fn grouped_dock(&mut self, ctx: &egui::Context, locale: Locale) {
+        let placement = self.docking.command();
+        match placement {
+            Placement::Top | Placement::Bottom => self.horizontal_dock(ctx, locale, DockPanel::Command, placement, true),
+            Placement::Left | Placement::Right => {
+                let maximum = (ctx.available_rect().width() * theme::COMMAND_MAX_FRACTION).clamp(0.0, theme::COMMAND_MAX_WIDTH);
+                let panel = if placement == Placement::Left { egui::SidePanel::left("group_side") } else { egui::SidePanel::right("group_side") };
+                panel.default_width(theme::COMMAND_WIDTH.min(maximum))
+                    .width_range(theme::COMMAND_MIN_WIDTH.min(maximum)..=maximum)
+                    .resizable(!self.docking.locked()).show(ctx, |ui| {
+                        let width = ui.available_width().max(0.0);
+                        egui::ScrollArea::both().max_width(width).auto_shrink([false, false]).show(ui, |ui| {
+                            ui.set_max_width(width);
+                            self.group_content(ui, locale);
+                        });
+                    });
+            }
+            Placement::Floating => {}
         }
     }
 
@@ -670,13 +740,25 @@ impl Workspace {
             );
         });
         let docking_region = ctx.available_rect();
-        if self.scene && self.docking.explorer() != Placement::Floating {
+        let grouped = self.docking.grouped() && self.scene && self.commands;
+        if grouped {
+            self.grouped_dock(ctx, locale);
+        }
+        let explorer_placement = self.docking.explorer();
+        let command_placement = self.docking.command();
+        if !grouped && self.scene && matches!(explorer_placement, Placement::Top | Placement::Bottom) {
+            self.horizontal_dock(ctx, locale, DockPanel::Explorer, explorer_placement, false);
+        }
+        if !grouped && self.commands && matches!(command_placement, Placement::Top | Placement::Bottom) {
+            self.horizontal_dock(ctx, locale, DockPanel::Command, command_placement, false);
+        }
+        if !grouped && self.scene && matches!(explorer_placement, Placement::Left | Placement::Right) {
             let max_width = (ctx.available_rect().width() * theme::EXPLORER_MAX_FRACTION)
                 .clamp(0.0, theme::EXPLORER_MAX_WIDTH);
             let panel = match self.docking.explorer() {
                 Placement::Left => egui::SidePanel::left("scene_explorer"),
                 Placement::Right => egui::SidePanel::right("scene_explorer"),
-                Placement::Floating => unreachable!(),
+                _ => unreachable!(),
             };
             panel.default_width(theme::EXPLORER_WIDTH.min(max_width))
                 .width_range(theme::EXPLORER_MIN_WIDTH.min(max_width)..=max_width)
@@ -685,13 +767,13 @@ impl Workspace {
                 self.explorer.show(ui, locale, &mut self.maximized);
             });
         }
-        if self.commands && self.docking.command() != Placement::Floating {
+        if !grouped && self.commands && matches!(command_placement, Placement::Left | Placement::Right) {
             let max_width = (ctx.available_rect().width() * theme::COMMAND_MAX_FRACTION)
                 .clamp(0.0, theme::COMMAND_MAX_WIDTH);
             let panel = match self.docking.command() {
                 Placement::Left => egui::SidePanel::left("commands"),
                 Placement::Right => egui::SidePanel::right("commands"),
-                Placement::Floating => unreachable!(),
+                _ => unreachable!(),
             };
             panel.default_width(theme::COMMAND_WIDTH.min(max_width))
                 .width_range(theme::COMMAND_MIN_WIDTH.min(max_width)..=max_width)
@@ -946,6 +1028,10 @@ mod tests {
                 "Float Command Panel",
                 "Float Scene Explorer",
                 "Dock Command Panel Left",
+                "Dock Scene Explorer Top",
+                "Dock Command Panel Bottom",
+                "Group Dock Panels",
+                "Separate Dock Panels",
                 "Restore Default Workspace",
             ] {
                 workspace.dispatch(action);
@@ -959,6 +1045,7 @@ mod tests {
                     let mut rect = Rect::NOTHING;
                     let _ = ctx.run(input, |ctx| { rect = workspace.render(ctx); });
                     assert!(rect.width() >= size.x * 0.30, "{action}: {rect:?}");
+                    assert!(rect.height() >= size.y * 0.20, "{action}: {rect:?}");
                     if frame == 8 {
                         baseline = rect;
                     } else if frame > 8 {
