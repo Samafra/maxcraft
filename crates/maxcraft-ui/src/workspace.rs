@@ -29,6 +29,7 @@ pub struct Workspace {
     main_toolbar: bool,
     toolbar: crate::main_toolbar::Toolbar,
     search: crate::command_search::Search,
+    quad: crate::quad_menu::QuadMenu,
     geometry_group: &'static str,
     object_color: [u8; 3],
 }
@@ -50,6 +51,7 @@ impl Workspace {
             object_name: String::new(),
             main_toolbar: true, toolbar: crate::main_toolbar::Toolbar::default(),
             search: crate::command_search::Search::default(),
+            quad: crate::quad_menu::QuadMenu::default(),
             geometry_group: "Standard Primitives", object_color: theme::OBJECT_COLOR,
         }
     }
@@ -72,9 +74,19 @@ impl Workspace {
         }
         match label {
             "Search Commands" => self.search.open(None),
-            "Select and Move" => self.toolbar.select_mode("Move"),
-            "Select and Rotate" => self.toolbar.select_mode("Rotate"),
-            "Select and Scale" => self.toolbar.select_mode("Scale"),
+            "Select and Move" | "Move" => self.toolbar.select_mode("Move"),
+            "Select and Rotate" | "Rotate" => self.toolbar.select_mode("Rotate"),
+            "Select and Scale" | "Scale" => self.toolbar.select_mode("Scale"),
+            "Select" => self.toolbar.select_mode("Select"),
+            "Placement" => self.toolbar.select_mode("Select and Place"),
+            key if menus::PRIMITIVES.contains(&key) => {
+                self.panel = 0;
+                self.category = 0;
+                self.geometry_group = "Standard Primitives";
+                self.primitive = Some(key);
+                self.commands = true;
+                self.pending(key);
+            }
             "Scene Explorer" => self.scene = !self.scene,
             "Layer Explorer" => {
                 self.scene = true;
@@ -307,8 +319,8 @@ impl Workspace {
     fn draw_view(&mut self, ui: &mut egui::Ui, rect: Rect, index: usize) {
         let locale = self.locale;
         let response = ui.interact(rect, ui.id().with(("viewport", index)), egui::Sense::click());
-        if response.clicked() || response.secondary_clicked() { self.active_view = index; }
-        if response.double_clicked() {
+        if !self.quad.is_open() && response.clicked() { self.active_view = index; }
+        if !self.quad.is_open() && response.double_clicked() {
             self.active_view = index;
             self.maximized = !self.maximized;
         }
@@ -327,11 +339,20 @@ impl Workspace {
         };
         painter.rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(theme::VIEW_BORDER, border), egui::StrokeKind::Inside);
         crate::viewport_preview::draw_axes(&painter, rect, kind.preview_index());
-        response.context_menu(|ui| {
-            for name in ["Move", "Rotate", "Scale", "Object Properties", "Hide Selection"] {
-                if ui.button(locale.text(name)).clicked() { self.pending(name); ui.close_menu(); }
+        if let (true, Some(point)) = (
+            !self.quad.is_open() && !self.search.open && response.secondary_clicked(),
+            response.interact_pointer_pos(),
+        ) {
+            let below_labels = point.y > rect.top() + theme::VIEW_MENU_HEIGHT;
+            let cube_hit = self.cube_visibility.visible(self.active_view == index)
+                && point.x >= rect.right() - theme::CUBE_MARGIN - theme::CUBE_SIZE
+                && point.y >= rect.top() + theme::CUBE_TOP_OFFSET
+                && point.y <= rect.top() + theme::CUBE_TOP_OFFSET + theme::CUBE_SIZE;
+            if below_labels && !cube_hit {
+                self.active_view = index;
+                self.quad.open(point, index, ui.input(|input| input.modifiers));
             }
-        });
+        }
         // Detached child: overlay widgets must not advance or resize the central layout.
         let menu_bounds = Rect::from_min_max(
             rect.left_top() + Vec2::new(theme::VIEW_MENU_INSET, theme::VIEW_MENU_INSET),
@@ -409,7 +430,7 @@ impl Workspace {
 impl Workspace {
     fn render(&mut self, ctx: &egui::Context) -> Rect {
         let locale = self.locale;
-        let menu_open = ctx.memory(|memory| memory.any_popup_open());
+        let menu_open = self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
         if !self.search.open && !menu_open {
             self.toolbar.shortcuts(ctx);
         }
@@ -546,6 +567,16 @@ impl Workspace {
             }
             rect
         }).inner;
+        if let Some((index, action)) = self.quad.show(ctx, locale, |key| {
+            match key {
+                "Auto Key" => Some(self.auto_key),
+                "Set Key" => Some(self.set_key),
+                _ => self.toolbar.checked(key),
+            }
+        }) {
+            self.active_view = index;
+            self.dispatch(action);
+        }
         if let Some(action) = self.search.show(ctx, locale) {
             self.dispatch(action);
         }

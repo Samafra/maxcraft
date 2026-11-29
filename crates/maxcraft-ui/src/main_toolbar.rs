@@ -40,13 +40,21 @@ impl Default for Toolbar {
 
 impl Toolbar {
     pub(crate) fn checked(&self, key: &str) -> Option<bool> {
-        TOGGLES.iter().position(|item| *item == key).map(|index| self.toggles[index])
+        match key {
+            "2D Snap" => Some(self.choices[4] == 0),
+            "2.5D Snap" => Some(self.choices[4] == 1),
+            "3D Snap" => Some(self.choices[4] == 2),
+            _ => TOGGLES.iter().position(|item| *item == key).map(|index| self.toggles[index]),
+        }
     }
 
     pub(crate) fn menu_action(&mut self, key: &str) -> bool {
         match key {
             "Window" => self.toggles[0] = false,
             "Crossing" => self.toggles[0] = true,
+            "2D Snap" => self.choices[4] = 0,
+            "2.5D Snap" => self.choices[4] = 1,
+            "3D Snap" => self.choices[4] = 2,
             _ => return self.toggle(key),
         }
         true

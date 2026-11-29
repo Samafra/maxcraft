@@ -101,6 +101,14 @@ pub const SEARCH_WIDTH: f32 = 420.0;
 pub const SEARCH_INPUT_WIDTH: f32 = 350.0;
 pub const SEARCH_RESULTS_HEIGHT: f32 = 260.0;
 
+// Provisional contextual menu metrics.
+pub const QUAD_WIDTH: f32 = 224.0;
+pub const QUAD_ROW_HEIGHT: f32 = 22.0;
+pub const QUAD_GAP: f32 = 3.0;
+pub const QUAD_MARGIN: f32 = 6.0;
+pub const QUAD_HEADER: Color32 = Color32::from_gray(72);
+pub const QUAD_BACKGROUND: Color32 = Color32::from_gray(47);
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

@@ -47,3 +47,7 @@ See [menu inventory](menu-inventory.md). Expanded source catalog, not a verified
 ## Main menu increment 2
 
 All thirteen top-level families now have initial inventories; see [menu inventory](menu-inventory.md). Full factory parity, all context-dependent commands, exact ordering and command shortcuts remain unverified. Shared UI toggles are not engine operations.
+
+## Quad menu increment
+
+Empty-scene right-side groups and four modifier variants scaffolded. Full command sets, customization, object-specific left quadrants, cascading menus, exact styling and native interaction remain pending. No engine implementation.
