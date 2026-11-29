@@ -17,6 +17,9 @@ pub struct Workspace {
     views: [ViewState; 4],
     cube_visibility: CubeVisibility,
     frame: i32,
+    playing: bool,
+    last_playback_time: Option<f64>,
+    explorer: crate::scene_explorer::Explorer,
     auto_key: bool,
     set_key: bool,
     coords: [f32; 3],
@@ -42,7 +45,8 @@ impl Workspace {
             panel: 0, category: 0, primitive: None, active_view: 3,
             maximized: false, scene: true, ribbon: false, commands: true,
             track: true, views: ViewKind::ALL.map(ViewState::new), cube_visibility: CubeVisibility::Active,
-            frame: 0, auto_key: false, set_key: false,
+            frame: 0, playing: false, last_playback_time: None,
+            explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
             coords: [0.0; 3], locale: Locale::default(), pending_action: None,
             object_name: String::new(), selected_tool: "Select",
             main_toolbar: true, selection_filter: "All", coordinate_system: "View",
@@ -323,11 +327,43 @@ impl Workspace {
         }
     }
 
+    fn playback_action(&mut self, key: &str) {
+        use crate::timeline::{FIRST, LAST};
+        match key {
+            "Go to Start" => self.frame = FIRST,
+            "Previous Frame" => self.frame = (self.frame - 1).max(FIRST),
+            "Next Frame" => self.frame = (self.frame + 1).min(LAST),
+            "Go to End" => self.frame = LAST,
+            "Play Animation" => {
+                self.playing = !self.playing;
+                self.last_playback_time = None;
+                return;
+            }
+            _ => return,
+        }
+        self.playing = false;
+        self.last_playback_time = None;
+    }
+
+    fn update_preview_playback(&mut self, ctx: &egui::Context) {
+        if !self.playing {
+            return;
+        }
+        let now = ctx.input(|input| input.time);
+        let previous = *self.last_playback_time.get_or_insert(now);
+        let steps = ((now - previous).max(0.0) * theme::PREVIEW_FPS).floor() as i32;
+        if steps > 0 {
+            self.frame = crate::timeline::advance(self.frame, steps.min(1000));
+            self.last_playback_time = Some(now);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / theme::PREVIEW_FPS));
+    }
+
     fn navigation(&mut self, ui: &mut egui::Ui) {
         let keys = viewport_controls::NAVIGATION;
-        let width = keys.len() as f32 * (theme::NAV_BUTTON_SIZE + ui.spacing().item_spacing.x);
-        ui.add_space((ui.available_width() - width).max(0.0));
-        for key in keys {
+        // Parent supplies a bounded right-to-left row, so reverse insertion
+        // preserves the left-to-right control order without using a spacer.
+        for key in keys.iter().rev() {
             let label = if *key == "Field of View" && self.views[self.active_view].kind != ViewKind::Perspective {
                 "Zoom Region"
             } else { key };
@@ -430,21 +466,10 @@ impl Workspace {
                 });
             }
         });
+        self.update_preview_playback(ctx);
         egui::TopBottomPanel::bottom("animation_status").show(ctx, |ui| {
             if self.track {
-                ui.add(egui::Slider::new(&mut self.frame, 0..=100).text(locale.text("Frame")));
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), theme::TRACK_HEIGHT), egui::Sense::hover());
-                let p = ui.painter_at(rect);
-                p.rect_filled(rect, 0.0, theme::TRACK_BACKGROUND);
-                for i in 0..=100 {
-                    let x = rect.left() + theme::TRACK_END_PADDING
-                        + (rect.width() - 2.0 * theme::TRACK_END_PADDING).max(0.0) * i as f32 / 100.0;
-                    let h = if i % 10 == 0 { 9.0 } else { 4.0 };
-                    p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.top() + h)], Stroke::new(theme::TRACK_TICK_STROKE, theme::TRACK_TICK));
-                    if i % 10 == 0 {
-                        p.text(Pos2::new(x, rect.top() + 10.0), egui::Align2::CENTER_TOP, i.to_string(), egui::FontId::monospace(theme::TRACK_LABEL_SIZE), theme::TEXT);
-                    }
-                }
+                crate::timeline::show(ui, locale, &mut self.frame, self.auto_key || self.set_key);
             }
             ui.horizontal_wrapped(|ui| {
                 ui.label(self.status());
@@ -453,12 +478,29 @@ impl Workspace {
                 }
                 ui.toggle_value(&mut self.auto_key, locale.text("Auto Key"));
                 ui.toggle_value(&mut self.set_key, locale.text("Set Key"));
-                if ui.button("|<").clicked() { self.frame = 0; }
-                if ui.button("<").clicked() { self.frame = (self.frame - 1).max(0); }
-                if ui.button(">").clicked() { self.frame = (self.frame + 1).min(100); }
-                if ui.button(">|").clicked() { self.frame = 100; }
-                self.navigation(ui);
             });
+            // An explicitly bounded row avoids horizontal_wrapped carrying
+            // a flexible spacer onto a new line before the navigation buttons.
+            ui.allocate_ui_with_layout(
+                Vec2::new(ui.available_width(), theme::NAV_BUTTON_SIZE),
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
+                    self.navigation(ui);
+                    ui.separator();
+                    ui.add(egui::DragValue::new(&mut self.frame).range(crate::timeline::FIRST..=crate::timeline::LAST))
+                        .on_hover_text(locale.text("Frame"));
+                    for key in crate::timeline::PLAYBACK.iter().rev() {
+                        let label = if *key == "Play Animation" && self.playing { "Stop Animation" } else { key };
+                        if crate::icons::button(ui, label, locale.text(label), *key == "Play Animation" && self.playing, Vec2::splat(theme::NAV_BUTTON_SIZE)).clicked() {
+                            self.playback_action(key);
+                        }
+                    }
+                    if crate::icons::button(ui, "Time Configuration", locale.text("Time Configuration"), false, Vec2::splat(theme::NAV_BUTTON_SIZE)).clicked() {
+                        self.pending("Time Configuration");
+                    }
+                },
+            );
         });
         if self.scene {
             let max_width = (ctx.available_rect().width() * theme::EXPLORER_MAX_FRACTION)
@@ -467,17 +509,7 @@ impl Workspace {
                 .default_width(theme::EXPLORER_WIDTH.min(max_width))
                 .width_range(theme::EXPLORER_MIN_WIDTH.min(max_width)..=max_width)
                 .resizable(true).show(ctx, |ui| {
-                ui.heading(locale.text("Scene Explorer"));
-                ui.separator();
-                ui.columns(2, |columns| {
-                    columns[0].label(locale.text("Name"));
-                    columns[1].label(locale.text("Type"));
-                });
-                ui.weak(locale.text("Empty scene"));
-                ui.separator();
-                ui.label(locale.text("Viewport Layouts"));
-                if ui.button(locale.text("Four Views")).clicked() { self.maximized = false; }
-                if ui.button(locale.text("Single View")).clicked() { self.maximized = true; }
+                self.explorer.show(ui, locale, &mut self.maximized);
             });
         }
         if self.commands {

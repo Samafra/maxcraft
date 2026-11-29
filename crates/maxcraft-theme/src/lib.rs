@@ -80,6 +80,16 @@ pub const CUBE_HOVER: Color32 = Color32::from_rgb(110, 170, 210);
 pub const CUBE_OUTLINE: Color32 = Color32::from_gray(72);
 pub const CUBE_TEXT: Color32 = Color32::from_gray(30);
 
+// Provisional timeline and explorer metrics.
+pub const TIME_SLIDER_HEIGHT: f32 = 22.0;
+pub const TIME_THUMB_WIDTH: f32 = 58.0;
+pub const TIME_SLIDER_BACKGROUND: Color32 = Color32::from_gray(47);
+pub const TIME_THUMB: Color32 = Color32::from_gray(95);
+pub const TRACK_CURSOR_STROKE: f32 = 1.5;
+pub const TRACK_CURSOR: Color32 = Color32::from_rgb(220, 184, 70);
+pub const EXPLORER_BUTTON_SIZE: f32 = 24.0;
+pub const PREVIEW_FPS: f64 = 30.0;
+
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;

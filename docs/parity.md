@@ -35,3 +35,7 @@ See [visual audit](visual-audit.md) for user-confirmed local compilation/tests/C
 ## Viewport controls increment
 
 Pointer-only shrink regression and compact color row accepted by the user. Viewport label menus, local grid state, original orientation pictogram and lower navigation buttons now have UI scaffolding; exact layout and new native behavior remain to be validated. Cameras, scene navigation, real shading, full cube rotation, remaining viewpoints and full command inventory are pending.
+
+## Explorer and timeline increment
+
+Initial Explorer filter/search/mode UI and interactive preview frame slider, ruler and playback counter. Scene queries, hierarchy data, layer editing, keyframes, animation playback, docking and full factory control inventory remain pending. Exact visual parity unverified.
