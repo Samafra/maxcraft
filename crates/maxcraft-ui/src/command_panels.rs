@@ -37,7 +37,7 @@ fn rollout(ui: &mut egui::Ui, locale: Locale, title: &str, body: impl FnOnce(&mu
 fn disabled_buttons(ui: &mut egui::Ui, locale: Locale, keys: &[&str]) {
     ui.add_enabled_ui(false, |ui| {
         for key in keys {
-            ui.button(locale.text(key));
+            let _ = ui.button(locale.text(key));
         }
     });
 }
