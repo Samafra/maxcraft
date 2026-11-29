@@ -64,6 +64,9 @@ impl Workspace {
     }
 
     fn dispatch(&mut self, label: &'static str) {
+        if self.toolbar.menu_action(label) {
+            return;
+        }
         match label {
             "Scene Explorer" => self.scene = !self.scene,
             "Layer Explorer" => {
@@ -74,6 +77,7 @@ impl Workspace {
             "Main Toolbar" => self.main_toolbar = !self.main_toolbar,
             "Command Panel" => self.commands = !self.commands,
             "Track Bar" => self.track = !self.track,
+            "Maximize Viewport" => self.maximized = !self.maximized,
             "Show Grids" => self.views[self.active_view].grid = !self.views[self.active_view].grid,
             "Auto Key" => self.auto_key = !self.auto_key,
             "Set Key" => self.set_key = !self.set_key,
@@ -86,7 +90,26 @@ impl Workspace {
         for entry in entries {
             match *entry {
                 Entry::Action(label) => {
-                    if ui.button(locale.text(label)).clicked() {
+                    let checked = match label {
+                        "Window" => self.toolbar.checked("Window/Crossing").map(|value| !value),
+                        "Crossing" => self.toolbar.checked("Window/Crossing"),
+                        "Main Toolbar" => Some(self.main_toolbar),
+                        "Ribbon" => Some(self.ribbon),
+                        "Scene Explorer" => Some(self.scene),
+                        "Command Panel" => Some(self.commands),
+                        "Track Bar" => Some(self.track),
+                        "Show Grids" => Some(self.views[self.active_view].grid),
+                        "Maximize Viewport" => Some(self.maximized),
+                        "Auto Key" => Some(self.auto_key),
+                        "Set Key" => Some(self.set_key),
+                        _ => self.toolbar.checked(label),
+                    };
+                    let response = if let Some(active) = checked {
+                        ui.selectable_label(active, locale.text(label))
+                    } else {
+                        ui.button(locale.text(label))
+                    };
+                    if response.clicked() {
                         self.dispatch(label);
                         ui.close_menu();
                     }

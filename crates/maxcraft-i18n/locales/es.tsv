@@ -415,3 +415,44 @@ LookAt Constraint	Restricción de orientación a objetivo
 Link Constraint	Restricción de enlace
 Wire Parameters	Conectar parámetros
 Parameter Wiring Dialog	Diálogo de conexión de parámetros
+All Global Explorers	Todos los exploradores globales
+Container Explorer	Explorador de contenedores
+Local Scene Explorers	Exploradores locales de escena
+Containers	Contenedores
+Create Container From Selection	Crear contenedor a partir de la selección
+Grids and Snaps	Rejillas y ajustes
+Preview - Grab Viewport	Vista previa - Capturar visor
+Create Preview Animation	Crear animación de vista previa
+View Preview Animation	Ver animación de vista previa
+Save Preview Animation As...	Guardar animación de vista previa como...
+Assembly	Ensamblaje
+Assemble	Ensamblar
+Disassemble	Desensamblar
+Viewport Background	Fondo del visor
+Configure Viewport Background	Configurar fondo del visor
+Show Materials in Viewport As	Mostrar materiales en el visor como
+Show Shaded Material in Viewport	Mostrar material sombreado en el visor
+Show Realistic Material in Viewport	Mostrar material realista en el visor
+Viewport Per-View Settings	Configuración individual de visores
+Track View - New Track View	Vista de pistas - Nueva vista de pistas
+Track View - Track View Sets	Vista de pistas - Conjuntos de vistas
+New Schematic View	Nueva vista esquemática
+Material Editors	Editores de materiales
+Material Explorer	Explorador de materiales
+Color Management	Gestión del color
+Render Message Window	Ventana de mensajes de renderizado
+Bake to Texture	Hornear a textura
+Video Post	Posproducción de vídeo
+Batch Render	Renderizado por lotes
+Save Custom UI Scheme	Guardar esquema de interfaz personalizado
+Load Custom UI Scheme	Cargar esquema de interfaz personalizado
+Custom UI and Defaults Switcher	Selector de interfaz y valores predeterminados
+Plug-in Manager	Gestor de complementos
+Scene Security Tools	Herramientas de seguridad de escena
+Macro Recorder	Grabador de macros
+Visual Script Editor	Editor visual de scripts
+Scripting Help	Ayuda de scripting
+Python API Help	Ayuda de la API de Python
+Developer Help	Ayuda para desarrolladores
+What's New	Novedades
+Tutorials	Tutoriales

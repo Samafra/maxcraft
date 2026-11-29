@@ -39,6 +39,19 @@ impl Default for Toolbar {
 }
 
 impl Toolbar {
+    pub(crate) fn checked(&self, key: &str) -> Option<bool> {
+        TOGGLES.iter().position(|item| *item == key).map(|index| self.toggles[index])
+    }
+
+    pub(crate) fn menu_action(&mut self, key: &str) -> bool {
+        match key {
+            "Window" => self.toggles[0] = false,
+            "Crossing" => self.toggles[0] = true,
+            _ => return self.toggle(key),
+        }
+        true
+    }
+
     fn toggle(&mut self, key: &str) -> bool {
         if let Some(index) = TOGGLES.iter().position(|item| *item == key) {
             self.toggles[index] = !self.toggles[index];
@@ -177,6 +190,21 @@ mod tests {
         assert!(!toolbar.toggle("Undo"));
         assert!(toolbar.toggle("Snaps Toggle"));
         assert!(!toolbar.toggles[2]);
+    }
+
+    #[test]
+    fn menu_and_toolbar_share_snap_state() {
+        let mut toolbar = Toolbar::default();
+        assert_eq!(toolbar.checked("Snaps Toggle"), Some(false));
+        assert!(toolbar.menu_action("Snaps Toggle"));
+        assert_eq!(toolbar.checked("Snaps Toggle"), Some(true));
+        assert!(toolbar.toggle("Snaps Toggle"));
+        assert_eq!(toolbar.checked("Snaps Toggle"), Some(false));
+        assert!(toolbar.menu_action("Window"));
+        assert_eq!(toolbar.checked("Window/Crossing"), Some(false));
+        assert!(toolbar.menu_action("Crossing"));
+        assert_eq!(toolbar.checked("Window/Crossing"), Some(true));
+        assert!(!toolbar.menu_action("Render"));
     }
 
     #[test]

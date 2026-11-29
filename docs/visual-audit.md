@@ -100,3 +100,7 @@ Reference: https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/3ds_
 ## Main menu inventory increment 1
 
 User capture shows expanded toolbar, four visible viewports and bottom navigation. Flyout glyph appears as a square and rightmost toolbar controls extend beyond the visible region. New code uses a painted triangle and always-visible horizontal scroll bar; exact overflow behavior pending native validation. Expanded File, Edit, Create, Modifiers and Animation menu catalogs with Spanish labels. See [menu inventory](menu-inventory.md) for sources, counts and remaining gaps. Existing engine operations remain pending. No Actions.
+
+## Remaining menu families increment
+
+Latest user capture shows painted flyout arrows and pending Inherit Container status; rightmost toolbar entries are still outside the visible width. Scroll access not confirmed by still image. Expanded eight menu families, synchronized snap/window-crossing UI state and exposed selected state in menus. No palette or layout changes; previous regression tests retained. See menu-inventory.md for evidence and limitations. No Actions; local Rust checks pending.

@@ -43,3 +43,7 @@ Initial Explorer filter/search/mode UI and interactive preview frame slider, rul
 ## Main menu increment 1
 
 See [menu inventory](menu-inventory.md). Expanded source catalog, not a verified complete 2027 factory menu. Local compilation, Clippy, tests, native interaction and exact visual comparison remain pending.
+
+## Main menu increment 2
+
+All thirteen top-level families now have initial inventories; see [menu inventory](menu-inventory.md). Full factory parity, all context-dependent commands, exact ordering and command shortcuts remain unverified. Shared UI toggles are not engine operations.

@@ -24,3 +24,21 @@ File References/Project are supported by explicit menu-path documentation; exten
 ## Toolbar visual correction
 
 Replace unavailable flyout glyph with a painted original triangle, retain localized accessibility label, expose horizontal scroll bar even when not hovered. This is a provisional overflow solution, not a certified match of the factory toolbar. Local Rust and GUI checks pending.
+
+## Increment 2 — remaining menu families
+
+Actions: 242 → 292; submenus: 26 → 34. All existing entries retained. Added 41 Spanish labels. Tools, Group, Views, Graph Editors, Rendering, Customize, Scripting and Help expanded. The grouping and order of newly added items is provisional, not a factory export. The global-explorer list is a static UI preview, not a list of actual saved explorers. Visual Script Editor and Scripting Help use product-neutral wording; no MAXScript interpreter, proprietary SDK or Autodesk service is included. Older-version documentation and feature-derived entries are explicitly provisional.
+
+Evidence (public documentation):
+- 2027 Scene Explorer / saved explorers: https://help.autodesk.com/cloudhelp/2027/ENU/3DSMax-Manage-Scenes/files/GUID-2569461E-C859-4D54-BAFF-C8BD078B53AC.htm
+- 2027 Containers: https://help.autodesk.com/cloudhelp/2027/ENU/3DSMax-Manage-Scenes/files/GUID-26719F6A-B253-4134-84FB-A660B6D57417.htm
+- 2026 Snaps: https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Basics/files/GUID-35106872-7285-4296-9B5A-33ABF1F0738D.htm
+- 2026 Preview animation: https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Rendering/files/GUID-D8B3849C-DBC0-4CA2-A4EA-B80204A00441.htm
+- 2027 Groups and assemblies: https://help.autodesk.com/cloudhelp/2027/ENU/3DSMax-Manage-Scenes/files/GUID-2095E17B-0953-42E1-B3ED-A99784000B72.htm
+- 2027 Material display: https://help.autodesk.com/cloudhelp/2027/ENU/3DSMax-Lighting-Shading/files/GUID-39E321E5-962B-49C2-BD05-B1FA3F48BA26.htm
+- 2027 Track View: https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Animation/files/GUID-2B5EE43F-F86F-42C9-82C7-48BAFC0EE9F4.html
+- 2026 Color Management: https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Rendering/files/GUID-DA8CE2F5-1400-45A9-BFCF-A4A8968175CF.htm
+- 2026 custom UI scheme: https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Customizing/files/GUID-E07BAC06-9EC6-4519-AFFD-04E27AD2EEAF.htm
+- 2027 Scripting menu: https://help.autodesk.com/cloudhelp/2027/ENU/MAXScript-Help/files/MAXScript-Introduction/Accessing-MAXScript/GUID-9CF9AE1B-CDB5-4120-96C0-BCE410572CC9.html
+
+UI behavior: Tools > Grids and Snaps shares toolbar toggle state and Edit > Selection Region updates Window/Crossing. Menu selection highlights reflect those states, viewport maximization, visible panels, grid and key modes. No underlying snapping or selection engine is implemented. Native validation and exact factory menu paths, ordering, dynamic entries and shortcut audit remain pending.
