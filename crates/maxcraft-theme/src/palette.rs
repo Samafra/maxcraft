@@ -1,0 +1,65 @@
+//! Original MaxCraft palette. Factory Autodesk RGB values have not been verified.
+use egui::Color32;
+
+// Existing MaxCraft colors, preserved without changes.
+pub const PANEL: Color32 = Color32::from_gray(55);
+pub const INACTIVE_WIDGET: Color32 = Color32::from_gray(72);
+pub const SELECTION: Color32 = Color32::from_rgb(65, 105, 140);
+pub const VIEW_PERSPECTIVE: Color32 = Color32::from_gray(42);
+pub const VIEW_ORTHOGRAPHIC: Color32 = Color32::from_gray(49);
+pub const GRID: Color32 = Color32::from_gray(69);
+pub const ACTIVE_BORDER: Color32 = Color32::from_rgb(220, 184, 70);
+pub const INACTIVE_BORDER: Color32 = Color32::from_gray(22);
+pub const TRACK_BACKGROUND: Color32 = Color32::from_gray(36);
+pub const TEXT: Color32 = Color32::LIGHT_GRAY;
+pub const TRACK_TICK: Color32 = Color32::GRAY;
+pub const AXIS_X: Color32 = Color32::LIGHT_RED;
+pub const AXIS_YZ: Color32 = Color32::LIGHT_GREEN;
+pub const AXIS_Z: Color32 = Color32::from_rgb(85, 135, 220);
+pub const KEY_ACTIVE_BORDER: Color32 = Color32::from_rgb(220, 65, 65);
+pub const GRID_MAJOR: Color32 = Color32::from_gray(85);
+pub const ICON_FOREGROUND: Color32 = Color32::from_gray(192);
+pub const ICON_HIGHLIGHT: Color32 = Color32::from_gray(240);
+pub const OBJECT_COLOR: [u8; 3] = [128, 170, 200];
+pub const CUBE_TOP: Color32 = Color32::from_gray(165);
+pub const CUBE_FRONT: Color32 = Color32::from_gray(125);
+pub const CUBE_SIDE: Color32 = Color32::from_gray(145);
+pub const CUBE_HOVER: Color32 = Color32::from_rgb(110, 170, 210);
+pub const CUBE_OUTLINE: Color32 = Color32::from_gray(72);
+pub const CUBE_TEXT: Color32 = Color32::from_gray(30);
+pub const TIME_SLIDER_BACKGROUND: Color32 = Color32::from_gray(47);
+pub const TIME_THUMB: Color32 = Color32::from_gray(95);
+pub const TRACK_CURSOR: Color32 = Color32::from_rgb(220, 184, 70);
+pub const MENU_DISABLED: Color32 = Color32::from_gray(100);
+pub const QUAD_HEADER: Color32 = Color32::from_gray(72);
+pub const QUAD_BACKGROUND: Color32 = Color32::from_gray(47);
+pub const MATERIAL_SAMPLE: Color32 = Color32::from_gray(180);
+pub const MATERIAL_WIRE: Color32 = Color32::from_rgb(170, 170, 110);
+
+// Colors previously inherited from egui 0.31.1's dark visuals.
+// These are a compatibility baseline, not measured 3ds Max colors.
+pub const LABEL_TEXT: Color32 = Color32::from_gray(140);
+pub const BUTTON_TEXT: Color32 = Color32::from_gray(180);
+pub const HOVER_TEXT: Color32 = Color32::from_gray(240);
+pub const PRESSED_TEXT: Color32 = Color32::WHITE;
+pub const OPEN_TEXT: Color32 = Color32::from_gray(210);
+pub const NONINTERACTIVE_BACKGROUND: Color32 = Color32::from_gray(27);
+pub const SEPARATOR: Color32 = Color32::from_gray(60);
+pub const BUTTON_BACKGROUND: Color32 = Color32::from_gray(60);
+pub const HOVER_BACKGROUND: Color32 = Color32::from_gray(70);
+pub const HOVER_BORDER: Color32 = Color32::from_gray(150);
+pub const PRESSED_BACKGROUND: Color32 = Color32::from_gray(55);
+pub const PRESSED_BORDER: Color32 = Color32::WHITE;
+pub const OPEN_BACKGROUND: Color32 = Color32::from_gray(27);
+pub const OPEN_BUTTON_BACKGROUND: Color32 = Color32::from_gray(45);
+pub const OPEN_BORDER: Color32 = Color32::from_gray(60);
+pub const SELECTION_TEXT: Color32 = Color32::from_rgb(192, 222, 255);
+pub const INPUT_BACKGROUND: Color32 = Color32::from_gray(10);
+pub const CODE_BACKGROUND: Color32 = Color32::from_gray(64);
+pub const WINDOW_BORDER: Color32 = Color32::from_gray(60);
+pub const LINK_TEXT: Color32 = Color32::from_rgb(90, 170, 255);
+pub const WARNING_TEXT: Color32 = Color32::from_rgb(255, 143, 0);
+pub const ERROR_TEXT: Color32 = Color32::from_rgb(255, 0, 0);
+pub const TEXT_CURSOR: Color32 = Color32::from_rgb(192, 222, 255);
+pub const SHADOW_ALPHA: u8 = 96;
+pub const FAINT_LUMINANCE: u8 = 5;

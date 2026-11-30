@@ -99,3 +99,7 @@ Four-edge placement and explicit tab grouping; backward compatible layout v2. Ge
 ## Docking geometry C2
 
 Version 3 layout includes panel preferred dimensions and floating geometry; exact visual parity, native interaction validation and platform verification pending.
+
+## Palette baseline 1.13.A
+
+Central palette and widget color bindings; no intentional RGB changes. Exact 2027 reference comparison and local tests pending. See [palette inventory](palette-inventory.md).
