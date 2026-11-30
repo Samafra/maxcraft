@@ -182,3 +182,7 @@ User reported six iconography checks correct on macOS. Extracted layout constant
 ## Widget states 1.13.E
 
 User confirmed six metrics checks on macOS. Explicit state geometry and timing, consistent custom icon highlight and disabled priority; see [widget state inventory](widget-state-inventory.md). Local tests and visual verification pending.
+
+## DPI 1.13.F
+
+User confirmed seven widget-state checks on macOS. Added guarded session UI zoom and native DPI regression tests; see [DPI inventory](dpi-inventory.md). Local execution and physical platform checks pending.

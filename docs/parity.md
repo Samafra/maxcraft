@@ -119,3 +119,7 @@ Centralized existing metrics and pinned spacing baseline. Exact reference measur
 ## Widget states 1.13.E
 
 State baseline centralized and custom icon response improved. Exact reference state comparison and accessibility validation pending; see [widget state inventory](widget-state-inventory.md).
+
+## DPI 1.13.F
+
+Native density retained; guarded relative UI scale selector and simulated DPI tests added. Exact reference and platform validation pending; see [DPI inventory](dpi-inventory.md).

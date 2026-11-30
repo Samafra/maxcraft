@@ -2,12 +2,14 @@
 use egui::Context;
 
 mod metrics;
+mod scale;
 mod palette;
 mod typography;
 mod widgets;
 
 pub use metrics::*;
 pub use palette::*;
+pub use scale::*;
 pub use typography::*;
 pub use widgets::icon_state_color;
 

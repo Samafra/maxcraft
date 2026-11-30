@@ -738,6 +738,23 @@ impl Workspace {
                         self.menu_entries(ui, entries);
                         if *name == "Customize" {
                             ui.separator();
+                            ui.menu_button(locale.text("UI Scale"), |ui| {
+                                ui.label(locale.text("Relative to system scaling"));
+                                for percent in theme::UI_SCALE_PERCENTAGES {
+                                    let factor = theme::ui_scale_factor(percent).unwrap_or(1.0);
+                                    let selected = (ctx.zoom_factor() - factor).abs() < 0.001;
+                                    let allowed = theme::ui_scale_available(ctx.screen_rect().size(), ctx.zoom_factor(), percent);
+                                    let response = ui.add_enabled(allowed, egui::SelectableLabel::new(selected, format!("{percent}%")));
+                                    let response = if allowed {
+                                        response
+                                    } else {
+                                        response.on_disabled_hover_text(locale.text("Not enough workspace for this scale"))
+                                    };
+                                    if response.clicked() && theme::set_ui_scale(ctx, percent) {
+                                        ui.close_menu();
+                                    }
+                                }
+                            });
                             ui.menu_button(locale.text("Language"), |ui| {
                                 for language in Locale::ALL {
                                     if ui.selectable_label(self.locale == language, language.native_name()).clicked() {
@@ -1156,6 +1173,43 @@ mod tests {
             }
             assert_eq!(workspace.docking.explorer(), Placement::Left);
             assert_eq!(workspace.docking.command(), Placement::Right);
+        }
+    }
+
+    #[test]
+    fn native_dpi_changes_preserve_logical_workspace_and_saved_geometry() {
+        for locale in Locale::ALL {
+            let ctx = egui::Context::default();
+            theme::apply(&ctx);
+            let mut workspace = Workspace::initial();
+            workspace.locale = locale;
+            workspace.docking.remember_dimension(DockPanel::Explorer, false, false, 250.0);
+            let encoded = workspace.docking.encode(workspace.visibility());
+            let size = Vec2::new(1024.0, 720.0);
+            for native in [1.0, 1.25, 1.5, 1.75, 2.0, 1.0] {
+                let mut baseline = Rect::NOTHING;
+                for frame in 0..16 {
+                    let mut input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                        events: vec![egui::Event::PointerMoved(Pos2::new(100.0 + frame as f32 * 50.0, 320.0))],
+                        ..Default::default()
+                    };
+                    input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point = Some(native);
+                    let mut rect = Rect::NOTHING;
+                    let _ = ctx.run(input, |ctx| {
+                        assert_eq!(ctx.pixels_per_point(), native);
+                        rect = workspace.render(ctx);
+                    });
+                    assert!(rect.width() >= size.x * 0.30);
+                    assert!(rect.height() >= size.y * 0.20);
+                    assert_eq!(workspace.docking.encode(workspace.visibility()), encoded);
+                    if frame == 8 {
+                        baseline = rect;
+                    } else if frame > 8 {
+                        assert!((rect.size() - baseline.size()).length() <= 2.0, "{locale:?} DPI {native}: {rect:?}");
+                    }
+                }
+            }
         }
     }
 

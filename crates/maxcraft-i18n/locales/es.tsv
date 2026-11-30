@@ -907,3 +907,6 @@ Dock Top	Acoplar arriba
 Dock Bottom	Acoplar abajo
 Group Dock Panels	Agrupar paneles acoplados
 Separate Dock Panels	Separar paneles acoplados
+UI Scale	Escala de interfaz
+Relative to system scaling	Relativa a la escala del sistema
+Not enough workspace for this scale	Espacio de trabajo insuficiente para esta escala
