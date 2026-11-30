@@ -107,3 +107,7 @@ Central palette and widget color bindings; no intentional RGB changes. Exact 202
 ## Typography baseline 1.13.B
 
 Existing licensed font baseline explicitly configured. Exact reference font, weights, line metrics and broader language coverage remain unverified; see [typography inventory](typography-inventory.md).
+
+## Icon catalog 1.13.C
+
+Original vector catalog expanded; menu coverage remains partial and exact visual comparison pending. See [icon inventory](icon-inventory.md).

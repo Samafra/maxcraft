@@ -170,3 +170,7 @@ User confirmed all ten C2 functional checks on macOS. Extracted existing colors 
 ## Typography baseline 1.13.B
 
 User confirmed five palette checks on macOS. Centralized existing text sizes and font fallback order; documented licenses, added three baseline/glyph tests. See [typography inventory](typography-inventory.md). No measured reference parity or local test execution yet.
+
+## Icon catalog 1.13.C
+
+Extracted original vector artwork, added common menu and primitive pictograms, centralized design grid and expanded coverage tests. See [icon inventory](icon-inventory.md). No measured reference parity or local execution yet.

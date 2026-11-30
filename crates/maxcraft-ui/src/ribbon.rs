@@ -175,6 +175,18 @@ mod tests {
     }
 
     #[test]
+    fn ribbon_icon_controls_have_artwork() {
+        for key in ICON_TOOLS {
+            assert!(!crate::icon_catalog::paths(key).is_empty(), "{key}");
+        }
+        for (_, panels) in TABS {
+            for panel in *panels {
+                assert!(!crate::icon_catalog::paths(panel.icon).is_empty(), "{}", panel.icon);
+            }
+        }
+    }
+
+    #[test]
     fn ribbon_labels_are_localized() {
         for (tab, panels) in TABS {
             assert!(Locale::Es.has_translation(tab), "{tab}");

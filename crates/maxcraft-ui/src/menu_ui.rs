@@ -17,6 +17,14 @@ fn icon_key(key: &str) -> &str {
         "Render Setup..." => "Render Setup",
         "Track View - Curve Editor" => "Curve Editor",
         "Show Grids" => "Four Views",
+        "Save As..." | "Save Copy As..." | "Save Incremental (+)" => "Save",
+        "Open Recent" => "Open...",
+        "Export Selected..." => "Export...",
+        "Compact Material Editor" | "Slate Material Editor" => "Material Editor",
+        "New Script" | "Open Script..." => "Script Editor",
+        "New Scene Explorer" => "Scene Explorer",
+        "New Schematic View" => "Schematic View",
+        "Customize User Interface..." => "Preferences...",
         _ => key,
     }
 }

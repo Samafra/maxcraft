@@ -29,6 +29,7 @@ pub const PRIMITIVE_BUTTON_HEIGHT: f32 = 21.0;
 pub const TRACK_END_PADDING: f32 = 13.0;
 
 // Original icon artwork and provisional toolbar layout metrics.
+pub const ICON_GRID_SIZE: u8 = 24;
 pub const ICON_DRAW_SIZE: f32 = 20.0;
 pub const ICON_STROKE: f32 = 1.25;
 pub const TOOL_BUTTON_SIZE: f32 = 29.0;
