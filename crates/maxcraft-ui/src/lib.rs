@@ -19,6 +19,7 @@ mod script_editors;
 mod timeline;
 mod viewport_controls;
 mod viewport_preview;
+mod viewport_layout;
 mod workspace;
 mod workspace_profiles;
 

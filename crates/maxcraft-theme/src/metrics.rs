@@ -268,3 +268,7 @@ mod tests {
         assert_eq!(ctx.style().spacing, spacing());
     }
 }
+
+// Provisional viewport splitter metrics, in logical points.
+pub const VIEW_SPLITTER_WIDTH: f32 = 6.0;
+pub const VIEW_MIN_SIZE: f32 = 80.0;

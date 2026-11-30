@@ -920,3 +920,12 @@ Delete Workspace	Eliminar espacio de trabajo
 Unlock UI Layout to change workspaces	Desbloquea la distribución de interfaz para cambiar de espacio de trabajo
 Workspace changes are saved automatically	Los cambios del espacio de trabajo se guardan automáticamente
 Delete active workspace and return to default?	¿Eliminar el espacio de trabajo activo y volver al predeterminado?
+Single Viewport	Un visor
+Two Vertical Viewports	Dos visores verticales
+Two Horizontal Viewports	Dos visores horizontales
+Four Viewports	Cuatro visores
+Three Viewports Left	Tres visores · izquierda
+Three Viewports Right	Tres visores · derecha
+Three Viewports Top	Tres visores · superior
+Three Viewports Bottom	Tres visores · inferior
+Reset Viewport Dividers	Restablecer divisores de visores

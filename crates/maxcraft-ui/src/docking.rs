@@ -195,12 +195,14 @@ pub(crate) struct Docking {
     saved: Layout,
     locked: bool,
     dragging: Option<DockPanel>,
+    viewport: crate::viewport_layout::ViewportLayout,
+    saved_viewport: crate::viewport_layout::ViewportLayout,
 }
 
 impl Docking {
     pub(crate) fn encode(&self, visible: [bool; 5]) -> String {
         let active = Layout { visible, ..self.layout };
-        format!("maxcraft-layout-v3;{};{};{}", active.encode(), self.saved.encode(), if self.locked { "1" } else { "0" })
+        format!("maxcraft-layout-v4;{};{};{};{};{}", active.encode(), self.saved.encode(), if self.locked { "1" } else { "0" }, self.viewport.encode(), self.saved_viewport.encode())
     }
 
     pub(crate) fn decode(value: &str) -> Option<(Self, [bool; 5])> {
@@ -209,19 +211,36 @@ impl Docking {
             "maxcraft-layout-v1" => 1,
             "maxcraft-layout-v2" => 2,
             "maxcraft-layout-v3" => 3,
+            "maxcraft-layout-v4" => 4,
             _ => return None,
         };
-        let layout = Layout::decode(fields.next()?, version)?;
-        let saved = Layout::decode(fields.next()?, version)?;
+        let layout = Layout::decode(fields.next()?, version.min(3))?;
+        let saved = Layout::decode(fields.next()?, version.min(3))?;
         let locked = match fields.next()? {
             "0" => false,
             "1" => true,
             _ => return None,
         };
+        let (viewport, saved_viewport) = if version == 4 {
+            (crate::viewport_layout::ViewportLayout::decode(fields.next()?)?,
+             crate::viewport_layout::ViewportLayout::decode(fields.next()?)?)
+        } else {
+            Default::default()
+        };
         if fields.next().is_some() {
             return None;
         }
-        Some((Self { layout, saved, locked, dragging: None }, layout.visible))
+        Some((Self { layout, saved, locked, dragging: None, viewport, saved_viewport }, layout.visible))
+    }
+
+    pub(crate) fn viewport(&self) -> crate::viewport_layout::ViewportLayout {
+        self.viewport
+    }
+
+    pub(crate) fn set_viewport(&mut self, value: crate::viewport_layout::ViewportLayout) {
+        if !self.locked {
+            self.viewport = value;
+        }
     }
 
     pub(crate) fn dimension(&self, panel: DockPanel, grouped: bool, horizontal: bool) -> Option<f32> {
@@ -327,6 +346,7 @@ impl Docking {
             }
             "Save Session Workspace" => {
                 self.saved = Layout { visible: *visible, ..self.layout };
+                self.saved_viewport = self.viewport;
             }
             "Restore Session Workspace" | "Restore Default Workspace" => {
                 if !self.locked {
@@ -335,6 +355,7 @@ impl Docking {
                     } else {
                         Layout::default()
                     };
+                    self.viewport = if key == "Restore Session Workspace" { self.saved_viewport } else { Default::default() };
                     *visible = self.layout.visible;
                 }
             }

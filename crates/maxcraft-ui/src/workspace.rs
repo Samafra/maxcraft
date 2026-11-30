@@ -1,6 +1,7 @@
 use crate::docking::{DockPanel, Docking, FloatingGeometry, Placement};
 use crate::menus::{self, Entry};
 use crate::workspace_profiles::Profiles;
+use crate::viewport_layout::{LayoutKind, ViewportLayout};
 use crate::viewport_controls::{self, CubeVisibility, ViewKind, ViewState};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
@@ -149,6 +150,7 @@ impl Workspace {
 
     fn apply_profile_layout(&mut self, docking: Docking, visible: [bool; 5]) {
         self.docking = docking;
+        self.maximized = false;
         self.apply_visibility(visible);
         self.layout_generation = self.layout_generation.wrapping_add(1);
         self.pending_action = None;
@@ -465,6 +467,23 @@ impl Workspace {
                 self.maximized = !self.maximized;
                 ui.close_menu();
             }
+            ui.add_enabled_ui(!self.docking.locked(), |ui| {
+                ui.menu_button(locale.text("Viewport Layouts"), |ui| {
+                    let mut layout = self.docking.viewport();
+                    for kind in LayoutKind::ALL {
+                        if ui.selectable_label(layout.kind == kind, locale.text(kind.key())).clicked() {
+                            layout.kind = kind;
+                            self.docking.set_viewport(layout);
+                            self.maximized = false;
+                            ui.close_menu();
+                        }
+                    }
+                    if ui.button(locale.text("Reset Viewport Dividers")).clicked() {
+                        self.docking.set_viewport(ViewportLayout { kind: layout.kind, ..Default::default() });
+                        ui.close_menu();
+                    }
+                });
+            });
             ui.checkbox(&mut self.views[index].grid, locale.text("Show Grids"));
             ui.menu_button(locale.text("Orientation Cube"), |ui| {
                 for (key, value) in [
@@ -1029,18 +1048,19 @@ impl Workspace {
         }
         let rect = egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+            let mut layout = self.docking.viewport();
+            // The active viewport must always belong to the visible arrangement.
+            if !layout.kind.indices().contains(&self.active_view) {
+                self.active_view = 3;
+            }
             if self.maximized {
                 self.draw_view(ui, rect, self.active_view);
             } else {
-                let mid = rect.center();
-                let regions = [
-                    Rect::from_min_max(rect.min, mid),
-                    Rect::from_min_max(Pos2::new(mid.x, rect.top()), Pos2::new(rect.right(), mid.y)),
-                    Rect::from_min_max(Pos2::new(rect.left(), mid.y), Pos2::new(mid.x, rect.bottom())),
-                    Rect::from_min_max(mid, rect.max),
-                ];
-                for (i, region) in regions.into_iter().enumerate() {
-                    self.draw_view(ui, region, i);
+                // Register the divider hit regions before the viewport click targets.
+                layout.resize(ui, rect, !self.docking.locked());
+                self.docking.set_viewport(layout);
+                for (index, region) in layout.regions(rect) {
+                    self.draw_view(ui, region, index);
                 }
             }
             rect
