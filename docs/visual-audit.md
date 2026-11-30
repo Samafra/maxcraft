@@ -153,7 +153,7 @@ User capture confirms Curve Editor opens with empty tracks and stable background
 
 ## Docking drag and persistence
 
-User screenshot shows floating Command Panel; five UI checks marked successful. Added drag handles and persisted layout, local checks pending.
+User screenshot shows floating Command Panel; other interaction checks are not established by that image. Added drag handles and persisted layout, local checks pending.
 
 ## Advanced docking C1
 
@@ -161,7 +161,7 @@ No new capture required for drag targets. Added top/bottom and explicit grouped 
 
 ## Docking geometry C2
 
-User capture shows right dock with Scene Explorer and Command Panel tabs; eight checks marked correct. Geometry persistence and restore added with regression tests; local validation pending.
+User capture shows right dock with Scene Explorer and Command Panel tabs; other C1 interaction checks are not individually established by that image. Geometry persistence and restore added with regression tests; local validation pending.
 
 ## Palette baseline 1.13.A
 
@@ -190,3 +190,7 @@ User confirmed seven widget-state checks on macOS. Added guarded session UI zoom
 ## Windows and dialogs 1.13.G
 
 User confirmed eight DPI checks successful on macOS. Centralized window chrome and bounds; independent IDs and fixed action footer outside scrolling body. See [dialog inventory](dialog-inventory.md). Local execution and visual verification pending.
+
+## Integrated audit 1.14.A
+
+User explicitly confirmed ten dialog checks on macOS, completing the seven refinement checklists (48 checks total). See [integrated audit](integrated-ui-audit.md) for updated evidence, gaps and proposed closeout blocks. Exact reference parity remains unverified. No new runtime validation in this audit.

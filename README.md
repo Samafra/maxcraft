@@ -2,9 +2,9 @@
 
 Independent cross-platform 3D creation application written in Rust, targeting workflow parity with Autodesk 3ds Max. Not affiliated with Autodesk.
 
-## Status: 0.1.0 — initial UI scaffold
+## Status: 0.1.0 — UI prototype, integrated audit
 
-Dark workspace, hierarchical menu subset, toolbar, scene explorer, command panel, four drawn viewport previews, and timeline controls. No 3D engine or file operations yet. The grids are 2D previews. See [parity inventory](docs/parity.md).
+Dark workspace with a menu subset, toolbar, panel docking and layout persistence, drawn viewport previews, timeline counter, session settings and editor drafts, and relative interface scaling. No 3D engine or scene file operations yet. The grids are 2D previews. See [integrated UI audit](docs/integrated-ui-audit.md) and [parity inventory](docs/parity.md).
 
 ## Architecture and languages
 
@@ -22,7 +22,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo run
 ```
 
-Generate and review Cargo.lock on the first successful dependency resolution; commit it before using --locked for reproducible validation. GitHub Actions are prohibited; use local validation only.
+Cargo.lock is tracked. Use --locked for reproducible validation; do not regenerate it without a deliberate reviewed dependency change. GitHub Actions are prohibited; use local validation only.
 
 ## Web
 

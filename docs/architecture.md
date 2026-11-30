@@ -36,3 +36,7 @@ The language menu is Customize > Language. English is the default and fallback; 
 ## Validation without Actions
 
 Run local checks with cargo fmt --all -- --check, cargo check --workspace, cargo test --workspace and cargo clippy --workspace --all-targets -- -D warnings. Generate and commit Cargo.lock after validated dependency resolution. Build each native target on a supported host and check wasm32 plus browser execution. Visual regression requires actual reference and MaxCraft screenshots. No GitHub Actions or remote workflow runs.
+
+## Integrated UI audit gate
+
+See [integrated UI audit](integrated-ui-audit.md) for remaining UI-only blocks and engine-dependent boundaries. The root app, UI, theme and i18n remain the only workspace components; planned engines remain unimplemented.

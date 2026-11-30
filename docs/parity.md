@@ -127,3 +127,7 @@ Native density retained; guarded relative UI scale selector and simulated DPI te
 ## Windows and dialogs 1.13.G
 
 Shared window chrome and dialog bounds, independent IDs and scrollable bodies with fixed transaction actions. Reference and platform verification pending; see [dialog inventory](dialog-inventory.md).
+
+## Current gate — integrated audit 1.14.A
+
+The historical entries above describe their respective increments. Current status supersedes their original pending local-acceptance labels: user confirmed 48 refinement checklist checks on macOS, not full reference parity. [Integrated UI audit](integrated-ui-audit.md) identifies remaining UI work and engine-dependent operations. Phase 1 remains open; no engines added.
