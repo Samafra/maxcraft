@@ -194,3 +194,7 @@ User confirmed eight DPI checks successful on macOS. Centralized window chrome a
 ## Integrated audit 1.14.A
 
 User explicitly confirmed ten dialog checks on macOS, completing the seven refinement checklists (48 checks total). See [integrated audit](integrated-ui-audit.md) for updated evidence, gaps and proposed closeout blocks. Exact reference parity remains unverified. No new runtime validation in this audit.
+
+## Named workspace profiles 1.14.B
+
+Separate profile store preserves legacy data; named profile management and docking restoration tests added. Local compilation and functional validation pending.

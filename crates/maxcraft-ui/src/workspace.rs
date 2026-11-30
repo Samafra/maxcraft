@@ -1,5 +1,6 @@
 use crate::docking::{DockPanel, Docking, FloatingGeometry, Placement};
 use crate::menus::{self, Entry};
+use crate::workspace_profiles::Profiles;
 use crate::viewport_controls::{self, CubeVisibility, ViewKind, ViewState};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
@@ -40,6 +41,11 @@ pub struct Workspace {
     dialogs: crate::settings_dialogs::Dialogs,
     docking: Docking,
     layout_generation: u64,
+    profiles: Profiles,
+    profile_manager_open: bool,
+    profile_name: String,
+    profile_delete_confirm: bool,
+    layout_storage_blocked: bool,
     layout_writer: Option<LayoutWriter>,
     last_layout: String,
     layout_storage_error: bool,
@@ -59,14 +65,19 @@ impl Workspace {
     ) -> Self {
         let mut workspace = Self::new(cc);
         if let Some(value) = stored {
-            if let Some((docking, visible)) = Docking::decode(value) {
-                workspace.docking = docking;
-                workspace.apply_visibility(visible);
+            if let Some(profiles) = Profiles::decode(value) {
+                if let Some((docking, visible)) = profiles.active_layout() {
+                    workspace.profiles = profiles;
+                    workspace.docking = docking;
+                    workspace.apply_visibility(visible);
+                }
             } else {
+                // Preserve unreadable or future-version data. Do not silently overwrite it.
                 workspace.layout_storage_error = true;
+                workspace.layout_storage_blocked = true;
             }
         }
-        workspace.last_layout = workspace.docking.encode(workspace.visibility());
+        workspace.last_layout = workspace.profiles.encode();
         workspace.layout_writer = Some(Box::new(writer));
         workspace
     }
@@ -80,7 +91,11 @@ impl Workspace {
     }
 
     fn persist_layout(&mut self) {
-        let encoded = self.docking.encode(self.visibility());
+        if self.layout_storage_blocked {
+            return;
+        }
+        self.profiles.capture(self.docking.encode(self.visibility()));
+        let encoded = self.profiles.encode();
         if encoded != self.last_layout {
             if let Some(writer) = self.layout_writer.as_mut() {
                 self.layout_storage_error = !writer(&encoded);
@@ -108,9 +123,131 @@ impl Workspace {
             dialogs: crate::settings_dialogs::Dialogs::default(),
             docking: Docking::default(),
             layout_generation: 0,
+            profiles: Profiles::default(),
+            profile_manager_open: false,
+            profile_name: String::new(),
+            profile_delete_confirm: false,
+            layout_storage_blocked: false,
             layout_writer: None,
             last_layout: String::new(),
             layout_storage_error: false,
+        }
+    }
+
+    fn profile_label(&self, index: usize) -> &str {
+        if index == 0 { self.locale.text("Default Workspace") } else { self.profiles.name(index) }
+    }
+
+    fn reset_profile_editor(&mut self) {
+        self.profile_name = if self.profiles.active() == 0 {
+            String::new()
+        } else {
+            self.profiles.name(self.profiles.active()).to_owned()
+        };
+        self.profile_delete_confirm = false;
+    }
+
+    fn apply_profile_layout(&mut self, docking: Docking, visible: [bool; 5]) {
+        self.docking = docking;
+        self.apply_visibility(visible);
+        self.layout_generation = self.layout_generation.wrapping_add(1);
+        self.pending_action = None;
+        self.reset_profile_editor();
+    }
+
+    fn switch_profile(&mut self, index: usize) -> bool {
+        let current = self.docking.encode(self.visibility());
+        if let Some((docking, visible)) = self.profiles.activate(index, current) {
+            self.apply_profile_layout(docking, visible);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn profile_selector(&mut self, ui: &mut egui::Ui) {
+        ui.label(format!("{}: {}", self.locale.text("Active Workspace"), self.profile_label(self.profiles.active())));
+        for index in 0..self.profiles.count() {
+            let response = ui.add_enabled(!self.docking.locked(),
+                egui::SelectableLabel::new(self.profiles.active() == index, self.profile_label(index)));
+            if response.clicked() {
+                self.switch_profile(index);
+            }
+        }
+        if self.docking.locked() {
+            ui.weak(self.locale.text("Unlock UI Layout to change workspaces"));
+        }
+    }
+
+    fn show_profile_manager(&mut self, ctx: &egui::Context) {
+        if !self.profile_manager_open { return; }
+        if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.profile_manager_open = false;
+            self.profile_delete_confirm = false;
+            return;
+        }
+        let locale = self.locale;
+        let mut open = true;
+        let mut close = false;
+        let screen = ctx.screen_rect().size();
+        egui::Window::new(locale.text("Manage Workspaces"))
+            .id(egui::Id::new("workspace_profile_manager"))
+            .open(&mut open)
+            .collapsible(false)
+            .min_size(theme::dialog_min_size(screen))
+            .max_size(theme::dialog_max_size(screen))
+            .default_width(theme::dialog_default_width(screen, theme::DIALOG_WIDTH))
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().max_height(theme::dialog_body_height(screen.y, ui.available_height())).show(ui, |ui| {
+                    self.profile_selector(ui);
+                    ui.separator();
+                    ui.label(locale.text("Workspace Name"));
+                    if ui.text_edit_singleline(&mut self.profile_name).changed() {
+                        self.profile_delete_confirm = false;
+                    }
+                    let unlocked = !self.docking.locked();
+                    let create = unlocked && self.profiles.can_create(&self.profile_name);
+                    let rename = unlocked && self.profiles.can_rename(&self.profile_name);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add_enabled(create, egui::Button::new(locale.text("Create Workspace"))).clicked() {
+                            let current = self.docking.encode(self.visibility());
+                            if self.profiles.create(&self.profile_name, current) {
+                                self.reset_profile_editor();
+                            }
+                        }
+                        if ui.add_enabled(rename, egui::Button::new(locale.text("Rename Workspace"))).clicked()
+                            && self.profiles.rename(&self.profile_name) {
+                            self.reset_profile_editor();
+                        }
+                        if ui.add_enabled(unlocked && self.profiles.active() != 0,
+                            egui::Button::new(locale.text("Delete Workspace"))).clicked() {
+                            self.profile_delete_confirm = true;
+                        }
+                    });
+                    ui.weak(locale.text("Workspace changes are saved automatically"));
+                    if self.profile_delete_confirm {
+                        ui.label(locale.text("Delete active workspace and return to default?"));
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.add_enabled(unlocked, egui::Button::new(locale.text("Delete"))).clicked() {
+                                let current = self.docking.encode(self.visibility());
+                                if let Some((docking, visible)) = self.profiles.delete_active(&current) {
+                                    self.apply_profile_layout(docking, visible);
+                                }
+                            }
+                            if ui.button(locale.text("Cancel")).clicked() {
+                                self.profile_delete_confirm = false;
+                            }
+                        });
+                    }
+                });
+                ui.separator();
+                if ui.button(locale.text("Close")).clicked() {
+                    close = true;
+                }
+            });
+        self.profile_manager_open = open && !close;
+        if !self.profile_manager_open {
+            self.profile_delete_confirm = false;
         }
     }
 
@@ -154,6 +291,10 @@ impl Workspace {
             return;
         }
         match label {
+            "Manage Workspaces" => {
+                self.reset_profile_editor();
+                self.profile_manager_open = true;
+            }
             "Search Commands" => self.search.open(None),
             "Select and Move" | "Move" => self.toolbar.select_mode("Move"),
             "Select and Rotate" | "Rotate" => self.toolbar.select_mode("Rotate"),
@@ -214,7 +355,13 @@ impl Workspace {
                     }
                 }
                 Entry::Submenu(label, children) => {
-                    ui.menu_button(locale.text(label), |ui| self.menu_entries(ui, children));
+                    ui.menu_button(locale.text(label), |ui| {
+                        if label == "Workspaces" {
+                            ui.menu_button(locale.text("Active Workspace"), |ui| self.profile_selector(ui));
+                            ui.separator();
+                        }
+                        self.menu_entries(ui, children);
+                    });
                 }
                 Entry::Separator => { ui.separator(); }
             }
@@ -721,7 +868,7 @@ impl Workspace {
 
     fn render(&mut self, ctx: &egui::Context) -> Rect {
         let locale = self.locale;
-        let menu_open = self.dialogs.is_open() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
+        let menu_open = self.profile_manager_open || self.dialogs.is_open() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
         if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
             match self.dialogs.customization().pressed_action(ctx) {
                 Some("Search Commands") => self.search.open(ctx.pointer_hover_pos()),
@@ -914,6 +1061,7 @@ impl Workspace {
             self.dispatch(action);
         }
         self.dialogs.show(ctx, locale);
+        self.show_profile_manager(ctx);
         if let Some([toolbar, ribbon, scene, commands, track]) = self.dialogs.take_visibility() {
             self.main_toolbar = toolbar;
             self.ribbon = ribbon;
@@ -937,6 +1085,22 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_profiles_resets_docking_widget_ids_and_restores_layout() {
+        let mut workspace = Workspace::initial();
+        let current = workspace.docking.encode(workspace.visibility());
+        assert!(workspace.profiles.create("Modeling", current));
+        workspace.dispatch("Float Command Panel");
+        let previous = workspace.layout_id("command_panel");
+        assert!(workspace.switch_profile(0));
+        assert_eq!(workspace.docking.command(), Placement::Right);
+        assert_ne!(workspace.layout_id("command_panel"), previous);
+        assert!(workspace.switch_profile(1));
+        assert_eq!(workspace.docking.command(), Placement::Floating);
+        workspace.dispatch("Lock UI Layout");
+        assert!(!workspace.switch_profile(0));
+    }
 
     #[test]
     fn name_and_color_row_stays_compact_and_within_width() {

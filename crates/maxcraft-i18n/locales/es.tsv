@@ -910,3 +910,13 @@ Separate Dock Panels	Separar paneles acoplados
 UI Scale	Escala de interfaz
 Relative to system scaling	Relativa a la escala del sistema
 Not enough workspace for this scale	Espacio de trabajo insuficiente para esta escala
+Default Workspace	Espacio de trabajo predeterminado
+Active Workspace	Espacio de trabajo activo
+Manage Workspaces	Gestionar espacios de trabajo
+Workspace Name	Nombre del espacio de trabajo
+Create Workspace	Crear espacio de trabajo
+Rename Workspace	Renombrar espacio de trabajo
+Delete Workspace	Eliminar espacio de trabajo
+Unlock UI Layout to change workspaces	Desbloquea la distribución de interfaz para cambiar de espacio de trabajo
+Workspace changes are saved automatically	Los cambios del espacio de trabajo se guardan automáticamente
+Delete active workspace and return to default?	¿Eliminar el espacio de trabajo activo y volver al predeterminado?

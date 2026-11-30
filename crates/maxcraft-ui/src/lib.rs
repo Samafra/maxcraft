@@ -20,5 +20,6 @@ mod timeline;
 mod viewport_controls;
 mod viewport_preview;
 mod workspace;
+mod workspace_profiles;
 
 pub use workspace::Workspace;

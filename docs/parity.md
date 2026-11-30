@@ -131,3 +131,7 @@ Shared window chrome and dialog bounds, independent IDs and scrollable bodies wi
 ## Current gate — integrated audit 1.14.A
 
 The historical entries above describe their respective increments. Current status supersedes their original pending local-acceptance labels: user confirmed 48 refinement checklist checks on macOS, not full reference parity. [Integrated UI audit](integrated-ui-audit.md) identifies remaining UI work and engine-dependent operations. Phase 1 remains open; no engines added.
+
+## Named workspace profiles 1.14.B
+
+Named profiles, selector, management and backward-compatible separate storage added; see [workspace inventory](workspace-inventory.md). Physical interaction and platform validation pending.
