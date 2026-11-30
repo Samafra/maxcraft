@@ -103,3 +103,7 @@ Version 3 layout includes panel preferred dimensions and floating geometry; exac
 ## Palette baseline 1.13.A
 
 Central palette and widget color bindings; no intentional RGB changes. Exact 2027 reference comparison and local tests pending. See [palette inventory](palette-inventory.md).
+
+## Typography baseline 1.13.B
+
+Existing licensed font baseline explicitly configured. Exact reference font, weights, line metrics and broader language coverage remain unverified; see [typography inventory](typography-inventory.md).

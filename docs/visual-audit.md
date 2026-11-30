@@ -166,3 +166,7 @@ User capture shows right dock with Scene Explorer and Command Panel tabs; eight 
 ## Palette baseline 1.13.A
 
 User confirmed all ten C2 functional checks on macOS. Extracted existing colors and explicit egui color bindings without intended appearance changes; see [palette inventory](palette-inventory.md). Baseline comparison tests added, local execution and Autodesk reference measurement pending.
+
+## Typography baseline 1.13.B
+
+User confirmed five palette checks on macOS. Centralized existing text sizes and font fallback order; documented licenses, added three baseline/glyph tests. See [typography inventory](typography-inventory.md). No measured reference parity or local test execution yet.

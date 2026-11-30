@@ -2,16 +2,15 @@
 use egui::Context;
 
 mod palette;
+mod typography;
 mod widgets;
 
 pub use palette::*;
+pub use typography::*;
 
 pub const EXPLORER_WIDTH: f32 = 180.0;
 pub const COMMAND_WIDTH: f32 = 285.0;
 pub const TRACK_HEIGHT: f32 = 23.0;
-pub const VIEW_LABEL_SIZE: f32 = 12.0;
-pub const AXIS_LABEL_SIZE: f32 = 9.0;
-pub const TRACK_LABEL_SIZE: f32 = 10.0;
 pub const GRID_STEP: f32 = 24.0;
 pub const GRID_STROKE: f32 = 0.6;
 pub const VIEW_BORDER: f32 = 2.0;
@@ -58,7 +57,6 @@ pub const NAV_BUTTON_SIZE: f32 = 24.0;
 pub const CUBE_SIZE: f32 = 66.0;
 pub const CUBE_MARGIN: f32 = 12.0;
 pub const CUBE_TOP_OFFSET: f32 = 30.0;
-pub const CUBE_LABEL_SIZE: f32 = 9.0;
 
 // Provisional timeline and explorer metrics.
 pub const TIME_SLIDER_HEIGHT: f32 = 22.0;
@@ -141,6 +139,5 @@ pub const DOCK_FLOAT_MARGIN: f32 = 48.0;
 
 pub fn apply(ctx: &Context) {
     ctx.set_visuals(widgets::dark_visuals());
-    // Keep the existing egui font defaults until licensed alternatives
-    // have been measured and approved against the reference.
+    typography::apply(ctx);
 }
