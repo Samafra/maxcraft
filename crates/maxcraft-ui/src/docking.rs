@@ -37,6 +37,85 @@ pub(crate) enum DockPanel {
     Command,
 }
 
+// Logical UI points, rounded to integers to avoid continuous writes from float jitter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FloatingGeometry {
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+}
+
+const GEOMETRY_LIMIT: u32 = 100_000;
+
+impl FloatingGeometry {
+    fn valid(self) -> bool {
+        self.x.unsigned_abs() <= GEOMETRY_LIMIT && self.y.unsigned_abs() <= GEOMETRY_LIMIT
+            && (1..=GEOMETRY_LIMIT).contains(&self.width)
+            && (1..=GEOMETRY_LIMIT).contains(&self.height)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Geometry {
+    // Explorer, Command, Group: each has a side width and horizontal height.
+    sizes: [u32; 6],
+    floating: [Option<FloatingGeometry>; 2],
+}
+
+impl Geometry {
+    fn encode(self) -> String {
+        let mut values: Vec<String> = self.sizes.iter().map(u32::to_string).collect();
+        for value in self.floating {
+            let fields = value.map_or([0; 4], |g| [g.x, g.y, g.width as i32, g.height as i32]);
+            values.extend(fields.iter().map(i32::to_string));
+        }
+        values.join(":")
+    }
+
+    fn decode(value: &str) -> Option<Self> {
+        let mut fields = value.split(':');
+        let mut sizes = [0; 6];
+        for size in &mut sizes {
+            *size = fields.next()?.parse::<u32>().ok()?;
+            if *size > GEOMETRY_LIMIT {
+                return None;
+            }
+        }
+        let mut floating = [None; 2];
+        for slot in &mut floating {
+            let x = fields.next()?.parse::<i32>().ok()?;
+            let y = fields.next()?.parse::<i32>().ok()?;
+            let width = fields.next()?.parse::<u32>().ok()?;
+            let height = fields.next()?.parse::<u32>().ok()?;
+            if [x, y] == [0, 0] && width == 0 && height == 0 {
+                continue;
+            }
+            let value = FloatingGeometry { x, y, width, height };
+            if !value.valid() {
+                return None;
+            }
+            *slot = Some(value);
+        }
+        if fields.next().is_some() {
+            return None;
+        }
+        Some(Self { sizes, floating })
+    }
+
+    fn index(panel: DockPanel) -> usize {
+        match panel {
+            DockPanel::Explorer => 0,
+            DockPanel::Command => 1,
+        }
+    }
+
+    fn size_index(panel: DockPanel, grouped: bool, horizontal: bool) -> usize {
+        let index = if grouped { 2 } else { Self::index(panel) };
+        2 * index + usize::from(horizontal)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Layout {
     explorer: Placement,
@@ -44,6 +123,7 @@ struct Layout {
     visible: [bool; 5],
     grouped: bool,
     active: DockPanel,
+    geometry: Geometry,
 }
 
 impl Default for Layout {
@@ -54,6 +134,7 @@ impl Default for Layout {
             visible: [true, false, true, true, true],
             grouped: false,
             active: DockPanel::Command,
+            geometry: Geometry::default(),
         }
     }
 }
@@ -61,10 +142,10 @@ impl Default for Layout {
 impl Layout {
     fn encode(self) -> String {
         let flags: String = self.visible.into_iter().map(|v| if v { '1' } else { '0' }).collect();
-        format!("{},{},{},{},{}", self.explorer.code(), self.command.code(), flags, if self.grouped { "1" } else { "0" }, if self.active == DockPanel::Explorer { "E" } else { "C" })
+        format!("{},{},{},{},{},{}", self.explorer.code(), self.command.code(), flags, if self.grouped { "1" } else { "0" }, if self.active == DockPanel::Explorer { "E" } else { "C" }, self.geometry.encode())
     }
 
-    fn decode(value: &str, legacy: bool) -> Option<Self> {
+    fn decode(value: &str, version: u8) -> Option<Self> {
         let mut fields = value.split(',');
         let explorer = Placement::parse(fields.next()?)?;
         let command = Placement::parse(fields.next()?)?;
@@ -72,7 +153,7 @@ impl Layout {
         if flags.len() != 5 || !flags.iter().all(|&b| matches!(b, b'0' | b'1')) {
             return None;
         }
-        let (grouped, active) = if legacy {
+        let (grouped, active) = if version == 1 {
             if matches!(explorer, Placement::Top | Placement::Bottom) || matches!(command, Placement::Top | Placement::Bottom) {
                 return None;
             }
@@ -93,6 +174,7 @@ impl Layout {
             }
             (grouped, active)
         };
+        let geometry = if version == 3 { Geometry::decode(fields.next()?)? } else { Geometry::default() };
         if fields.next().is_some() {
             return None;
         }
@@ -102,6 +184,7 @@ impl Layout {
             visible: std::array::from_fn(|i| flags[i] == b'1'),
             grouped,
             active,
+            geometry,
         })
     }
 }
@@ -117,18 +200,19 @@ pub(crate) struct Docking {
 impl Docking {
     pub(crate) fn encode(&self, visible: [bool; 5]) -> String {
         let active = Layout { visible, ..self.layout };
-        format!("maxcraft-layout-v2;{};{};{}", active.encode(), self.saved.encode(), if self.locked { "1" } else { "0" })
+        format!("maxcraft-layout-v3;{};{};{}", active.encode(), self.saved.encode(), if self.locked { "1" } else { "0" })
     }
 
     pub(crate) fn decode(value: &str) -> Option<(Self, [bool; 5])> {
         let mut fields = value.trim().split(';');
-        let legacy = match fields.next()? {
-            "maxcraft-layout-v1" => true,
-            "maxcraft-layout-v2" => false,
+        let version = match fields.next()? {
+            "maxcraft-layout-v1" => 1,
+            "maxcraft-layout-v2" => 2,
+            "maxcraft-layout-v3" => 3,
             _ => return None,
         };
-        let layout = Layout::decode(fields.next()?, legacy)?;
-        let saved = Layout::decode(fields.next()?, legacy)?;
+        let layout = Layout::decode(fields.next()?, version)?;
+        let saved = Layout::decode(fields.next()?, version)?;
         let locked = match fields.next()? {
             "0" => false,
             "1" => true,
@@ -138,6 +222,27 @@ impl Docking {
             return None;
         }
         Some((Self { layout, saved, locked, dragging: None }, layout.visible))
+    }
+
+    pub(crate) fn dimension(&self, panel: DockPanel, grouped: bool, horizontal: bool) -> Option<f32> {
+        let size = self.layout.geometry.sizes[Geometry::size_index(panel, grouped, horizontal)];
+        (size != 0).then_some(size as f32)
+    }
+
+    pub(crate) fn remember_dimension(&mut self, panel: DockPanel, grouped: bool, horizontal: bool, size: f32) {
+        if !self.locked && size.is_finite() && (1.0..=GEOMETRY_LIMIT as f32).contains(&size) {
+            self.layout.geometry.sizes[Geometry::size_index(panel, grouped, horizontal)] = size.round() as u32;
+        }
+    }
+
+    pub(crate) fn floating_geometry(&self, panel: DockPanel) -> Option<FloatingGeometry> {
+        self.layout.geometry.floating[Geometry::index(panel)]
+    }
+
+    pub(crate) fn remember_floating(&mut self, panel: DockPanel, value: FloatingGeometry) {
+        if !self.locked && value.valid() {
+            self.layout.geometry.floating[Geometry::index(panel)] = Some(value);
+        }
     }
 
     pub(crate) fn begin_drag(&mut self, panel: DockPanel) {
@@ -372,6 +477,48 @@ mod tests {
         assert_eq!(restored.explorer(), Placement::Bottom);
         assert_eq!(restored.command(), Placement::Top);
         assert!(Docking::decode("maxcraft-layout-v2;L,R,10111,1,C;L,R,10111,0,C;0").is_none());
+    }
+
+    #[test]
+    fn geometry_persists_separately_and_restores_with_layout_snapshot() {
+        let mut docking = Docking::default();
+        let mut visible = Layout::default().visible;
+        let floating = FloatingGeometry { x: -20, y: 150, width: 310, height: 390 };
+        docking.remember_dimension(DockPanel::Explorer, false, false, 231.0);
+        docking.remember_dimension(DockPanel::Command, false, true, 145.0);
+        docking.remember_dimension(DockPanel::Command, true, false, 350.0);
+        docking.remember_floating(DockPanel::Command, floating);
+        docking.action("Save Session Workspace", &mut visible);
+        docking.remember_dimension(DockPanel::Explorer, false, false, 270.0);
+        let encoded = docking.encode(visible);
+        let (mut restored, mut flags) = Docking::decode(&encoded).unwrap();
+        assert_eq!(restored.encode(flags), encoded);
+        assert_eq!(restored.dimension(DockPanel::Explorer, false, false), Some(270.0));
+        assert_eq!(restored.dimension(DockPanel::Command, false, true), Some(145.0));
+        assert_eq!(restored.dimension(DockPanel::Explorer, true, false), Some(350.0));
+        assert_eq!(restored.floating_geometry(DockPanel::Command), Some(floating));
+        restored.action("Restore Default Workspace", &mut flags);
+        assert_eq!(restored.dimension(DockPanel::Explorer, false, false), None);
+        assert_eq!(restored.floating_geometry(DockPanel::Command), None);
+        restored.action("Restore Session Workspace", &mut flags);
+        assert_eq!(restored.dimension(DockPanel::Explorer, false, false), Some(231.0));
+        assert_eq!(restored.floating_geometry(DockPanel::Command), Some(floating));
+        restored.action("Lock UI Layout", &mut flags);
+        restored.remember_dimension(DockPanel::Explorer, false, false, 300.0);
+        assert_eq!(restored.dimension(DockPanel::Explorer, false, false), Some(231.0));
+    }
+
+    #[test]
+    fn legacy_v2_geometry_defaults_and_invalid_geometry_is_rejected() {
+        let (mut docking, _) = Docking::decode("maxcraft-layout-v2;R,R,10111,1,E;L,R,10111,0,C;0").unwrap();
+        assert!(docking.grouped());
+        assert_eq!(docking.active_tab(), DockPanel::Explorer);
+        assert_eq!(docking.dimension(DockPanel::Explorer, true, false), None);
+        docking.remember_dimension(DockPanel::Explorer, false, false, f32::NAN);
+        assert_eq!(docking.dimension(DockPanel::Explorer, false, false), None);
+        for invalid in ["0", "100001:0:0:0:0:0:0:0:0:0:0:0:0:0", "0:0:0:0:0:0:0:0:0:5:0:0:0:0"] {
+            assert!(Geometry::decode(invalid).is_none());
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use crate::docking::{DockPanel, Docking, Placement};
+use crate::docking::{DockPanel, Docking, FloatingGeometry, Placement};
 use crate::menus::{self, Entry};
 use crate::viewport_controls::{self, CubeVisibility, ViewKind, ViewState};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
@@ -39,6 +39,7 @@ pub struct Workspace {
     other_panels: crate::command_panels::Panels,
     dialogs: crate::settings_dialogs::Dialogs,
     docking: Docking,
+    layout_generation: u64,
     layout_writer: Option<LayoutWriter>,
     last_layout: String,
     layout_storage_error: bool,
@@ -106,6 +107,7 @@ impl Workspace {
             other_panels: crate::command_panels::Panels::default(),
             dialogs: crate::settings_dialogs::Dialogs::default(),
             docking: Docking::default(),
+            layout_generation: 0,
             layout_writer: None,
             last_layout: String::new(),
             layout_storage_error: false,
@@ -129,7 +131,11 @@ impl Workspace {
     fn dispatch(&mut self, label: &'static str) {
         if !crate::menu_ui::enabled(label) { return; }
         let mut visible = self.visibility();
+        let restore_geometry = !self.docking.locked() && matches!(label, "Restore Session Workspace" | "Restore Default Workspace");
         if self.docking.action(label, &mut visible) {
+            if restore_geometry {
+                self.layout_generation = self.layout_generation.wrapping_add(1);
+            }
             self.apply_visibility(visible);
             if label == "Save Session Workspace" {
                 self.last_layout.clear();
@@ -554,8 +560,26 @@ impl Workspace {
         }
     }
 
+    fn layout_id(&self, name: &str) -> egui::Id {
+        egui::Id::new((name, self.layout_generation))
+    }
+
+    fn resize_active(ctx: &egui::Context, id: egui::Id) -> bool {
+        ctx.read_response(id.with("__resize")).is_some_and(|response| response.dragged())
+    }
+
+    fn seed_panel_size(ctx: &egui::Context, id: egui::Id, size: f32) {
+        // egui 0.31.1 reads PanelState's outer rectangle before native resizing.
+        // Seed only outside resize, so a small temporary workspace cannot erase the preferred size.
+        if !Self::resize_active(ctx, id) {
+            ctx.data_mut(|data| data.insert_persisted(id, egui::containers::panel::PanelState {
+                rect: Rect::from_min_size(Pos2::ZERO, Vec2::splat(size)),
+            }));
+        }
+    }
+
     fn horizontal_dock(&mut self, ctx: &egui::Context, locale: Locale, panel: DockPanel, placement: Placement, grouped: bool) {
-        let id = if grouped { "group_horizontal" } else if panel == DockPanel::Explorer { "explorer_horizontal" } else { "command_horizontal" };
+        let id = self.layout_id(if grouped { "group_horizontal" } else if panel == DockPanel::Explorer { "explorer_horizontal" } else { "command_horizontal" });
         let container = match placement {
             Placement::Top => egui::TopBottomPanel::top(id),
             Placement::Bottom => egui::TopBottomPanel::bottom(id),
@@ -563,7 +587,9 @@ impl Workspace {
         };
         let maximum = (ctx.available_rect().height() * theme::DOCK_HORIZONTAL_FRACTION).max(0.0);
         let minimum = theme::DOCK_HORIZONTAL_MIN_HEIGHT.min(maximum);
-        container.default_height(theme::DOCK_HORIZONTAL_HEIGHT.clamp(minimum, maximum))
+        let preferred = self.docking.dimension(panel, grouped, true).unwrap_or(theme::DOCK_HORIZONTAL_HEIGHT).clamp(minimum, maximum);
+        Self::seed_panel_size(ctx, id, preferred);
+        let response = container.default_height(preferred)
             .height_range(minimum..=maximum)
             .resizable(!self.docking.locked())
             .show(ctx, |ui| {
@@ -579,6 +605,9 @@ impl Workspace {
                     }
                 });
             });
+        if Self::resize_active(ctx, id) {
+            self.docking.remember_dimension(panel, grouped, true, response.response.rect.height().clamp(minimum, maximum));
+        }
     }
 
     fn group_content(&mut self, ui: &mut egui::Ui, locale: Locale) {
@@ -602,9 +631,13 @@ impl Workspace {
             Placement::Top | Placement::Bottom => self.horizontal_dock(ctx, locale, DockPanel::Command, placement, true),
             Placement::Left | Placement::Right => {
                 let maximum = (ctx.available_rect().width() * theme::COMMAND_MAX_FRACTION).clamp(0.0, theme::COMMAND_MAX_WIDTH);
-                let panel = if placement == Placement::Left { egui::SidePanel::left("group_side") } else { egui::SidePanel::right("group_side") };
-                panel.default_width(theme::COMMAND_WIDTH.min(maximum))
-                    .width_range(theme::COMMAND_MIN_WIDTH.min(maximum)..=maximum)
+                let id = self.layout_id("group_side");
+                let panel = if placement == Placement::Left { egui::SidePanel::left(id) } else { egui::SidePanel::right(id) };
+                let minimum = theme::COMMAND_MIN_WIDTH.min(maximum);
+                let preferred = self.docking.dimension(DockPanel::Command, true, false).unwrap_or(theme::COMMAND_WIDTH).clamp(minimum, maximum);
+                Self::seed_panel_size(ctx, id, preferred);
+                let response = panel.default_width(preferred)
+                    .width_range(minimum..=maximum)
                     .resizable(!self.docking.locked()).show(ctx, |ui| {
                         let width = ui.available_width().max(0.0);
                         egui::ScrollArea::both().max_width(width).auto_shrink([false, false]).show(ui, |ui| {
@@ -612,50 +645,77 @@ impl Workspace {
                             self.group_content(ui, locale);
                         });
                     });
+                if Self::resize_active(ctx, id) {
+                    self.docking.remember_dimension(DockPanel::Command, true, false, response.response.rect.width().clamp(minimum, maximum));
+                }
             }
             Placement::Floating => {}
         }
     }
 
-    fn floating_panels(&mut self, ctx: &egui::Context, locale: Locale) {
+    fn floating_window(&mut self, ctx: &egui::Context, locale: Locale, panel: DockPanel) -> bool {
+        let (name, title, default_width) = match panel {
+            DockPanel::Explorer => ("floating_scene_explorer", "Scene Explorer", theme::EXPLORER_WIDTH),
+            DockPanel::Command => ("floating_command_panel", "Command Panel", theme::COMMAND_WIDTH),
+        };
+        let id = self.layout_id(name);
         let locked = self.docking.locked();
-        let height = (ctx.screen_rect().height() * theme::DIALOG_HEIGHT_FRACTION).max(1.0);
-        if self.scene && self.docking.explorer() == Placement::Floating {
-            let mut open = self.scene;
-            egui::Window::new(locale.text("Scene Explorer"))
-                .id(egui::Id::new("floating_scene_explorer"))
-                .open(&mut open)
-                .collapsible(false)
-                .movable(!locked)
-                .resizable(!locked)
-                .default_width(theme::EXPLORER_WIDTH)
-                .show(ctx, |ui| {
-                    self.dock_handle(ui, locale, DockPanel::Explorer);
-                    egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
-                        self.explorer.show(ui, locale, &mut self.maximized);
-                    });
+        let screen = ctx.screen_rect();
+        let maximum = (screen.size() - Vec2::splat(theme::DOCK_FLOAT_MARGIN)).max(Vec2::splat(1.0));
+        let mut open = true;
+        let mut window = egui::Window::new(locale.text(title))
+            .id(id)
+            .open(&mut open)
+            .collapsible(false)
+            .movable(!locked)
+            .resizable(!locked)
+            .max_size(maximum)
+            .default_size(Vec2::new(default_width, theme::DOCK_FLOAT_HEIGHT).min(maximum));
+        if let Some(geometry) = self.docking.floating_geometry(panel) {
+            window = window.default_pos(Pos2::new(geometry.x as f32, geometry.y as f32))
+                .default_size(Vec2::new(geometry.width as f32, geometry.height as f32).min(maximum));
+        }
+        let response = window.show(ctx, |ui| {
+            // Resize supplies the finite content size, excluding title and frame.
+            let size = ui.available_size().max(Vec2::ZERO);
+            ui.set_min_size(size);
+            self.dock_handle(ui, locale, panel);
+            let available = ui.available_size().max(Vec2::ZERO);
+            egui::ScrollArea::both().max_width(available.x).max_height(available.y)
+                .auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_max_width(available.x);
+                    match panel {
+                        DockPanel::Explorer => self.explorer.show(ui, locale, &mut self.maximized),
+                        DockPanel::Command => self.command_panel(ui),
+                    }
                 });
-            self.scene = open;
+            size
+        });
+        if let Some(response) = response {
+            let layer = egui::LayerId::new(egui::Order::Middle, id);
+            let edge = egui::Id::new(layer).with("edge_drag");
+            let resizing = ["right", "left", "bottom", "top", "right_bottom", "right_top", "left_bottom", "left_top"]
+                .iter().any(|key| ctx.read_response(edge.with(key)).is_some_and(|r| r.dragged()));
+            let moving = response.response.dragged();
+            if let Some(size) = response.inner.filter(|size| (resizing || moving) && !locked && size.x.is_finite() && size.y.is_finite()) {
+                let position = response.response.rect.min;
+                self.docking.remember_floating(panel, FloatingGeometry {
+                    x: position.x.round() as i32,
+                    y: position.y.round() as i32,
+                    width: size.x.round() as u32,
+                    height: size.y.round() as u32,
+                });
+            }
+        }
+        open
+    }
+
+    fn floating_panels(&mut self, ctx: &egui::Context, locale: Locale) {
+        if self.scene && self.docking.explorer() == Placement::Floating {
+            self.scene = self.floating_window(ctx, locale, DockPanel::Explorer);
         }
         if self.commands && self.docking.command() == Placement::Floating {
-            let mut open = self.commands;
-            egui::Window::new(locale.text("Command Panel"))
-                .id(egui::Id::new("floating_command_panel"))
-                .open(&mut open)
-                .collapsible(false)
-                .movable(!locked)
-                .resizable(!locked)
-                .default_width(theme::COMMAND_WIDTH)
-                .show(ctx, |ui| {
-                    self.dock_handle(ui, locale, DockPanel::Command);
-                    let width = ui.available_width().max(0.0);
-                    egui::ScrollArea::both().max_width(width).max_height(height)
-                        .auto_shrink([false, true]).show(ui, |ui| {
-                            ui.set_max_width(width);
-                            self.command_panel(ui);
-                        });
-                });
-            self.commands = open;
+            self.commands = self.floating_window(ctx, locale, DockPanel::Command);
         }
     }
 
@@ -755,28 +815,39 @@ impl Workspace {
         if !grouped && self.scene && matches!(explorer_placement, Placement::Left | Placement::Right) {
             let max_width = (ctx.available_rect().width() * theme::EXPLORER_MAX_FRACTION)
                 .clamp(0.0, theme::EXPLORER_MAX_WIDTH);
+            let id = self.layout_id("scene_explorer");
             let panel = match self.docking.explorer() {
-                Placement::Left => egui::SidePanel::left("scene_explorer"),
-                Placement::Right => egui::SidePanel::right("scene_explorer"),
+                Placement::Left => egui::SidePanel::left(id),
+                Placement::Right => egui::SidePanel::right(id),
                 _ => unreachable!(),
             };
-            panel.default_width(theme::EXPLORER_WIDTH.min(max_width))
-                .width_range(theme::EXPLORER_MIN_WIDTH.min(max_width)..=max_width)
+            let minimum = theme::EXPLORER_MIN_WIDTH.min(max_width);
+            let preferred = self.docking.dimension(DockPanel::Explorer, false, false).unwrap_or(theme::EXPLORER_WIDTH).clamp(minimum, max_width);
+            Self::seed_panel_size(ctx, id, preferred);
+            let response = panel.default_width(preferred)
+                .width_range(minimum..=max_width)
                 .resizable(!self.docking.locked()).show(ctx, |ui| {
                 self.dock_handle(ui, locale, DockPanel::Explorer);
                 self.explorer.show(ui, locale, &mut self.maximized);
             });
+            if Self::resize_active(ctx, id) {
+                self.docking.remember_dimension(DockPanel::Explorer, false, false, response.response.rect.width().clamp(minimum, max_width));
+            }
         }
         if !grouped && self.commands && matches!(command_placement, Placement::Left | Placement::Right) {
             let max_width = (ctx.available_rect().width() * theme::COMMAND_MAX_FRACTION)
                 .clamp(0.0, theme::COMMAND_MAX_WIDTH);
+            let id = self.layout_id("commands");
             let panel = match self.docking.command() {
-                Placement::Left => egui::SidePanel::left("commands"),
-                Placement::Right => egui::SidePanel::right("commands"),
+                Placement::Left => egui::SidePanel::left(id),
+                Placement::Right => egui::SidePanel::right(id),
                 _ => unreachable!(),
             };
-            panel.default_width(theme::COMMAND_WIDTH.min(max_width))
-                .width_range(theme::COMMAND_MIN_WIDTH.min(max_width)..=max_width)
+            let minimum = theme::COMMAND_MIN_WIDTH.min(max_width);
+            let preferred = self.docking.dimension(DockPanel::Command, false, false).unwrap_or(theme::COMMAND_WIDTH).clamp(minimum, max_width);
+            Self::seed_panel_size(ctx, id, preferred);
+            let response = panel.default_width(preferred)
+                .width_range(minimum..=max_width)
                 .resizable(!self.docking.locked()).show(ctx, |ui| {
                 self.dock_handle(ui, locale, DockPanel::Command);
                 let width = ui.available_width().max(0.0);
@@ -788,6 +859,9 @@ impl Workspace {
                         self.command_panel(ui);
                     });
             });
+            if Self::resize_active(ctx, id) {
+                self.docking.remember_dimension(DockPanel::Command, false, false, response.response.rect.width().clamp(minimum, max_width));
+            }
         }
         let rect = egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
@@ -837,7 +911,9 @@ impl Workspace {
 impl eframe::App for Workspace {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.render(ctx);
-        self.persist_layout();
+        if !ctx.input(|input| input.pointer.primary_down()) {
+            self.persist_layout();
+        }
     }
 }
 
@@ -1012,6 +1088,31 @@ mod tests {
                     assert!((rect.size() - expected).length() <= 2.0);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn geometry_restore_resets_widget_ids_and_hover_does_not_change_saved_size() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut workspace = Workspace::initial();
+        workspace.docking.remember_dimension(DockPanel::Explorer, false, false, 250.0);
+        let previous_id = workspace.layout_id("scene_explorer");
+        workspace.dispatch("Save Session Workspace");
+        workspace.dispatch("Restore Default Workspace");
+        assert_ne!(workspace.layout_id("scene_explorer"), previous_id);
+        assert_eq!(workspace.docking.dimension(DockPanel::Explorer, false, false), None);
+        workspace.dispatch("Restore Session Workspace");
+        assert_eq!(workspace.docking.dimension(DockPanel::Explorer, false, false), Some(250.0));
+        let encoded = workspace.docking.encode(workspace.visibility());
+        for frame in 0..20 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 720.0))),
+                events: vec![egui::Event::PointerMoved(Pos2::new(100.0 + frame as f32 * 35.0, 320.0))],
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| { workspace.render(ctx); });
+            assert_eq!(workspace.docking.encode(workspace.visibility()), encoded);
         }
     }
 

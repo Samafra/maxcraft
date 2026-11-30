@@ -158,3 +158,7 @@ User screenshot shows floating Command Panel; five UI checks marked successful. 
 ## Advanced docking C1
 
 No new capture required for drag targets. Added top/bottom and explicit grouped tabs with migration test and extended viewport regression. Local checks pending.
+
+## Docking geometry C2
+
+User capture shows right dock with Scene Explorer and Command Panel tabs; eight checks marked correct. Geometry persistence and restore added with regression tests; local validation pending.

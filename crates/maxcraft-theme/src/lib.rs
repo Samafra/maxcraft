@@ -163,6 +163,9 @@ pub const DOCK_ZONE_MAX_WIDTH: f32 = 100.0;
 pub const DOCK_HORIZONTAL_FRACTION: f32 = 0.30;
 pub const DOCK_HORIZONTAL_MIN_HEIGHT: f32 = 90.0;
 pub const DOCK_HORIZONTAL_HEIGHT: f32 = 180.0;
+// Floating body size and safety margin, in logical UI points.
+pub const DOCK_FLOAT_HEIGHT: f32 = 420.0;
+pub const DOCK_FLOAT_MARGIN: f32 = 48.0;
 
 pub fn apply(ctx: &Context) {
     let mut visuals = egui::Visuals::dark();

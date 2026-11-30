@@ -95,3 +95,7 @@ Initial explicit drag handles, lateral drop targets, and versioned layout persis
 ## Advanced docking C1
 
 Four-edge placement and explicit tab grouping; backward compatible layout v2. Geometry persistence and exact parity pending.
+
+## Docking geometry C2
+
+Version 3 layout includes panel preferred dimensions and floating geometry; exact visual parity, native interaction validation and platform verification pending.
