@@ -1,12 +1,14 @@
 //! Central visual tokens. Values are provisional, not measured Autodesk reference values.
 use egui::Context;
 
+mod dialog_layout;
 mod metrics;
 mod scale;
 mod palette;
 mod typography;
 mod widgets;
 
+pub use dialog_layout::*;
 pub use metrics::*;
 pub use palette::*;
 pub use scale::*;

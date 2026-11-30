@@ -23,6 +23,27 @@ enum Dialog {
 }
 
 impl Dialog {
+    fn window_id(self, compact_materials: bool) -> &'static str {
+        match self {
+            Self::Grid => "grid_settings",
+            Self::Units => "units_settings",
+            Self::Time => "time_settings",
+            Self::Render => "render_settings",
+            Self::Environment => "environment_settings",
+            Self::Materials if compact_materials => "compact_material_editor",
+            Self::Materials => "slate_material_editor",
+            Self::Preferences => "preferences_settings",
+            Self::Interface => "interface_settings",
+            Self::Menus => "menu_editor",
+            Self::Hotkeys => "hotkey_editor",
+            Self::Curve => "curve_editor",
+            Self::Dope => "dope_sheet",
+            Self::Schematic => "schematic_view",
+            Self::ScriptEditor => "script_editor",
+            Self::ScriptListener => "script_listener",
+        }
+    }
+
     fn from_action(key: &str) -> Option<Self> {
         match key {
             "Grid and Snap Settings" => Some(Self::Grid),
@@ -361,33 +382,33 @@ impl Dialogs {
         } else {
             dialog.title()
         };
-        let id = match (materials, self.compact_materials) {
-            (true, true) => "compact_material_editor",
-            (true, false) => "slate_material_editor",
-            _ => match dialog {
-                Dialog::Curve => "curve_editor",
-                Dialog::Dope => "dope_sheet",
-                Dialog::Schematic => "schematic_view",
-                Dialog::ScriptEditor => "script_editor",
-                Dialog::ScriptListener => "script_listener",
-                _ => "settings_dialog",
-            },
-        };
+        let id = dialog.window_id(self.compact_materials);
         let wide_editor = matches!(dialog, Dialog::Curve | Dialog::Dope | Dialog::Schematic | Dialog::ScriptEditor | Dialog::ScriptListener);
-        let width = if wide_editor {
-            theme::GRAPH_WINDOW_WIDTH.min(ctx.screen_rect().width())
+        let preferred_width = if wide_editor {
+            theme::GRAPH_WINDOW_WIDTH
         } else if materials && !self.compact_materials {
-            theme::MATERIAL_WINDOW_WIDTH.min(ctx.screen_rect().width())
+            theme::MATERIAL_WINDOW_WIDTH
         } else {
             theme::DIALOG_WIDTH
         };
+        let screen = ctx.screen_rect().size();
         egui::Window::new(locale.text(title))
             .id(egui::Id::new(id))
             .open(&mut open)
             .collapsible(false)
-            .default_width(width)
+            .constrain(true)
+            .min_size(theme::dialog_min_size(screen))
+            .max_size(theme::dialog_max_size(screen))
+            .default_width(theme::dialog_default_width(screen, preferred_width))
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() * theme::DIALOG_HEIGHT_FRACTION).max(1.0)).show(ui, |ui| {
+                let body_width = ui.available_width().max(1.0);
+                let body_height = theme::dialog_body_height(screen.y, ui.available_height());
+                egui::ScrollArea::both()
+                    .id_salt("dialog_body")
+                    .max_width(body_width)
+                    .max_height(body_height)
+                    .show(ui, |ui| {
+                    ui.set_max_width(body_width);
                     match dialog {
                         Dialog::Grid => self.grid(ui, locale),
                         Dialog::Units => self.units(ui, locale),
@@ -413,12 +434,13 @@ impl Dialogs {
                             }
                         }
                     }
-                    ui.separator();
-                    ui.weak(locale.text("Session settings only"));
-                    ui.horizontal(|ui| {
-                        if ui.button(locale.text(if dialog == Dialog::Hotkeys { "Done" } else { "OK" })).clicked() { accept = Some(true); }
-                        if ui.button(locale.text("Cancel")).clicked() { accept = Some(false); }
-                    });
+                });
+                // Keep transaction actions outside the scrolling content.
+                ui.separator();
+                ui.weak(locale.text("Session settings only"));
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(locale.text(if dialog == Dialog::Hotkeys { "Done" } else { "OK" })).clicked() { accept = Some(true); }
+                    if ui.button(locale.text("Cancel")).clicked() { accept = Some(false); }
                 });
             });
         if let Some(value) = accept {
@@ -432,6 +454,17 @@ impl Dialogs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialog_window_ids_are_independent_and_locale_neutral() {
+        let mut ids = std::collections::HashSet::new();
+        for dialog in [Dialog::Grid, Dialog::Units, Dialog::Time, Dialog::Render, Dialog::Environment,
+            Dialog::Materials, Dialog::Preferences, Dialog::Interface, Dialog::Menus, Dialog::Hotkeys,
+            Dialog::Curve, Dialog::Dope, Dialog::Schematic, Dialog::ScriptEditor, Dialog::ScriptListener] {
+            assert!(ids.insert(dialog.window_id(false)));
+        }
+        assert!(ids.insert(Dialog::Materials.window_id(true)));
+    }
 
     #[test]
     fn settings_commit_and_cancel_are_transactional() {

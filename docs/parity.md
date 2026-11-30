@@ -123,3 +123,7 @@ State baseline centralized and custom icon response improved. Exact reference st
 ## DPI 1.13.F
 
 Native density retained; guarded relative UI scale selector and simulated DPI tests added. Exact reference and platform validation pending; see [DPI inventory](dpi-inventory.md).
+
+## Windows and dialogs 1.13.G
+
+Shared window chrome and dialog bounds, independent IDs and scrollable bodies with fixed transaction actions. Reference and platform verification pending; see [dialog inventory](dialog-inventory.md).

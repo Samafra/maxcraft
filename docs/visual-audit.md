@@ -186,3 +186,7 @@ User confirmed six metrics checks on macOS. Explicit state geometry and timing, 
 ## DPI 1.13.F
 
 User confirmed seven widget-state checks on macOS. Added guarded session UI zoom and native DPI regression tests; see [DPI inventory](dpi-inventory.md). Local execution and physical platform checks pending.
+
+## Windows and dialogs 1.13.G
+
+User confirmed eight DPI checks successful on macOS. Centralized window chrome and bounds; independent IDs and fixed action footer outside scrolling body. See [dialog inventory](dialog-inventory.md). Local execution and visual verification pending.

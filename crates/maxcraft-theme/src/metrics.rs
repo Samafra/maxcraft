@@ -177,6 +177,24 @@ pub const WIDGET_ANIMATION_SECONDS: f32 = 1.0 / 12.0;
 pub const TEXT_CURSOR_ON_SECONDS: f32 = 0.5;
 pub const TEXT_CURSOR_OFF_SECONDS: f32 = 0.5;
 
+// Window chrome defaults from egui 0.31.1 (logical points).
+pub const WINDOW_CORNER_RADIUS: u8 = 6;
+pub const MENU_CORNER_RADIUS: u8 = 6;
+pub const WINDOW_STROKE_WIDTH: f32 = 1.0;
+pub const WINDOW_SHADOW_OFFSET: [i8; 2] = [10, 20];
+pub const WINDOW_SHADOW_BLUR: u8 = 15;
+pub const POPUP_SHADOW_OFFSET: [i8; 2] = [6, 10];
+pub const POPUP_SHADOW_BLUR: u8 = 8;
+pub const WINDOW_SHADOW_SPREAD: u8 = 0;
+pub const WINDOW_RESIZE_CORNER_SIZE: f32 = 12.0;
+pub const WINDOW_CLIP_MARGIN: f32 = 3.0;
+
+// Settings/editor body limits, allowing space for chrome and fixed footer.
+pub const DIALOG_SCREEN_MARGIN: f32 = 48.0;
+pub const DIALOG_FOOTER_RESERVE: f32 = 64.0;
+pub const DIALOG_MIN_WIDTH: f32 = 180.0;
+pub const DIALOG_MIN_HEIGHT: f32 = 100.0;
+
 fn spacing() -> Spacing {
     Spacing {
         item_spacing: Vec2::new(ITEM_SPACING[0], ITEM_SPACING[1]),

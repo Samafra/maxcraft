@@ -24,6 +24,17 @@ pub(crate) fn dark_visuals() -> Visuals {
     visuals.panel_fill = PANEL;
     visuals.window_fill = PANEL;
     visuals.window_stroke.color = WINDOW_BORDER;
+    visuals.window_stroke.width = WINDOW_STROKE_WIDTH;
+    visuals.window_corner_radius = CornerRadius::same(WINDOW_CORNER_RADIUS);
+    visuals.menu_corner_radius = CornerRadius::same(MENU_CORNER_RADIUS);
+    visuals.window_shadow.offset = WINDOW_SHADOW_OFFSET;
+    visuals.window_shadow.blur = WINDOW_SHADOW_BLUR;
+    visuals.window_shadow.spread = WINDOW_SHADOW_SPREAD;
+    visuals.popup_shadow.offset = POPUP_SHADOW_OFFSET;
+    visuals.popup_shadow.blur = POPUP_SHADOW_BLUR;
+    visuals.popup_shadow.spread = WINDOW_SHADOW_SPREAD;
+    visuals.resize_corner_size = WINDOW_RESIZE_CORNER_SIZE;
+    visuals.clip_rect_margin = WINDOW_CLIP_MARGIN;
     visuals.hyperlink_color = LINK_TEXT;
     visuals.faint_bg_color = Color32::from_additive_luminance(FAINT_LUMINANCE);
     visuals.extreme_bg_color = INPUT_BACKGROUND;
