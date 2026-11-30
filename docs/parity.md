@@ -111,3 +111,7 @@ Existing licensed font baseline explicitly configured. Exact reference font, wei
 ## Icon catalog 1.13.C
 
 Original vector catalog expanded; menu coverage remains partial and exact visual comparison pending. See [icon inventory](icon-inventory.md).
+
+## Layout metrics 1.13.D
+
+Centralized existing metrics and pinned spacing baseline. Exact reference measurements pending; see [metrics inventory](metrics-inventory.md).

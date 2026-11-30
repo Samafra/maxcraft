@@ -309,7 +309,7 @@ impl Workspace {
         let locale = self.locale;
         let label = |key: &str| egui::RichText::new(format!("[{}]", locale.text(key))).size(theme::VIEW_LABEL_SIZE);
         ui.spacing_mut().item_spacing.x = theme::VIEW_MENU_GAP;
-        ui.spacing_mut().button_padding = Vec2::new(theme::VIEW_MENU_PADDING, 0.0);
+        ui.spacing_mut().button_padding = Vec2::new(theme::VIEW_MENU_PADDING, theme::VIEW_MENU_VERTICAL_PADDING);
         ui.visuals_mut().button_frame = false;
         let general = ui.menu_button(label("+"), |ui| {
             self.active_view = index;

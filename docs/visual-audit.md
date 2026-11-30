@@ -174,3 +174,7 @@ User confirmed five palette checks on macOS. Centralized existing text sizes and
 ## Icon catalog 1.13.C
 
 Extracted original vector artwork, added common menu and primitive pictograms, centralized design grid and expanded coverage tests. See [icon inventory](icon-inventory.md). No measured reference parity or local execution yet.
+
+## Layout metrics 1.13.D
+
+User reported six iconography checks correct on macOS. Extracted layout constants and explicit global spacing, preserved dimensions, added three regression tests; see [metrics inventory](metrics-inventory.md). Local execution and measured reference parity pending.

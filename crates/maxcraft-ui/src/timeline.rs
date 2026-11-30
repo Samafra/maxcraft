@@ -48,7 +48,7 @@ pub(crate) fn show(ui: &mut egui::Ui, locale: Locale, frame: &mut i32, key_mode:
         let h = if i % 10 == 0 { 9.0 } else { 4.0 };
         painter.line_segment([Pos2::new(x, track.top()), Pos2::new(x, track.top() + h)], Stroke::new(theme::TRACK_TICK_STROKE, theme::TRACK_TICK));
         if i % 10 == 0 {
-            painter.text(Pos2::new(x, track.top() + 10.0), egui::Align2::CENTER_TOP, i.to_string(), egui::FontId::monospace(theme::TRACK_LABEL_SIZE), theme::TEXT);
+            painter.text(Pos2::new(x, track.top() + theme::TRACK_LABEL_TOP_OFFSET), egui::Align2::CENTER_TOP, i.to_string(), egui::FontId::monospace(theme::TRACK_LABEL_SIZE), theme::TEXT);
         }
     }
     let x = x_at(track, *frame);
