@@ -178,3 +178,7 @@ Extracted original vector artwork, added common menu and primitive pictograms, c
 ## Layout metrics 1.13.D
 
 User reported six iconography checks correct on macOS. Extracted layout constants and explicit global spacing, preserved dimensions, added three regression tests; see [metrics inventory](metrics-inventory.md). Local execution and measured reference parity pending.
+
+## Widget states 1.13.E
+
+User confirmed six metrics checks on macOS. Explicit state geometry and timing, consistent custom icon highlight and disabled priority; see [widget state inventory](widget-state-inventory.md). Local tests and visual verification pending.

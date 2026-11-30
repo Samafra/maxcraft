@@ -1,6 +1,23 @@
-//! Explicit dark color bindings; geometry and interaction remain egui defaults.
-use crate::palette::*;
-use egui::{Color32, Visuals};
+//! Explicit dark widget-state colors, geometry and timing.
+use crate::{metrics::*, palette::*};
+use egui::{Color32, Context, CornerRadius, Visuals};
+
+/// Disabled takes precedence over selection, hover, press and keyboard focus.
+pub fn icon_state_color(enabled: bool, highlighted: bool) -> Color32 {
+    if !enabled {
+        MENU_DISABLED
+    } else if highlighted {
+        ICON_HIGHLIGHT
+    } else {
+        ICON_FOREGROUND
+    }
+}
+
+pub(crate) fn apply_timing(ctx: &Context) {
+    ctx.style_mut(|style| {
+        style.animation_time = WIDGET_ANIMATION_SECONDS;
+    });
+}
 
 pub(crate) fn dark_visuals() -> Visuals {
     let mut visuals = Visuals::dark();
@@ -18,6 +35,10 @@ pub(crate) fn dark_visuals() -> Visuals {
     visuals.text_cursor.stroke.color = TEXT_CURSOR;
     visuals.selection.bg_fill = SELECTION;
     visuals.selection.stroke.color = SELECTION_TEXT;
+    visuals.selection.stroke.width = SELECTION_STROKE_WIDTH;
+    visuals.text_cursor.stroke.width = TEXT_CURSOR_STROKE_WIDTH;
+    visuals.text_cursor.on_duration = TEXT_CURSOR_ON_SECONDS;
+    visuals.text_cursor.off_duration = TEXT_CURSOR_OFF_SECONDS;
 
     let widgets = &mut visuals.widgets;
     widgets.noninteractive.bg_fill = NONINTERACTIVE_BACKGROUND;
@@ -40,12 +61,52 @@ pub(crate) fn dark_visuals() -> Visuals {
     widgets.open.weak_bg_fill = OPEN_BUTTON_BACKGROUND;
     widgets.open.bg_stroke.color = OPEN_BORDER;
     widgets.open.fg_stroke.color = OPEN_TEXT;
+    // Keep the existing widget geometry exactly, including active/focus expansion.
+    widgets.noninteractive.bg_stroke.width = WIDGET_BASE_STROKE;
+    widgets.noninteractive.fg_stroke.width = WIDGET_BASE_STROKE;
+    widgets.noninteractive.corner_radius = CornerRadius::same(WIDGET_CORNER_RADIUS);
+    widgets.noninteractive.expansion = WIDGET_REST_EXPANSION;
+    // Inactive background stroke stays egui's transparent zero-width stroke.
+    widgets.inactive.fg_stroke.width = WIDGET_BASE_STROKE;
+    widgets.inactive.corner_radius = CornerRadius::same(WIDGET_CORNER_RADIUS);
+    widgets.inactive.expansion = WIDGET_REST_EXPANSION;
+    widgets.hovered.bg_stroke.width = WIDGET_BASE_STROKE;
+    widgets.hovered.fg_stroke.width = WIDGET_HOVER_FOREGROUND_STROKE;
+    widgets.hovered.corner_radius = CornerRadius::same(WIDGET_HOVER_CORNER_RADIUS);
+    widgets.hovered.expansion = WIDGET_INTERACT_EXPANSION;
+    widgets.active.bg_stroke.width = WIDGET_BASE_STROKE;
+    widgets.active.fg_stroke.width = WIDGET_ACTIVE_FOREGROUND_STROKE;
+    widgets.active.corner_radius = CornerRadius::same(WIDGET_CORNER_RADIUS);
+    widgets.active.expansion = WIDGET_INTERACT_EXPANSION;
+    widgets.open.bg_stroke.width = WIDGET_BASE_STROKE;
+    widgets.open.fg_stroke.width = WIDGET_BASE_STROKE;
+    widgets.open.corner_radius = CornerRadius::same(WIDGET_CORNER_RADIUS);
+    widgets.open.expansion = WIDGET_REST_EXPANSION;
     visuals
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disabled_icon_state_overrides_highlight() {
+        assert_eq!(icon_state_color(false, false), MENU_DISABLED);
+        assert_eq!(icon_state_color(false, true), MENU_DISABLED);
+        assert_eq!(icon_state_color(true, false), ICON_FOREGROUND);
+        assert_eq!(icon_state_color(true, true), ICON_HIGHLIGHT);
+    }
+
+    #[test]
+    fn explicit_timing_matches_previous_default() {
+        let ctx = Context::default();
+        let before = ctx.style();
+        apply_timing(&ctx);
+        let after = ctx.style();
+        assert_eq!(after.animation_time, before.animation_time);
+        assert_eq!(after.interaction, before.interaction);
+        assert_eq!(after.spacing, before.spacing);
+    }
 
     #[test]
     fn explicit_palette_preserves_previous_visuals() {

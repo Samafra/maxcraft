@@ -115,3 +115,7 @@ Original vector catalog expanded; menu coverage remains partial and exact visual
 ## Layout metrics 1.13.D
 
 Centralized existing metrics and pinned spacing baseline. Exact reference measurements pending; see [metrics inventory](metrics-inventory.md).
+
+## Widget states 1.13.E
+
+State baseline centralized and custom icon response improved. Exact reference state comparison and accessibility validation pending; see [widget state inventory](widget-state-inventory.md).

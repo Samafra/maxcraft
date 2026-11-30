@@ -10,10 +10,17 @@ pub(crate) fn button(ui: &mut egui::Ui, key: &str, label: &str, active: bool, si
         button = button.fill(theme::SELECTION);
     }
     let response = ui.add_sized(size, button);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-    let color = if active || response.hovered() { theme::ICON_HIGHLIGHT } else { theme::ICON_FOREGROUND };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label));
+    let color = response_color(&response, active);
     paint(ui, key, response.rect, color, theme::ICON_DRAW_SIZE);
     response.on_hover_text(label)
+}
+
+pub(crate) fn response_color(response: &egui::Response, selected: bool) -> egui::Color32 {
+    theme::icon_state_color(
+        response.enabled(),
+        selected || response.hovered() || response.has_focus() || response.is_pointer_button_down_on(),
+    )
 }
 
 pub(crate) fn paint(ui: &egui::Ui, key: &str, rect: egui::Rect, color: egui::Color32, size: f32) {

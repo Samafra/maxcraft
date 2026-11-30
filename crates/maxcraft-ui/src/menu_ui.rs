@@ -33,7 +33,7 @@ pub(crate) fn action(ui: &mut egui::Ui, key: &str, label: &str, checked: Option<
     let enabled = enabled(key);
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(theme::MENU_ICON_SIZE), egui::Sense::hover());
-        let color = if enabled { theme::ICON_FOREGROUND } else { theme::MENU_DISABLED };
+        let color = theme::icon_state_color(enabled && ui.is_enabled(), false);
         if checked == Some(true) {
             let c = rect.center();
             let r = theme::MENU_ICON_SIZE / 4.0;

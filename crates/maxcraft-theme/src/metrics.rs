@@ -163,6 +163,20 @@ pub const SCROLL_ALLOCATED_WIDTH: f32 = 0.0;
 pub const TRACK_LABEL_TOP_OFFSET: f32 = 10.0;
 pub const VIEW_MENU_VERTICAL_PADDING: f32 = 0.0;
 
+// Widget-state geometry, preserving the egui 0.31.1 dark baseline.
+pub const WIDGET_CORNER_RADIUS: u8 = 2;
+pub const WIDGET_HOVER_CORNER_RADIUS: u8 = 3;
+pub const WIDGET_BASE_STROKE: f32 = 1.0;
+pub const WIDGET_HOVER_FOREGROUND_STROKE: f32 = 1.5;
+pub const WIDGET_ACTIVE_FOREGROUND_STROKE: f32 = 2.0;
+pub const WIDGET_REST_EXPANSION: f32 = 0.0;
+pub const WIDGET_INTERACT_EXPANSION: f32 = 1.0;
+pub const SELECTION_STROKE_WIDTH: f32 = 1.0;
+pub const TEXT_CURSOR_STROKE_WIDTH: f32 = 2.0;
+pub const WIDGET_ANIMATION_SECONDS: f32 = 1.0 / 12.0;
+pub const TEXT_CURSOR_ON_SECONDS: f32 = 0.5;
+pub const TEXT_CURSOR_OFF_SECONDS: f32 = 0.5;
+
 fn spacing() -> Spacing {
     Spacing {
         item_spacing: Vec2::new(ITEM_SPACING[0], ITEM_SPACING[1]),

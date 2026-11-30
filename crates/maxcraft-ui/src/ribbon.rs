@@ -61,9 +61,9 @@ fn tool(ui: &mut egui::Ui, locale: Locale, key: &'static str) -> bool {
         let response = ui.add_enabled_ui(active, |ui| {
             ui.add_sized(Vec2::splat(theme::RIBBON_TOOL_SIZE), egui::Button::new(""))
         }).inner;
-        let color = if active { theme::ICON_FOREGROUND } else { theme::MENU_DISABLED };
+        let color = crate::icons::response_color(&response, false);
         crate::icons::paint(ui, key, response.rect, color, theme::ICON_DRAW_SIZE);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, active, locale.text(key)));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), locale.text(key)));
         response.on_hover_text(locale.text(key)).clicked()
     } else {
         ui.add_enabled(active, egui::Button::new(locale.text(key))).clicked()
@@ -130,8 +130,8 @@ impl Ribbon {
                                 let response = ui.menu_button("      ", |ui| {
                                     panel_tools(ui, locale, panel, &mut action);
                                 }).response;
-                                crate::icons::paint(ui, panel.icon, response.rect, theme::ICON_FOREGROUND, theme::MENU_ICON_SIZE);
-                                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, locale.text(panel.title)));
+                                crate::icons::paint(ui, panel.icon, response.rect, crate::icons::response_color(&response, false), theme::MENU_ICON_SIZE);
+                                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), locale.text(panel.title)));
                                 response.on_hover_text(locale.text(panel.title));
                             }
                             Mode::Full => {
