@@ -104,6 +104,24 @@ pub(crate) fn grid_candidates(candidates: &mut Vec<(Pos2,&'static str)>, target:
     }
 }
 
+// Draw at most 101 lines in each direction; dense grids are represented by
+// their snap marker rather than thousands of indistinguishable lines.
+pub(crate) fn paint_grid(painter: &egui::Painter, area: Rect, record: Record) {
+    let grid = record.grid();
+    if !record.tools().position || !(grid.snaps[0] || grid.snaps[1]) { return; }
+    let spacing = grid.spacing as f32;
+    if !(1.0..=100.0).contains(&spacing) { return; }
+    let count = (100.0/spacing).floor() as usize;
+    let stroke = egui::Stroke::new(theme::GRID_STROKE,theme::GRID);
+    for i in 0..=count {
+        let t = i as f32*spacing/100.0;
+        let x = area.left()+area.width()*t;
+        let y = area.top()+area.height()*t;
+        painter.line_segment([Pos2::new(x,area.top()),Pos2::new(x,area.bottom())],stroke);
+        painter.line_segment([Pos2::new(area.left(),y),Pos2::new(area.right(),y)],stroke);
+    }
+}
+
 pub(crate) fn nearest(target: Pos2, candidates: &[(Pos2,&'static str)], radius: f32, constraint: Option<(Pos2,Vec2)>) -> Option<(Pos2,&'static str)> {
     candidates.iter().copied().filter(|(point,_)| {
         if target.distance(*point)>radius { return false; }

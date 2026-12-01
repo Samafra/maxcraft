@@ -187,6 +187,11 @@ fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axi
             }
         }
         let constraint = if grid.axis_constraints && axis < 3 { Some((origin,axes[axis])) } else { None };
+        // Reject points outside the allowed reference-position bounds instead of
+        // showing a snap marker where the sample cannot actually move.
+        let bounds = Rect::from_min_max(
+            area.min+area.size()*0.08,area.max-area.size()*0.08);
+        candidates.retain(|(point,_)| bounds.contains(*point));
         if let Some((point,key)) = precision::nearest(target,&candidates,grid.radius as f32,constraint) {
             let snapped = point-origin;
             motion = Vec2::new(snapped.x/area.width().max(1.0),snapped.y/area.height().max(1.0));
@@ -460,6 +465,7 @@ impl Sample {
         painter.rect_stroke(panel,0.0,Stroke::new(theme::SELECTION_SAMPLE_STROKE,theme::SEPARATOR),egui::StrokeKind::Inside);
         painter.text(panel.center_top()+Vec2::new(0.0,10.0),egui::Align2::CENTER_CENTER,locale.text("Selection Sample — No Scene Objects"),
             egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::TEXT);
+        precision::paint_grid(&painter,area,precision);
         let hover = if interactive { response.hover_pos() } else { None };
         for (i,item) in self.items.iter().enumerate() {
             let points = item.points(area);
