@@ -5,7 +5,7 @@ const HEADER: &str = "maxcraft-workspaces-v1";
 const DEFAULT_NAME: &str = "Default Workspace";
 const MAX_PROFILES: usize = 32;
 const MAX_NAME_CHARS: usize = 64;
-const MAX_STORAGE_BYTES: usize = 65_536;
+const MAX_STORAGE_BYTES: usize = 262_144;
 
 struct Profile {
     name: String,

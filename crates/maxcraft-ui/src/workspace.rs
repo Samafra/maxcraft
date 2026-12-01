@@ -28,6 +28,7 @@ pub struct Workspace {
     expert_mode: bool,
     viewport_images: crate::viewport_images::Textures,
     navigation_mode: Mode,
+    wheel_open: bool,
     view_history: [History; 4],
     region_start: Option<Pos2>,
     frame: i32,
@@ -111,6 +112,7 @@ impl Workspace {
         self.expert_mode = preferences.expert;
         self.viewport_configuration.cancel();
         self.navigation_mode = Mode::default();
+        self.wheel_open = false;
         self.view_history = Default::default();
         self.region_start = None;
     }
@@ -140,6 +142,7 @@ impl Workspace {
             expert_mode: false,
             viewport_images: Default::default(),
             navigation_mode: Mode::default(),
+            wheel_open: false,
             view_history: Default::default(),
             region_start: None,
             frame: 0, playing: false, last_playback_time: None,
@@ -392,11 +395,37 @@ impl Workspace {
                     value.apply(&mut self.views[index]);
                 }
             }
+            "Home" => {
+                let index = self.active_view;
+                self.record_view(index);
+                self.views[index].reset_home();
+            }
+            "Set Current View as Home" => self.views[self.active_view].save_home(),
+            "SteeringWheels" => {
+                self.wheel_open = !self.wheel_open;
+                self.pending_action = None;
+            }
+            "2D Pan Zoom Mode" => {
+                let view = &mut self.views[self.active_view];
+                if view.display.enabled { view.screen_mode = !view.screen_mode; }
+                self.navigation_mode = Mode::None;
+                self.region_start = None;
+                self.pending_action = None;
+            }
+            "Reset 2D Pan Zoom" => {
+                let index = self.active_view;
+                self.record_view(index);
+                self.views[index].screen_pose = Pose::default();
+            }
             "Zoom Extents" | "Zoom Extents All" => {
                 for index in 0..4 {
                     if self.views[index].display.enabled && (label == "Zoom Extents All" || index == self.active_view) {
                         self.record_view(index);
-                        self.views[index].pose = Pose::default();
+                        if self.views[index].screen_mode {
+                            self.views[index].screen_pose = Pose::default();
+                        } else {
+                            self.views[index].pose = Pose::default();
+                        }
                     }
                 }
             }
@@ -441,6 +470,8 @@ impl Workspace {
                         "Track Bar" => Some(self.track),
                         "Show Grids" => Some(self.views[self.active_view].grid),
                         "Show Safe Frames" => Some(self.views[self.active_view].display.safe_frames),
+                        "SteeringWheels" => Some(self.wheel_open),
+                        "2D Pan Zoom Mode" => Some(self.views[self.active_view].screen_mode),
                         "Expert Mode" => Some(self.expert_mode),
                         "Maximize Viewport" => Some(self.maximized),
                         "Auto Key" => Some(self.auto_key),
@@ -617,7 +648,7 @@ impl Workspace {
                     }
                 });
                 if ui.button(locale.text("Set Current View as Home")).clicked() {
-                    self.views[index].home = self.views[index].kind;
+                    self.views[index].save_home();
                     ui.close_menu();
                 }
             });
@@ -630,7 +661,13 @@ impl Workspace {
                 }
             });
             ui.separator();
-            for key in ["SteeringWheels", "Create Preview", "Configure Viewports", "2D Pan Zoom Mode"] {
+            for (key, selected) in [("SteeringWheels", self.wheel_open), ("2D Pan Zoom Mode", self.views[index].screen_mode)] {
+                if ui.selectable_label(selected, locale.text(key)).clicked() {
+                    self.dispatch(key);
+                    ui.close_menu();
+                }
+            }
+            for key in ["Create Preview", "Configure Viewports", "Reset 2D Pan Zoom"] {
                 if ui.button(locale.text(key)).clicked() {
                     self.dispatch(key);
                     ui.close_menu();
@@ -687,7 +724,8 @@ impl Workspace {
 
     fn draw_view(&mut self, ui: &mut egui::Ui, rect: Rect, index: usize) {
         let locale = self.locale;
-        let mode = self.navigation_mode;
+        let screen_mode = self.views[index].screen_mode;
+        let mode = if screen_mode && self.navigation_mode == Mode::None { Mode::Pan } else { self.navigation_mode };
         let enabled = self.views[index].display.enabled;
         let interactive = enabled && !self.viewport_configuration.is_open() && !self.dialogs.is_open()
             && !self.profile_manager_open && !self.quad.is_open() && !self.search.open
@@ -696,11 +734,16 @@ impl Workspace {
             if interactive && mode != Mode::None { egui::Sense::click_and_drag() } else { egui::Sense::click() });
         let extent = rect.width().min(rect.height()).max(1.0);
         if interactive && response.hovered() {
-            let scroll = ui.input(|input| input.raw_scroll_delta.y);
+            let (scroll, pinch) = ui.input(|input| (input.raw_scroll_delta.y, input.zoom_delta()));
+            let scroll = if scroll == 0.0 && pinch.is_finite() && pinch > 0.0 && pinch != 1.0 {
+                pinch.ln() / theme::VIEW_ZOOM_SENSITIVITY
+            } else { scroll };
             if scroll != 0.0 {
                 self.active_view = index;
                 self.record_view(index);
-                self.views[index].pose.adjust(Mode::Zoom, Vec2::new(0.0, -scroll), extent);
+                let view = &mut self.views[index];
+                let pose = if screen_mode { &mut view.screen_pose } else { &mut view.pose };
+                pose.adjust(Mode::Zoom, Vec2::new(0.0, -scroll), extent);
             }
         }
         if interactive && mode != Mode::None {
@@ -723,7 +766,11 @@ impl Workspace {
                             && !matches!(self.views[slot].kind, ViewKind::Perspective | ViewKind::Orthographic) {
                             self.views[slot].set_kind(ViewKind::Orthographic);
                         }
-                        self.views[slot].pose.adjust(mode, delta, extent);
+                        let view = &mut self.views[slot];
+                        let pose = if view.screen_mode && matches!(mode, Mode::Pan | Mode::Zoom | Mode::ZoomAll) {
+                            &mut view.screen_pose
+                        } else { &mut view.pose };
+                        pose.adjust(mode, delta, extent);
                     }
                 }
             }
@@ -732,7 +779,9 @@ impl Workspace {
                     let region = Rect::from_two_pos(start, end).intersect(rect);
                     if region.width() > theme::VIEW_REGION_MIN && region.height() > theme::VIEW_REGION_MIN {
                         self.record_view(index);
-                        self.views[index].pose.zoom_region(rect, region);
+                        let view = &mut self.views[index];
+                        let pose = if screen_mode { &mut view.screen_pose } else { &mut view.pose };
+                        pose.zoom_region(rect, region);
                     }
                 }
             }
@@ -745,14 +794,16 @@ impl Workspace {
         let painter = ui.painter_at(rect);
         let kind = self.views[index].kind;
         let display = self.views[index].display;
+        let screen = if screen_mode { self.views[index].screen_pose } else { Pose::default() };
+        let preview_pose = self.views[index].pose.with_screen(screen);
         display.paint_background(&painter, rect, kind == ViewKind::Perspective);
         if display.uses_image() {
             if let Some(id) = display.image {
-                self.viewport_images.paint(ui.ctx(), &painter, rect, id, display.image_fit, locale);
+                self.viewport_images.paint(ui.ctx(), &painter, rect, id, (display.image_fit, screen), locale);
             }
         }
         if enabled && self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
-            crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), self.views[index].pose, display.grid_color());
+            crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), preview_pose, display.grid_color());
         }
         if enabled && display.safe_frames {
             crate::viewport_display::paint_safe_frames(&painter, rect);
@@ -779,9 +830,7 @@ impl Workspace {
         ) {
             let below_labels = point.y > rect.top() + theme::VIEW_MENU_HEIGHT;
             let cube_hit = self.cube_visibility.visible(self.active_view == index)
-                && point.x >= rect.right() - theme::CUBE_MARGIN - theme::CUBE_SIZE
-                && point.y >= rect.top() + theme::CUBE_TOP_OFFSET
-                && point.y <= rect.top() + theme::CUBE_TOP_OFFSET + theme::CUBE_SIZE;
+                && viewport_controls::cube_bounds(rect).contains(point);
             if below_labels && !cube_hit {
                 self.active_view = index;
                 self.quad.open(point, index, ui.input(|input| input.modifiers));
@@ -802,13 +851,21 @@ impl Workspace {
             overlay.set_clip_rect(rect.intersect(ui.clip_rect()));
             self.viewport_menus(&mut overlay, index);
         }
-        let before = Snapshot::from_view(self.views[index]);
-        if enabled && self.cube_visibility.visible(self.active_view == index)
-            && viewport_controls::orientation_cube(ui, rect, index, locale, &mut self.views[index])
-        {
-            self.active_view = index;
-            if before != Snapshot::from_view(self.views[index]) {
-                self.view_history[index].record(before);
+        if enabled && self.cube_visibility.visible(self.active_view == index) {
+            let (activated, record) = viewport_controls::orientation_cube(ui, rect, index, locale, &mut self.views[index]);
+            if activated { self.active_view = index; }
+            if let Some(before) = record { self.view_history[index].record(before); }
+        }
+        if enabled && self.active_view == index {
+            let label = if screen_mode && self.navigation_mode == Mode::None { "2D Pan Zoom Mode" } else { mode.label() };
+            if !label.is_empty() {
+                painter.text(rect.left_bottom() + Vec2::new(theme::VIEW_MENU_INSET, -theme::NAV_BUTTON_SIZE * 2.5),
+                    egui::Align2::LEFT_BOTTOM, locale.text(label), egui::FontId::proportional(theme::VIEW_LABEL_SIZE), theme::SAFE_FRAME_COLOR);
+            }
+            if self.wheel_open {
+                if let Some(action) = crate::viewport_tools::wheel(ui, rect, index, locale, mode) {
+                    if action == "Close" { self.wheel_open = false; } else { self.dispatch(action); }
+                }
             }
         }
         if enabled && mode == Mode::ZoomRegion && self.active_view == index {
@@ -1096,6 +1153,7 @@ impl Workspace {
         let locale = self.locale;
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.navigation_mode = Mode::None;
+            self.wheel_open = false;
             self.region_start = None;
         }
         let menu_open = self.viewport_configuration.is_open() || self.profile_manager_open || self.dialogs.is_open() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());

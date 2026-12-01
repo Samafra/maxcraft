@@ -36,8 +36,8 @@ impl Preferences {
             let shading = SHADING.iter().position(|key| *key == view.shading).unwrap_or(0);
             let preset = PRESETS.iter().position(|key| *key == view.preset).unwrap_or(0);
             let saved = view.saved.map_or_else(|| "-".to_owned(), Snapshot::encode);
-            records.push(format!("{},{},{},{},{},{}~{}~{}~{}", view.kind.preview_index(),
-                view.home.preview_index(), u8::from(view.grid), u8::from(view.axes), shading, preset, view.pose.encode(), saved, view.display.encode()));
+            records.push(format!("{},{},{},{},{},{}~{}~{}~{}~{},{},{},{},{}", view.kind.preview_index(),
+                view.home.preview_index(), u8::from(view.grid), u8::from(view.axes), shading, preset, view.pose.encode(), saved, view.display.encode(), u8::from(view.screen_mode), u8::from(view.cube_reverse), view.screen_pose.encode().replace(',', "/"), view.home_pose.encode().replace(',', "/"), view.home_screen.encode().replace(',', "/")));
         }
         records.push(u8::from(self.expert).to_string());
         records.join("|")
@@ -72,7 +72,7 @@ impl Preferences {
                 return None;
             }
             // Legacy v5 records have no navigation suffix.
-            let (pose, saved, display) = if let Some(value) = parts.next() {
+            let (pose, saved, display, tools) = if let Some(value) = parts.next() {
                 let pose = Pose::decode(value)?;
                 let saved = match parts.next()? {
                     "-" => None,
@@ -82,12 +82,25 @@ impl Preferences {
                     Some(value) => DisplaySettings::decode(value)?,
                     None => DisplaySettings::default(),
                 };
+                let tools = parts.next();
                 if parts.next().is_some() { return None; }
-                (pose, saved, display)
+                (pose, saved, display, tools)
             } else {
-                (Pose::default(), None, DisplaySettings::default())
+                (Pose::default(), None, DisplaySettings::default(), None)
             };
-            *view = ViewState { kind, home, grid, axes, shading, preset, pose, saved, display };
+            let (screen_mode, cube_reverse, screen_pose, home_pose, home_screen) = if let Some(tools) = tools {
+                let mut fields = tools.split(',');
+                let screen_mode = flag(fields.next()?)?;
+                let cube_reverse = flag(fields.next()?)?;
+                let screen_pose = Pose::decode(&fields.next()?.replace('/', ","))?;
+                let home_pose = Pose::decode(&fields.next()?.replace('/', ","))?;
+                let home_screen = Pose::decode(&fields.next()?.replace('/', ","))?;
+                if fields.next().is_some() { return None; }
+                (screen_mode, cube_reverse, screen_pose, home_pose, home_screen)
+            } else {
+                (false, false, Pose::default(), Pose::default(), Pose::default())
+            };
+            *view = ViewState { kind, home, grid, axes, shading, preset, pose, saved, display, screen_mode, screen_pose, home_pose, home_screen };
         }
         let expert = match records.next() {
             Some(value) => flag(value)?,
@@ -264,7 +277,10 @@ impl Configuration {
                                 ui.label(locale.text("Home View"));
                                 egui::ComboBox::from_id_salt("home_view").selected_text(locale.text(view.home.label())).show_ui(ui, |ui| {
                                     for kind in ViewKind::OPTIONS {
-                                        ui.selectable_value(&mut view.home, kind, locale.text(kind.label()));
+                                        if ui.selectable_value(&mut view.home, kind, locale.text(kind.label())).changed() {
+                                            view.home_pose = Pose::default();
+                                            view.home_screen = Pose::default();
+                                        }
                                     }
                                 });
                                 ui.checkbox(&mut view.grid, locale.text("Show Grids"));
@@ -364,6 +380,23 @@ mod tests {
         let mut p = Preferences { expert: true, ..Default::default() };
         p.views[1].display.safe_frames = true;
         p.views[2].display.enabled = false;
+        assert_eq!(Preferences::decode(&p.encode()), Some(p));
+    }
+
+    #[test]
+    fn navigation_tools_round_trip_and_home_pose() {
+        let mut p = Preferences::default();
+        let view = &mut p.views[3];
+        view.screen_mode = true;
+        view.cube_reverse = true;
+        view.screen_pose.adjust(crate::viewport_navigation::Mode::Pan, egui::vec2(20.0, 15.0), 300.0);
+        view.pose.adjust(crate::viewport_navigation::Mode::Zoom, egui::vec2(0.0, -35.0), 300.0);
+        view.save_home();
+        let saved = Snapshot::from_view(*view);
+        view.pose = Pose::default();
+        view.screen_pose = Pose::default();
+        view.reset_home();
+        assert_eq!(Snapshot::from_view(*view), saved);
         assert_eq!(Preferences::decode(&p.encode()), Some(p));
     }
 

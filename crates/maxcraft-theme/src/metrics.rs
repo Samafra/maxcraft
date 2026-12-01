@@ -286,3 +286,9 @@ pub const VIEW_ORBIT_SENSITIVITY: f32 = 0.01;
 pub const SAFE_FRAME_ASPECT: f32 = 16.0 / 9.0;
 pub const SAFE_FRAME_INNER: [f32; 2] = [0.9, 0.8];
 pub const SAFE_FRAME_STROKE: f32 = 1.0;
+
+// Original viewport navigation overlays in logical UI points.
+pub const CUBE_BUTTON_HEIGHT: f32 = 20.0;
+pub const CUBE_TARGET_RADIUS: f32 = 4.5;
+pub const STEERING_RADIUS: f32 = 76.0;
+pub const STEERING_HUB: f32 = 24.0;

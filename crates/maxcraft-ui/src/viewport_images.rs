@@ -198,10 +198,11 @@ impl Textures {
         Ok(id)
     }
 
-    pub(crate) fn paint(&mut self, ctx: &egui::Context, painter: &egui::Painter, rect: Rect, id: ImageRef, fit: Fit, locale: Locale) {
+    pub(crate) fn paint(&mut self, ctx: &egui::Context, painter: &egui::Painter, rect: Rect, id: ImageRef, placement: (Fit, crate::viewport_navigation::Pose), locale: Locale) {
         match self.texture(ctx, id) {
             Ok(texture) => {
-                let dest = fit.destination(rect, texture.size_vec2());
+                let (fit, screen) = placement;
+                let dest = screen.transform_rect(rect, fit.destination(rect, texture.size_vec2()));
                 painter.with_clip_rect(rect.intersect(painter.clip_rect())).image(texture.id(), dest,
                     Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
             }
@@ -302,7 +303,7 @@ impl ImportUi {
             }
             let width = ui.available_width().clamp(1.0, 240.0);
             let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 120.0), egui::Sense::hover());
-            textures.paint(ui.ctx(), ui.painter(), rect, id, display.image_fit, locale);
+            textures.paint(ui.ctx(), ui.painter(), rect, id, (display.image_fit, Default::default()), locale);
             if ui.button(locale.text("Remove Background Image")).clicked() {
                 display.remove_image();
                 self.error = None;

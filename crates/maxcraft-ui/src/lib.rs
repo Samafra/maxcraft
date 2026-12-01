@@ -19,6 +19,7 @@ mod script_editors;
 mod timeline;
 mod viewport_configuration;
 mod viewport_controls;
+mod viewport_tools;
 mod viewport_display;
 mod viewport_images;
 mod viewport_preview;

@@ -62,6 +62,11 @@ pub(crate) struct ViewState {
     pub(crate) pose: Pose,
     pub(crate) saved: Option<Snapshot>,
     pub(crate) display: crate::viewport_display::DisplaySettings,
+    pub(crate) screen_mode: bool,
+    pub(crate) screen_pose: Pose,
+    pub(crate) home_pose: Pose,
+    pub(crate) home_screen: Pose,
+    pub(crate) cube_reverse: bool,
 }
 
 impl ViewState {
@@ -76,6 +81,11 @@ impl ViewState {
             pose: Pose::default(),
             saved: None,
             display: Default::default(),
+            screen_mode: false,
+            screen_pose: Pose::default(),
+            home_pose: Pose::default(),
+            home_screen: Pose::default(),
+            cube_reverse: false,
         }
     }
 
@@ -89,7 +99,14 @@ impl ViewState {
 
     pub(crate) fn reset_home(&mut self) {
         self.set_kind(self.home);
-        self.pose = Pose::default();
+        self.pose = self.home_pose;
+        self.screen_pose = self.home_screen;
+    }
+
+    pub(crate) fn save_home(&mut self) {
+        self.home = self.kind;
+        self.home_pose = self.pose;
+        self.home_screen = self.screen_pose;
     }
 }
 
@@ -139,31 +156,79 @@ fn faces(origin: Pos2, size: f32) -> [[Pos2; 4]; 3] {
     [[a, b, c, d], [d, c, g, f], [a, d, f, e]]
 }
 
-// Original three-face pictogram. Clicking a face selects the corresponding
-// static grid preview; this is not a rotating camera or a full 3D ViewCube.
+// Two complementary projections expose every face, edge and corner.
+// Directions are illustrative grid orientations, not a scene camera.
+const VERTEX_DIRECTIONS: [[i32; 3]; 7] = [
+    [-1, -1, 1], [-1, 1, 1], [1, 1, 1], [1, -1, 1],
+    [-1, -1, -1], [1, -1, -1], [1, 1, -1],
+];
+const EDGES: [(usize, usize); 9] = [
+    (0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (3, 5), (2, 6), (4, 5), (5, 6),
+];
+
+fn cube_vertices(origin: Pos2, size: f32) -> [Pos2; 7] {
+    let [top, right, left] = faces(origin, size);
+    [top[0], top[1], top[2], top[3], left[1], right[3], right[2]]
+}
+
+fn edge_points(vertices: &[Pos2; 7]) -> [Pos2; 9] {
+    EDGES.map(|(a, b)| vertices[a].lerp(vertices[b], 0.5))
+}
+
+fn snap_direction(state: &mut ViewState, direction: [i32; 3]) {
+    let sign = if state.cube_reverse { -1 } else { 1 };
+    state.set_kind(ViewKind::Orthographic);
+    state.pose = Pose::default();
+    state.pose.snap(direction.map(|value| sign * value));
+}
+
+pub(crate) fn cube_bounds(viewport: Rect) -> Rect {
+    let size = theme::CUBE_SIZE;
+    let origin = viewport.right_top() + Vec2::new(-size - theme::CUBE_MARGIN, theme::CUBE_TOP_OFFSET);
+    Rect::from_min_size(origin, Vec2::new(size, size + theme::CUBE_BUTTON_HEIGHT))
+}
 pub(crate) fn orientation_cube(
     ui: &mut egui::Ui,
     viewport: Rect,
     index: usize,
     locale: Locale,
     state: &mut ViewState,
-) -> bool {
+) -> (bool, Option<Snapshot>) {
     let size = theme::CUBE_SIZE;
     if viewport.width() < size * 2.0 || viewport.height() < size * 2.0 {
-        return false;
+        return (false, None);
     }
     let origin = viewport.right_top() + Vec2::new(-size - theme::CUBE_MARGIN, theme::CUBE_TOP_OFFSET);
     let bounds = Rect::from_min_size(origin, Vec2::splat(size));
-    let response = ui.interact(bounds, ui.id().with(("orientation_cube", index)), egui::Sense::click());
+    let response = ui.interact(bounds, ui.id().with(("orientation_cube", index)), egui::Sense::click_and_drag());
+    let before = Snapshot::from_view(*state);
+    let mut record = None;
+    if response.drag_started_by(egui::PointerButton::Primary) { record = Some(before); }
+    if response.dragged_by(egui::PointerButton::Primary) {
+        if !matches!(state.kind, ViewKind::Perspective | ViewKind::Orthographic) { state.set_kind(ViewKind::Orthographic); }
+        state.pose.adjust(crate::viewport_navigation::Mode::Orbit, ui.input(|input| input.pointer.delta()), size);
+    }
     let hovered = response.hover_pos();
     let clicked = if response.clicked() { response.interact_pointer_pos() } else { None };
-    let kinds = [ViewKind::Top, ViewKind::Front, ViewKind::Left];
+    let kinds = if state.cube_reverse { [ViewKind::Bottom, ViewKind::Back, ViewKind::Right] } else { [ViewKind::Top, ViewKind::Front, ViewKind::Left] };
+    let vertices = cube_vertices(origin, size);
+    let edges = edge_points(&vertices);
+    let radius = theme::CUBE_TARGET_RADIUS;
+    let corner_hit = clicked.and_then(|point| vertices.iter().position(|v| point.distance(*v) <= radius));
+    let edge_hit = clicked.and_then(|point| edges.iter().position(|v| point.distance(*v) <= radius));
+    if let Some(i) = corner_hit {
+        snap_direction(state, VERTEX_DIRECTIONS[i]);
+    } else if let Some(i) = edge_hit {
+        let (a, b) = EDGES[i];
+        let direction = std::array::from_fn(|axis| (VERTEX_DIRECTIONS[a][axis] + VERTEX_DIRECTIONS[b][axis]) / 2);
+        snap_direction(state, direction);
+    }
     let colors = [theme::CUBE_TOP, theme::CUBE_FRONT, theme::CUBE_SIDE];
     let painter = ui.painter_at(viewport);
     for (i, polygon) in faces(origin, size).into_iter().enumerate() {
         let kind = kinds[i];
         let hot = hovered.is_some_and(|point| inside(point, &polygon));
-        if clicked.is_some_and(|point| inside(point, &polygon)) {
+        if corner_hit.is_none() && edge_hit.is_none() && clicked.is_some_and(|point| inside(point, &polygon)) {
             state.set_kind(kind);
         }
         let color = if hot || state.kind == kind { theme::CUBE_HOVER } else { colors[i] };
@@ -176,9 +241,36 @@ pub(crate) fn orientation_cube(
             egui::FontId::proportional(theme::CUBE_LABEL_SIZE), theme::CUBE_TEXT,
         );
     }
-    let activated = response.clicked();
+    // Draw discrete targets so face clicks and edge/corner clicks are distinguishable.
+    for point in edges {
+        let hot = hovered.is_some_and(|p| p.distance(point) <= radius);
+        painter.circle_filled(point, radius * 0.62, if hot { theme::CUBE_HOVER } else { theme::CUBE_OUTLINE });
+    }
+    for point in vertices {
+        let hot = hovered.is_some_and(|p| p.distance(point) <= radius);
+        painter.rect_filled(Rect::from_center_size(point, Vec2::splat(radius * 1.15)), 0.0,
+            if hot { theme::CUBE_HOVER } else { theme::CUBE_OUTLINE });
+    }
+    let mut activated = response.clicked() || response.dragged_by(egui::PointerButton::Primary);
+    if response.clicked() && before != Snapshot::from_view(*state) { record = Some(before); }
     response.on_hover_text(locale.text("Orientation Cube"));
-    activated
+    // A separate row keeps Home and opposite-face controls reachable by trackpad.
+    let row = Rect::from_min_size(bounds.left_bottom(), Vec2::new(size, theme::CUBE_BUTTON_HEIGHT));
+    let mut controls = ui.new_child(egui::UiBuilder::new().id_salt(("cube_buttons", index))
+        .max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    controls.set_clip_rect(viewport.intersect(ui.clip_rect()));
+    controls.spacing_mut().item_spacing.x = 1.0;
+    if controls.small_button("⌂").on_hover_text(locale.text("Home")).clicked() {
+        let before = Snapshot::from_view(*state);
+        state.reset_home();
+        if before != Snapshot::from_view(*state) { record = Some(before); }
+        activated = true;
+    }
+    if controls.small_button("↔").on_hover_text(locale.text("Opposite Cube Faces")).clicked() {
+        state.cube_reverse = !state.cube_reverse;
+        activated = true;
+    }
+    (activated, record)
 }
 
 #[cfg(test)]
@@ -209,6 +301,22 @@ mod tests {
         assert!(!CubeVisibility::Hidden.visible(true));
         assert!(!CubeVisibility::Active.visible(false));
         assert!(CubeVisibility::All.visible(false));
+    }
+
+    #[test]
+    fn cube_complementary_targets_are_distinct() {
+        let vertices = cube_vertices(Pos2::ZERO, 66.0);
+        let edges = edge_points(&vertices);
+        for (i, a) in edges.iter().enumerate() {
+            assert!(edges.iter().skip(i + 1).all(|b| a.distance(*b) > 1.0));
+        }
+        let mut view = ViewState::new(ViewKind::Top);
+        snap_direction(&mut view, VERTEX_DIRECTIONS[0]);
+        let first = view.pose;
+        view.cube_reverse = true;
+        snap_direction(&mut view, VERTEX_DIRECTIONS[0]);
+        assert_ne!(view.pose, first);
+        assert_eq!(view.kind, ViewKind::Orthographic);
     }
 
     #[test]

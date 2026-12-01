@@ -4,8 +4,8 @@ use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
 use crate::{menus, settings_dialogs::integer};
 
-const ACTIONS: &[&str] = &["Search Commands", "Material Editor", "Show Grids", "Maximize Viewport", "Select and Move", "Select and Rotate", "Select and Scale", "Snaps Toggle", "Angle Snap Toggle"];
-const DEFAULT_KEYS: [usize; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const ACTIONS: &[&str] = &["Search Commands", "Material Editor", "Show Grids", "Maximize Viewport", "Select and Move", "Select and Rotate", "Select and Scale", "Snaps Toggle", "Angle Snap Toggle", "Zoom", "Pan View", "Orbit", "Home", "2D Pan Zoom Mode", "SteeringWheels", "Zoom Extents"];
+const DEFAULT_KEYS: [usize; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 21, 22, 23, 24, 25, 26, 27];
 // Index zero is unassigned; Alt+W is distinct from W.
 const CHORDS: &[(&str, egui::Key, bool)] = &[
     ("", egui::Key::Escape, false),
@@ -19,6 +19,9 @@ const CHORDS: &[(&str, egui::Key, bool)] = &[
     ("K", egui::Key::K, false), ("L", egui::Key::L, false),
     ("Q", egui::Key::Q, false), ("T", egui::Key::T, false),
     ("Y", egui::Key::Y, false), ("Z", egui::Key::Z, false),
+    ("Alt+Z", egui::Key::Z, true), ("Alt+P", egui::Key::P, true),
+    ("Alt+O", egui::Key::O, true), ("Alt+H", egui::Key::H, true),
+    ("Alt+N", egui::Key::N, true), ("Alt+S", egui::Key::S, true), ("Alt+E", egui::Key::E, true),
 ];
 const PREF_TABS: &[&str] = &["General", "Files", "Viewports", "Animation", "Gizmos"];
 const UI_TABS: &[&str] = &["Toolbars", "Colors"];
@@ -26,7 +29,7 @@ const UI_ELEMENTS: &[&str] = &["Main Toolbar", "Ribbon", "Scene Explorer", "Comm
 
 #[derive(Clone)]
 pub(crate) struct Customization {
-    keys: [usize; 9],
+    keys: [usize; 16],
     hidden_menus: Vec<&'static str>,
     undo_levels: i32,
     auto_backup: bool,
