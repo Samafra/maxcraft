@@ -72,12 +72,14 @@ pub(crate) struct Sample {
     items: [Item;3],
     selected: u8,
     gesture: Option<Gesture>,
+    fence: Vec<Pos2>,
+    fence_area: Option<Rect>,
 }
 
 impl Default for Sample {
     fn default() -> Self {
         let item = |x,y,category| Item { center: Vec2::new(x,y), angle: 0.0, scale: Vec2::splat(1.0), category };
-        Self { items: [item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None }
+        Self { items: [item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None, fence: Vec::new(), fence_area: None }
     }
 }
 
@@ -207,6 +209,30 @@ fn gizmo_handles(origin: Pos2, axes: [Vec2;3], length: f32) -> [Pos2;7] {
         origin+(axes[0]+axes[2])*length*0.48,
         origin+(axes[1]+axes[2])*length*0.48,origin]
 }
+// Return the closest handle or projected axis/ring, with endpoints taking priority.
+fn gizmo_hit(p: Pos2, origin: Pos2, axes: [Vec2;3], length: f32, tools: SelectionTools) -> Option<usize> {
+    let handles = gizmo_handles(origin, axes, length);
+    if let Some((i,_)) = handles.iter().enumerate()
+        .filter(|(_,handle)| p.distance(**handle) <= theme::GIZMO_PREVIEW_HIT)
+        .min_by(|(_,a),(_,b)| p.distance(**a).total_cmp(&p.distance(**b))) {
+        return Some(i);
+    }
+    let distance = |i: usize| {
+        if tools.mode_key() == "Rotate" {
+            let axis = axes[i];
+            let normal = Vec2::new(-axis.y,axis.x);
+            let point = |j: usize| {
+                let angle = j as f32 * std::f32::consts::TAU / 48.0;
+                origin + axis*angle.cos()*length + normal*angle.sin()*length*0.42
+            };
+            (0..48).map(|j| distance_to_segment(p,point(j),point(j+1))).fold(f32::INFINITY,f32::min)
+        } else {
+            distance_to_segment(p,origin,handles[i])
+        }
+    };
+    (0..3).map(|i|(i,distance(i))).filter(|(_,d)| *d<=theme::GIZMO_PREVIEW_HIT)
+        .min_by(|(_,a),(_,b)| a.total_cmp(b)).map(|(i,_)|i)
+}
 fn draw_gizmo(painter: &egui::Painter, origin: Pos2, axes: [Vec2;3], length: f32, tools: SelectionTools, axis: usize) {
     let handles = gizmo_handles(origin,axes,length);
     let colors = [theme::AXIS_X,theme::AXIS_YZ,theme::AXIS_Z];
@@ -238,6 +264,8 @@ fn draw_gizmo(painter: &egui::Painter, origin: Pos2, axes: [Vec2;3], length: f32
 
 impl Sample {
     pub(crate) fn cancel(&mut self) {
+        self.fence.clear();
+        self.fence_area = None;
         if let Some(gesture) = self.gesture.take() {
             if gesture.transform { self.items = gesture.original; }
         }
@@ -272,17 +300,37 @@ impl Sample {
         let origin = gizmo_origin(&self.items,self.selected,area,tools.center);
         let hit_handle = |p: Pos2| {
             if !gizmo { return None; }
-            let handles = gizmo_handles(origin?,axes,length);
-            handles.iter().enumerate().filter(|(_,handle)|p.distance(**handle)<=theme::GIZMO_PREVIEW_HIT)
-                .min_by(|(_,a),(_,b)|p.distance(**a).total_cmp(&p.distance(**b))).map(|(i,_)|i)
+            gizmo_hit(p,origin?,axes,length,tools)
         };
         let items = self.items;
         let hit_item = |p: Pos2| items.iter().enumerate().rev().find(|(i,item)|allowed&(1<<*i)!=0 && inside_polygon(p,&item.points(area))).map(|(i,_)|i);
+        let fence_mode = tools.mode_key() == "Region" && tools.region == 2;
         if !interactive { self.cancel(); }
+        if !fence_mode || self.fence_area != Some(area) {
+            self.fence.clear();
+            self.fence_area = Some(area);
+        }
         let mut activated = false;
         if interactive && response.clicked_by(egui::PointerButton::Primary) {
             if let Some(p) = response.interact_pointer_pos() {
-                if let Some(axis) = hit_handle(p) { settings.axis = axis; }
+                if fence_mode {
+                    // Click successive vertices, then double-click (or click the first
+                    // vertex again) to close the polygon. Escape discards the draft.
+                    let closes = self.fence.len() >= 3 && (response.double_clicked()
+                        || self.fence.first().is_some_and(|first| first.distance(p) <= theme::GIZMO_PREVIEW_HIT));
+                    if closes {
+                        if !self.fence.first().is_some_and(|first| first.distance(p) <= theme::GIZMO_PREVIEW_HIT)
+                            && !self.fence.last().is_some_and(|last| last.distance(p) <= 1.0) && self.fence.len() < MAX_POINTS {
+                            self.fence.push(p);
+                        }
+                        self.selected = self.items.iter().enumerate().fold(0, |mask,(i,item)| {
+                            if allowed & (1<<i) != 0 && polygon_hit(&self.fence,&item.points(area),tools.crossing) { mask|(1<<i) } else { mask }
+                        });
+                        self.fence.clear();
+                    } else if self.fence.len() < MAX_POINTS && !self.fence.last().is_some_and(|last| last.distance(p) <= 1.0) {
+                        self.fence.push(p);
+                    }
+                } else if let Some(axis) = hit_handle(p) { settings.axis = axis; }
                 else if let Some(i) = hit_item(p) {
                     if ui.input(|input|input.modifiers.ctrl || input.modifiers.command) { self.selected ^= 1<<i; }
                     else { self.selected = 1<<i; }
@@ -292,6 +340,7 @@ impl Sample {
         }
         if interactive && response.drag_started_by(egui::PointerButton::Primary) {
             if let Some(p) = response.interact_pointer_pos() {
+                self.fence.clear();
                 let start = p-ui.input(|input|input.pointer.delta());
                 let handle = hit_handle(start);
                 if let Some(axis) = handle { settings.axis = axis; }
@@ -352,7 +401,15 @@ impl Sample {
                 }
             }
         }
-        let info = if interactive { format!("{}: {} · {} · {}",locale.text("Selected Samples"),self.selected.count_ones(),locale.text(if tools.crossing {"Crossing"} else {"Window"}),AXES[settings.axis]) }
+        if !self.fence.is_empty() {
+            let stroke = Stroke::new(theme::SELECTION_SAMPLE_STROKE,theme::SELECTION_PREVIEW_HIGHLIGHT);
+            let mut points = self.fence.clone();
+            if let Some(p) = hover { points.push(p); }
+            if points.len()>=2 { painter.add(egui::Shape::line(points,stroke)); }
+            for p in &self.fence { painter.circle_filled(*p,3.0,theme::SELECTION_PREVIEW_HIGHLIGHT); }
+        }
+        let info = if interactive && fence_mode && !self.fence.is_empty() { locale.text("Click to add vertices; double-click to close").to_owned() }
+            else if interactive { format!("{}: {} · {} · {}",locale.text("Selected Samples"),self.selected.count_ones(),locale.text(if tools.crossing {"Crossing"} else {"Window"}),AXES[settings.axis]) }
             else { locale.text("Navigation takes priority").to_owned() };
         painter.text(panel.center_bottom()-Vec2::new(0.0,10.0),egui::Align2::CENTER_CENTER,info,egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::TEXT);
         activated
@@ -370,6 +427,17 @@ mod tests {
         assert!(!polygon_hit(&region,&item,false));
         let region = [Pos2::ZERO,Pos2::new(10.0,0.0),Pos2::new(10.0,10.0),Pos2::new(0.0,10.0)];
         assert!(polygon_hit(&region,&item,false));
+    }
+    #[test]
+    fn ring_and_axis_hits_are_available() {
+        let origin = Pos2::ZERO;
+        let axes = [Vec2::new(1.0,0.0),Vec2::new(0.0,1.0),Vec2::new(-0.7,-0.7).normalized()];
+        let length = 50.0;
+        let rotate = SelectionTools { mode: 3, ..Default::default() };
+        let move_tool = SelectionTools { mode: 2, ..Default::default() };
+        assert_eq!(gizmo_hit(Pos2::new(50.0,0.0),origin,axes,length,rotate),Some(0));
+        assert_eq!(gizmo_hit(Pos2::new(39.0,0.0),origin,axes,length,move_tool),Some(0));
+        assert!(gizmo_hit(Pos2::new(500.0,500.0),origin,axes,length,rotate).is_none());
     }
     #[test]
     fn selection_settings_and_axis_constraints() {
