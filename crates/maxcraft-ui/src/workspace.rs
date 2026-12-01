@@ -26,6 +26,7 @@ pub struct Workspace {
     cube_visibility: CubeVisibility,
     viewport_configuration: Configuration,
     expert_mode: bool,
+    viewport_images: crate::viewport_images::Textures,
     navigation_mode: Mode,
     view_history: [History; 4],
     region_start: Option<Pos2>,
@@ -137,6 +138,7 @@ impl Workspace {
             track: true, views: ViewKind::ALL.map(ViewState::new), cube_visibility: CubeVisibility::Active,
             viewport_configuration: Configuration::default(),
             expert_mode: false,
+            viewport_images: Default::default(),
             navigation_mode: Mode::default(),
             view_history: Default::default(),
             region_start: None,
@@ -744,6 +746,11 @@ impl Workspace {
         let kind = self.views[index].kind;
         let display = self.views[index].display;
         display.paint_background(&painter, rect, kind == ViewKind::Perspective);
+        if display.uses_image() {
+            if let Some(id) = display.image {
+                self.viewport_images.paint(ui.ctx(), &painter, rect, id, display.image_fit, locale);
+            }
+        }
         if enabled && self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
             crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), self.views[index].pose, display.grid_color());
         }
@@ -1298,7 +1305,7 @@ impl Workspace {
         }
         self.dialogs.show(ctx, locale);
         self.show_profile_manager(ctx);
-        if let Some(draft) = self.viewport_configuration.show(ctx, locale, self.docking.locked()) {
+        if let Some(draft) = self.viewport_configuration.show(ctx, locale, self.docking.locked(), &mut self.viewport_images) {
             if !self.docking.locked() && self.docking.viewport() != draft.layout {
                 self.docking.set_viewport(draft.layout);
                 self.maximized = false;

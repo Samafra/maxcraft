@@ -9,6 +9,7 @@ enum Background {
     Default,
     Solid,
     Gradient,
+    Image,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +21,8 @@ pub(crate) struct DisplaySettings {
     grid: [u8; 3],
     pub(crate) safe_frames: bool,
     pub(crate) enabled: bool,
+    pub(crate) image: Option<crate::viewport_images::ImageRef>,
+    pub(crate) image_fit: crate::viewport_images::Fit,
 }
 
 fn rgb(color: Color32) -> [u8; 3] {
@@ -40,6 +43,8 @@ impl Default for DisplaySettings {
             grid: rgb(theme::GRID),
             safe_frames: false,
             enabled: true,
+            image: None,
+            image_fit: Default::default(),
         }
     }
 }
@@ -56,11 +61,17 @@ impl DisplaySettings {
         fields.extend(self.top);
         fields.extend(self.bottom);
         fields.extend(self.grid);
-        fields.iter().map(u8::to_string).collect::<Vec<_>>().join(",")
+        let base = fields.iter().map(u8::to_string).collect::<Vec<_>>().join(",");
+        if let Some(id) = self.image {
+            format!("{base}:{}:{}", id.encode(), self.image_fit as u8)
+        } else {
+            base
+        }
     }
 
     pub(crate) fn decode(value: &str) -> Option<Self> {
-        let fields = value.split(',').map(str::parse::<u8>).collect::<Result<Vec<_>, _>>().ok()?;
+        let mut sections = value.split(':');
+        let fields = sections.next()?.split(',').map(str::parse::<u8>).collect::<Result<Vec<_>, _>>().ok()?;
         let [background, custom, safe, enabled, tr, tg, tb, br, bg, bb, gr, gg, gb] = fields.as_slice() else {
             return None;
         };
@@ -68,11 +79,18 @@ impl DisplaySettings {
             0 => Background::Default,
             1 => Background::Solid,
             2 => Background::Gradient,
+            3 => Background::Image,
             _ => return None,
         };
         if *custom > 1 || *safe > 1 || *enabled > 1 {
             return None;
         }
+        let (image, image_fit) = if let Some(value) = sections.next() {
+            (Some(crate::viewport_images::ImageRef::decode(value)?), crate::viewport_images::Fit::decode(sections.next()?)?)
+        } else {
+            (None, Default::default())
+        };
+        if sections.next().is_some() || (background == Background::Image && image.is_none()) { return None; }
         Some(Self {
             background,
             top: [*tr, *tg, *tb],
@@ -81,11 +99,28 @@ impl DisplaySettings {
             grid: [*gr, *gg, *gb],
             safe_frames: *safe == 1,
             enabled: *enabled == 1,
+            image,
+            image_fit,
         })
     }
 
     pub(crate) fn grid_color(self) -> Option<Color32> {
         self.custom_grid.then(|| color(self.grid))
+    }
+
+    pub(crate) fn uses_image(self) -> bool {
+        self.background == Background::Image
+    }
+
+    pub(crate) fn set_image(&mut self, image: crate::viewport_images::ImageRef) {
+        self.image = Some(image);
+        self.background = Background::Image;
+    }
+
+    pub(crate) fn remove_image(&mut self) {
+        self.image = None;
+        self.image_fit = Default::default();
+        if self.uses_image() { self.background = Background::Default; }
     }
 
     pub(crate) fn background_ui(&mut self, ui: &mut egui::Ui, locale: Locale) {
@@ -96,7 +131,10 @@ impl DisplaySettings {
         ] {
             ui.radio_value(&mut self.background, mode, locale.text(key));
         }
-        if self.background != Background::Default {
+        ui.add_enabled_ui(self.image.is_some(), |ui| {
+            ui.radio_value(&mut self.background, Background::Image, locale.text("Image Background"));
+        });
+        if matches!(self.background, Background::Solid | Background::Gradient) {
             ui.horizontal(|ui| {
                 ui.label(locale.text(if self.background == Background::Solid { "Solid Color" } else { "Top Color" }));
                 ui.color_edit_button_srgb(&mut self.top);
@@ -113,6 +151,7 @@ impl DisplaySettings {
             self.background = defaults.background;
             self.top = defaults.top;
             self.bottom = defaults.bottom;
+            self.remove_image();
         }
     }
 
@@ -137,7 +176,7 @@ impl DisplaySettings {
 
     pub(crate) fn paint_background(self, painter: &egui::Painter, rect: Rect, perspective: bool) {
         match self.background {
-            Background::Default => {
+            Background::Default | Background::Image => {
                 painter.rect_filled(rect, 0.0, if perspective { theme::VIEW_PERSPECTIVE } else { theme::VIEW_ORTHOGRAPHIC });
             }
             Background::Solid => {
@@ -192,6 +231,16 @@ mod tests {
         assert!(DisplaySettings::decode("3,0,0,1,1,2,3,4,5,6,7,8,9").is_none());
         assert!(DisplaySettings::decode("0,0,0,2,1,2,3,4,5,6,7,8,9").is_none());
         assert!(DisplaySettings::decode("0,0,0,1,256,2,3,4,5,6,7,8,9").is_none());
+    }
+
+    #[test]
+    fn image_reference_round_trip_and_remove() {
+        let mut value = DisplaySettings::default();
+        value.set_image(crate::viewport_images::ImageRef::decode("0123456789abcdef").unwrap());
+        value.image_fit = crate::viewport_images::Fit::Fill;
+        assert_eq!(DisplaySettings::decode(&value.encode()), Some(value));
+        value.remove_image();
+        assert_eq!(value, DisplaySettings::default());
     }
 
     #[test]

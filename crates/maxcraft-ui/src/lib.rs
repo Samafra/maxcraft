@@ -20,6 +20,7 @@ mod timeline;
 mod viewport_configuration;
 mod viewport_controls;
 mod viewport_display;
+mod viewport_images;
 mod viewport_preview;
 mod viewport_navigation;
 mod viewport_layout;

@@ -1035,6 +1035,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -1246,8 +1248,10 @@ name = "maxcraft-ui"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "image",
  "maxcraft-i18n",
  "maxcraft-theme",
+ "web-sys",
 ]
 
 [[package]]

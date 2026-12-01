@@ -949,3 +949,20 @@ Viewport Disabled	Visor desactivado
 Exit Expert Mode	Salir del modo experto
 Reset Display Settings	Restablecer ajustes de visualización
 Reset Background	Restablecer fondo
+Image Background	Imagen de fondo
+Load Background Image	Cargar imagen de fondo
+Image File Path	Ruta del archivo de imagen
+Drop a PNG or JPEG file here	Suelta aquí un archivo PNG o JPEG
+Fit Image	Ajustar imagen
+Fill Viewport	Rellenar visor
+Center Image	Centrar imagen
+Remove Background Image	Quitar imagen de fondo
+Image unavailable or invalid	Imagen no disponible o no válida
+Image exceeds size limit	La imagen supera el límite de tamaño
+Image storage unavailable	Almacenamiento de imágenes no disponible
+Reload Image	Recargar imagen
+Image stored locally	Imagen almacenada localmente
+Choose Image File	Seleccionar archivo de imagen
+Parent Folder	Carpeta superior
+Open Folder	Abrir carpeta
+Image selection limited to PNG and JPEG	Selección de imágenes limitada a PNG y JPEG

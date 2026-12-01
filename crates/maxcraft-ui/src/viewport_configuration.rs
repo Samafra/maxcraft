@@ -147,6 +147,7 @@ pub(crate) struct Configuration {
     draft: Option<Draft>,
     tab: Tab,
     slot: usize,
+    image_import: crate::viewport_images::ImportUi,
 }
 
 impl Configuration {
@@ -159,12 +160,14 @@ impl Configuration {
         if self.draft.is_none() {
             self.draft = Some(Draft { layout, preferences });
             self.slot = slot.min(3);
+            self.image_import = Default::default();
         }
         self.tab = tab;
     }
 
     pub(crate) fn cancel(&mut self) {
         self.draft = None;
+        self.image_import = Default::default();
     }
 
     fn layout_options(ui: &mut egui::Ui, locale: Locale, draft: &mut Draft, locked: bool) {
@@ -214,7 +217,7 @@ impl Configuration {
         });
     }
 
-    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale, locked: bool) -> Option<Draft> {
+    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale, locked: bool, images: &mut crate::viewport_images::Textures) -> Option<Draft> {
         let mut draft = self.draft?;
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.cancel();
@@ -289,7 +292,10 @@ impl Configuration {
                                     ui.radio_value(&mut view.preset, *key, locale.text(key));
                                 }
                             }
-                            Tab::Background => view.display.background_ui(ui, locale),
+                            Tab::Background => {
+                                view.display.background_ui(ui, locale);
+                                self.image_import.show(ui, locale, &mut view.display, images);
+                            }
                             Tab::Display => view.display.display_ui(ui, locale),
                             Tab::Layout => {}
                         }
