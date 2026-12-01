@@ -100,7 +100,7 @@ impl Preferences {
             } else {
                 (false, false, Pose::default(), Pose::default(), Pose::default())
             };
-            *view = ViewState { kind, home, grid, axes, shading, preset, pose, saved, display, screen_mode, screen_pose, home_pose, home_screen };
+            *view = ViewState { kind, home, grid, axes, shading, preset, pose, saved, display, screen_mode, screen_pose, home_pose, home_screen, cube_reverse };
         }
         let expert = match records.next() {
             Some(value) => flag(value)?,
