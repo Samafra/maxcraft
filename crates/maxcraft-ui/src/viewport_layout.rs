@@ -60,6 +60,11 @@ impl Default for ViewportLayout {
 }
 
 impl ViewportLayout {
+    /// Restore equal divider proportions without changing the selected arrangement.
+    pub(crate) fn reset_dividers(self) -> Self {
+        Self { kind: self.kind, ..Self::default() }
+    }
+
     pub(crate) fn encode(self) -> String {
         format!("{},{},{}", self.kind as u8, self.x, self.y)
     }
@@ -178,6 +183,14 @@ mod tests {
                 }
                 assert_eq!(ViewportLayout::decode(&layout.encode()), Some(layout));
             }
+        }
+    }
+
+    #[test]
+    fn reset_dividers_preserves_arrangement() {
+        for kind in LayoutKind::ALL {
+            let layout = ViewportLayout { kind, x: 200, y: 800 };
+            assert_eq!(layout.reset_dividers(), ViewportLayout { kind, x: 500, y: 500 });
         }
     }
 

@@ -1,7 +1,7 @@
 use crate::docking::{DockPanel, Docking, FloatingGeometry, Placement};
 use crate::menus::{self, Entry};
 use crate::workspace_profiles::Profiles;
-use crate::viewport_layout::{LayoutKind, ViewportLayout};
+use crate::viewport_layout::LayoutKind;
 use crate::viewport_controls::{self, CubeVisibility, ViewKind, ViewState};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
@@ -479,7 +479,7 @@ impl Workspace {
                         }
                     }
                     if ui.button(locale.text("Reset Viewport Dividers")).clicked() {
-                        self.docking.set_viewport(ViewportLayout { kind: layout.kind, ..Default::default() });
+                        self.docking.set_viewport(layout.reset_dividers());
                         ui.close_menu();
                     }
                 });
