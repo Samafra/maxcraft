@@ -292,3 +292,9 @@ pub const CUBE_BUTTON_HEIGHT: f32 = 20.0;
 pub const CUBE_TARGET_RADIUS: f32 = 4.5;
 pub const STEERING_RADIUS: f32 = 76.0;
 pub const STEERING_HUB: f32 = 24.0;
+
+// Bounded sample overlay in logical UI points.
+pub const STYLE_SAMPLE_WIDTH: f32 = 300.0;
+pub const STYLE_SAMPLE_HEIGHT: f32 = 154.0;
+pub const STYLE_SAMPLE_MIN: f32 = 120.0;
+pub const STYLE_SAMPLE_STROKE: f32 = 1.25;

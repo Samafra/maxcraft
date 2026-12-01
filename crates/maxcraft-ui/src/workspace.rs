@@ -435,6 +435,16 @@ impl Workspace {
                 self.region_start = None;
                 self.pending_action = None;
             }
+            "Show Shaded Material in Viewport" | "Show Realistic Material in Viewport" => {
+                let visual = &mut self.views[self.active_view].visual;
+                visual.materials = true;
+                visual.realistic_materials = label == "Show Realistic Material in Viewport";
+                self.pending_action = None;
+            }
+            "Show Style Sample" => {
+                let visual = &mut self.views[self.active_view].visual;
+                visual.show_sample = !visual.show_sample;
+            }
             "Show Grids" => self.views[self.active_view].grid = !self.views[self.active_view].grid,
             "Show Safe Frames" => self.views[self.active_view].display.safe_frames = !self.views[self.active_view].display.safe_frames,
             "Disable Viewport" | "Enable Viewport" => {
@@ -470,6 +480,9 @@ impl Workspace {
                         "Track Bar" => Some(self.track),
                         "Show Grids" => Some(self.views[self.active_view].grid),
                         "Show Safe Frames" => Some(self.views[self.active_view].display.safe_frames),
+                        "Show Style Sample" => Some(self.views[self.active_view].visual.show_sample),
+                        "Show Shaded Material in Viewport" => Some(self.views[self.active_view].visual.materials && !self.views[self.active_view].visual.realistic_materials),
+                        "Show Realistic Material in Viewport" => Some(self.views[self.active_view].visual.materials && self.views[self.active_view].visual.realistic_materials),
                         "SteeringWheels" => Some(self.wheel_open),
                         "2D Pan Zoom Mode" => Some(self.views[self.active_view].screen_mode),
                         "Expert Mode" => Some(self.expert_mode),
@@ -613,7 +626,7 @@ impl Workspace {
             });
             ui.checkbox(&mut self.views[index].grid, locale.text("Show Grids"));
             ui.checkbox(&mut self.views[index].display.safe_frames, locale.text("Show Safe Frames"));
-            for key in ["Configure Viewport Background", "Viewport Display"] {
+            for key in ["Configure Viewport Background", "Viewport Display", "Display Filters"] {
                 if ui.button(locale.text(key)).clicked() {
                     self.dispatch(key);
                     ui.close_menu();
@@ -701,11 +714,16 @@ impl Workspace {
         if preset.response.clicked() { self.active_view = index; }
         let shading = ui.menu_button(label(self.views[index].shading), |ui| {
             self.active_view = index;
-            for key in viewport_controls::SHADING {
-                if ui.selectable_value(&mut self.views[index].shading, *key, locale.text(key)).clicked() {
-                    self.pending(key);
-                    ui.close_menu();
-                }
+            let view = &mut self.views[index];
+            crate::viewport_styles::style_menu(ui, locale, &mut view.shading);
+            ui.separator();
+            ui.menu_button(locale.text("Lighting and Shadows"), |ui| view.visual.lighting_ui(ui, locale));
+            ui.menu_button(locale.text("Materials"), |ui| view.visual.surface_ui(ui, locale));
+            ui.menu_button(locale.text("Display Filters"), |ui| view.visual.filters_ui(ui, locale));
+            ui.checkbox(&mut view.visual.show_sample, locale.text("Show Style Sample"));
+            if ui.button(locale.text("Visual Style")).clicked() {
+                self.dispatch("Visual Style");
+                ui.close_menu();
             }
         });
         if shading.response.clicked() { self.active_view = index; }
@@ -804,6 +822,9 @@ impl Workspace {
         }
         if enabled && self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
             crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), preview_pose, display.grid_color());
+        }
+        if enabled && self.views[index].visual.show_sample {
+            crate::viewport_styles::viewport_sample(&painter, rect, locale, self.views[index].shading, self.views[index].visual);
         }
         if enabled && display.safe_frames {
             crate::viewport_display::paint_safe_frames(&painter, rect);

@@ -67,6 +67,7 @@ pub(crate) struct ViewState {
     pub(crate) home_pose: Pose,
     pub(crate) home_screen: Pose,
     pub(crate) cube_reverse: bool,
+    pub(crate) visual: crate::viewport_styles::Settings,
 }
 
 impl ViewState {
@@ -86,6 +87,7 @@ impl ViewState {
             home_pose: Pose::default(),
             home_screen: Pose::default(),
             cube_reverse: false,
+            visual: Default::default(),
         }
     }
 
@@ -127,7 +129,12 @@ impl CubeVisibility {
     }
 }
 
-pub(crate) const SHADING: &[&str] = &["Default Shading", "Wireframe", "Edged Faces", "Clay", "Bounding Box"];
+// Preserve the first five IDs for existing workspace files.
+pub(crate) const SHADING: &[&str] = &[
+    "Default Shading", "Wireframe", "Edged Faces", "Clay", "Bounding Box",
+    "Realistic", "Shaded", "Consistent Colors", "Hidden Line",
+    "Graphite", "Color Pencil", "Ink", "Color Ink", "Acrylic", "Pastel", "Tech",
+];
 pub(crate) const PRESETS: &[&str] = &["Standard", "High Quality", "Performance"];
 pub(crate) const NAVIGATION: &[&str] = &["Zoom", "Zoom All", "Zoom Extents", "Zoom Extents All", "Field of View", "Pan View", "Orbit", "Maximize Viewport"];
 

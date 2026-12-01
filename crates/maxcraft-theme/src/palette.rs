@@ -68,3 +68,15 @@ pub const FAINT_LUMINANCE: u8 = 5;
 pub const SAFE_FRAME_COLOR: Color32 = Color32::from_rgb(204, 184, 112);
 pub const VIEW_GRADIENT_TOP: Color32 = Color32::from_rgb(65, 72, 81);
 pub const VIEW_GRADIENT_BOTTOM: Color32 = Color32::from_rgb(28, 31, 35);
+
+// Original illustrative sample tokens, not renderer material parameters.
+pub const STYLE_BLUE: Color32 = Color32::from_rgb(113, 161, 197);
+pub const STYLE_WARM: Color32 = Color32::from_rgb(186, 143, 101);
+pub const STYLE_CLAY: Color32 = Color32::from_rgb(178, 165, 153);
+pub const STYLE_PAPER: Color32 = Color32::from_rgb(222, 219, 211);
+pub const STYLE_INK: Color32 = Color32::from_rgb(42, 43, 46);
+pub const STYLE_TECH: Color32 = Color32::from_rgb(72, 143, 165);
+pub const STYLE_PASTEL: Color32 = Color32::from_rgb(191, 176, 202);
+pub const STYLE_WIRE: Color32 = Color32::from_rgb(210, 222, 230);
+pub const STYLE_SHADOW: Color32 = Color32::from_black_alpha(110);
+pub const STYLE_AO: Color32 = Color32::from_black_alpha(75);

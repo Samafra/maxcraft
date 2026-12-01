@@ -3,6 +3,7 @@ use crate::viewport_controls::{CubeVisibility, ViewKind, ViewState, PRESETS, SHA
 use crate::viewport_layout::{LayoutKind, ViewportLayout};
 use crate::viewport_navigation::{Pose, Snapshot};
 use crate::viewport_display::DisplaySettings;
+use crate::viewport_styles::{self, Settings as VisualSettings};
 use eframe::egui::{self, Stroke, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
@@ -36,8 +37,8 @@ impl Preferences {
             let shading = SHADING.iter().position(|key| *key == view.shading).unwrap_or(0);
             let preset = PRESETS.iter().position(|key| *key == view.preset).unwrap_or(0);
             let saved = view.saved.map_or_else(|| "-".to_owned(), Snapshot::encode);
-            records.push(format!("{},{},{},{},{},{}~{}~{}~{}~{},{},{},{},{}", view.kind.preview_index(),
-                view.home.preview_index(), u8::from(view.grid), u8::from(view.axes), shading, preset, view.pose.encode(), saved, view.display.encode(), u8::from(view.screen_mode), u8::from(view.cube_reverse), view.screen_pose.encode().replace(',', "/"), view.home_pose.encode().replace(',', "/"), view.home_screen.encode().replace(',', "/")));
+            records.push(format!("{},{},{},{},{},{}~{}~{}~{}~{},{},{},{},{}~{}", view.kind.preview_index(),
+                view.home.preview_index(), u8::from(view.grid), u8::from(view.axes), shading, preset, view.pose.encode(), saved, view.display.encode(), u8::from(view.screen_mode), u8::from(view.cube_reverse), view.screen_pose.encode().replace(',', "/"), view.home_pose.encode().replace(',', "/"), view.home_screen.encode().replace(',', "/"), view.visual.encode()));
         }
         records.push(u8::from(self.expert).to_string());
         records.join("|")
@@ -72,7 +73,7 @@ impl Preferences {
                 return None;
             }
             // Legacy v5 records have no navigation suffix.
-            let (pose, saved, display, tools) = if let Some(value) = parts.next() {
+            let (pose, saved, display, tools, visual) = if let Some(value) = parts.next() {
                 let pose = Pose::decode(value)?;
                 let saved = match parts.next()? {
                     "-" => None,
@@ -83,10 +84,14 @@ impl Preferences {
                     None => DisplaySettings::default(),
                 };
                 let tools = parts.next();
+                let visual = match parts.next() {
+                    Some(value) => VisualSettings::decode(value)?,
+                    None => VisualSettings::default(),
+                };
                 if parts.next().is_some() { return None; }
-                (pose, saved, display, tools)
+                (pose, saved, display, tools, visual)
             } else {
-                (Pose::default(), None, DisplaySettings::default(), None)
+                (Pose::default(), None, DisplaySettings::default(), None, VisualSettings::default())
             };
             let (screen_mode, cube_reverse, screen_pose, home_pose, home_screen) = if let Some(tools) = tools {
                 let mut fields = tools.split(',');
@@ -100,7 +105,7 @@ impl Preferences {
             } else {
                 (false, false, Pose::default(), Pose::default(), Pose::default())
             };
-            *view = ViewState { kind, home, grid, axes, shading, preset, pose, saved, display, screen_mode, screen_pose, home_pose, home_screen, cube_reverse };
+            *view = ViewState { kind, home, grid, axes, shading, preset, pose, saved, display, screen_mode, screen_pose, home_pose, home_screen, cube_reverse, visual };
         }
         let expert = match records.next() {
             Some(value) => flag(value)?,
@@ -122,6 +127,7 @@ pub(crate) enum Tab {
     Performance,
     Background,
     Display,
+    Filters,
 }
 
 impl Tab {
@@ -133,6 +139,7 @@ impl Tab {
             "Display Performance" => Some(Self::Performance),
             "Configure Viewport Background" => Some(Self::Background),
             "Viewport Display" => Some(Self::Display),
+            "Display Filters" => Some(Self::Filters),
             _ => None,
         }
     }
@@ -145,6 +152,7 @@ impl Tab {
             Self::Performance => "Display Performance",
             Self::Background => "Viewport Background",
             Self::Display => "Viewport Display",
+            Self::Filters => "Display Filters",
         }
     }
 }
@@ -250,7 +258,7 @@ impl Configuration {
             .default_width(theme::dialog_default_width(screen, theme::DIALOG_WIDTH))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    for tab in [Tab::Layout, Tab::PerView, Tab::Style, Tab::Performance, Tab::Background, Tab::Display] {
+                    for tab in [Tab::Layout, Tab::PerView, Tab::Style, Tab::Performance, Tab::Background, Tab::Display, Tab::Filters] {
                         ui.selectable_value(&mut self.tab, tab, locale.text(tab.key()));
                     }
                 });
@@ -299,9 +307,21 @@ impl Configuration {
                                 }
                             }
                             Tab::Style => {
-                                for key in SHADING {
-                                    ui.radio_value(&mut view.shading, *key, locale.text(key));
+                                viewport_styles::style_selector(ui, locale, &mut view.shading);
+                                ui.separator();
+                                view.visual.lighting_ui(ui, locale);
+                                view.visual.surface_ui(ui, locale);
+                                ui.checkbox(&mut view.visual.show_sample, locale.text("Show Style Sample"));
+                                viewport_styles::sample_ui(ui, locale, view.shading, view.visual);
+                                if ui.button(locale.text("Reset Visual Style")).clicked() {
+                                    view.shading = ViewState::new(view.kind).shading;
+                                    view.visual.reset_style();
                                 }
+                            }
+                            Tab::Filters => {
+                                view.visual.filters_ui(ui, locale);
+                                ui.checkbox(&mut view.visual.show_sample, locale.text("Show Style Sample"));
+                                viewport_styles::sample_ui(ui, locale, view.shading, view.visual);
                             }
                             Tab::Performance => {
                                 for key in PRESETS {
@@ -398,6 +418,24 @@ mod tests {
         view.reset_home();
         assert_eq!(Snapshot::from_view(*view), saved);
         assert_eq!(Preferences::decode(&p.encode()), Some(p));
+    }
+
+    #[test]
+    fn visual_settings_round_trip_and_v9_migration() {
+        let defaults = Preferences::default();
+        let old = defaults.encode().split('|').enumerate().map(|(i, part)| {
+            if (1..=4).contains(&i) { part.rsplit_once('~').unwrap().0.to_owned() }
+            else { part.to_owned() }
+        }).collect::<Vec<_>>().join("|");
+        assert_eq!(Preferences::decode(&old), Some(defaults));
+        let mut p = defaults;
+        p.views[1].shading = "Graphite";
+        p.views[1].visual.show_sample = true;
+        p.views[1].visual.shadows = true;
+        p.views[1].visual.set_visible(0, false);
+        assert_eq!(Preferences::decode(&p.encode()), Some(p));
+        assert_eq!(p.views[0], defaults.views[0]);
+        assert_eq!(p.views[2], defaults.views[2]);
     }
 
     #[test]
