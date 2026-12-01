@@ -38,7 +38,7 @@ impl ImageRef {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Fit {
     #[default]
-    Fit,
+    Contain,
     Fill,
     Center,
 }
@@ -46,7 +46,7 @@ pub(crate) enum Fit {
 impl Fit {
     pub(crate) fn decode(value: &str) -> Option<Self> {
         match value {
-            "0" => Some(Self::Fit),
+            "0" => Some(Self::Contain),
             "1" => Some(Self::Fill),
             "2" => Some(Self::Center),
             _ => None,
@@ -55,7 +55,7 @@ impl Fit {
 
     fn destination(self, rect: Rect, size: Vec2) -> Rect {
         let factor = match self {
-            Self::Fit => (rect.width() / size.x).min(rect.height() / size.y),
+            Self::Contain => (rect.width() / size.x).min(rect.height() / size.y),
             Self::Fill => (rect.width() / size.x).max(rect.height() / size.y),
             Self::Center => 1.0,
         };
@@ -294,7 +294,7 @@ impl ImportUi {
         if let Some(error) = self.error { ui.colored_label(maxcraft_theme::SAFE_FRAME_COLOR, locale.text(error)); }
         if let Some(id) = display.image {
             ui.label(locale.text("Image stored locally"));
-            for (key, fit) in [("Fit Image", Fit::Fit), ("Fill Viewport", Fit::Fill), ("Center Image", Fit::Center)] {
+            for (key, fit) in [("Fit Image", Fit::Contain), ("Fill Viewport", Fit::Fill), ("Center Image", Fit::Center)] {
                 ui.radio_value(&mut display.image_fit, fit, locale.text(key));
             }
             if ui.button(locale.text("Reload Image")).clicked() {
@@ -338,7 +338,7 @@ mod tests {
     fn image_fit_preserves_aspect() {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(200.0, 100.0));
         let size = Vec2::new(100.0, 100.0);
-        assert_eq!(Fit::Fit.destination(rect, size).size(), Vec2::splat(100.0));
+        assert_eq!(Fit::Contain.destination(rect, size).size(), Vec2::splat(100.0));
         assert_eq!(Fit::Fill.destination(rect, size).size(), Vec2::splat(200.0));
         assert_eq!(Fit::Center.destination(rect, size).center(), rect.center());
     }
