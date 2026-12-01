@@ -21,7 +21,7 @@ const CHORDS: &[(&str, egui::Key, bool)] = &[
     ("Y", egui::Key::Y, false), ("Z", egui::Key::Z, false),
     ("Alt+Z", egui::Key::Z, true), ("Alt+P", egui::Key::P, true),
     ("Alt+O", egui::Key::O, true), ("Alt+H", egui::Key::H, true),
-    ("Alt+N", egui::Key::N, true), ("Alt+S", egui::Key::S, true), ("Alt+E", egui::Key::E, true),
+    ("Alt+D", egui::Key::D, true), ("Alt+S", egui::Key::S, true), ("Alt+E", egui::Key::E, true),
 ];
 const PREF_TABS: &[&str] = &["General", "Files", "Viewports", "Animation", "Gizmos"];
 const UI_TABS: &[&str] = &["Toolbars", "Colors"];
@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn navigation_shortcuts_are_unique_and_localized() {
         let c = Customization::default();
-        for (action, chord) in [("Zoom", "Alt+Z"), ("Pan View", "Alt+P"), ("Orbit", "Alt+O"), ("Home", "Alt+H"), ("2D Pan Zoom Mode", "Alt+N"), ("SteeringWheels", "Alt+S"), ("Zoom Extents", "Alt+E")] {
+        for (action, chord) in [("Zoom", "Alt+Z"), ("Pan View", "Alt+P"), ("Orbit", "Alt+O"), ("Home", "Alt+H"), ("2D Pan Zoom Mode", "Alt+D"), ("SteeringWheels", "Alt+S"), ("Zoom Extents", "Alt+E")] {
             assert_eq!(c.shortcut(action), chord);
             assert!(Locale::Es.has_translation(action));
         }
