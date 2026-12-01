@@ -3,6 +3,7 @@ use crate::menus::{self, Entry};
 use crate::workspace_profiles::Profiles;
 use crate::viewport_layout::LayoutKind;
 use crate::viewport_configuration::{Configuration, Preferences, Tab};
+use crate::viewport_navigation::{History, Mode, Pose, Snapshot};
 use crate::viewport_controls::{self, CubeVisibility, ViewKind, ViewState};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
@@ -24,6 +25,9 @@ pub struct Workspace {
     views: [ViewState; 4],
     cube_visibility: CubeVisibility,
     viewport_configuration: Configuration,
+    navigation_mode: Mode,
+    view_history: [History; 4],
+    region_start: Option<Pos2>,
     frame: i32,
     playing: bool,
     last_playback_time: Option<f64>,
@@ -103,6 +107,9 @@ impl Workspace {
         self.views = preferences.views;
         self.cube_visibility = preferences.cube;
         self.viewport_configuration.cancel();
+        self.navigation_mode = Mode::default();
+        self.view_history = Default::default();
+        self.region_start = None;
     }
 
     fn persist_layout(&mut self) {
@@ -127,6 +134,9 @@ impl Workspace {
             ribbon_ui: crate::ribbon::Ribbon::default(),
             track: true, views: ViewKind::ALL.map(ViewState::new), cube_visibility: CubeVisibility::Active,
             viewport_configuration: Configuration::default(),
+            navigation_mode: Mode::default(),
+            view_history: Default::default(),
+            region_start: None,
             frame: 0, playing: false, last_playback_time: None,
             explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
             coords: [0.0; 3], locale: Locale::default(), pending_action: None,
@@ -354,6 +364,43 @@ impl Workspace {
             }
             "Track Bar" => self.track = !self.track,
             "Maximize Viewport" => self.maximized = !self.maximized,
+            "Undo View Change" => {
+                let index = self.active_view;
+                if let Some(value) = self.view_history[index].undo(Snapshot::from_view(self.views[index])) {
+                    value.apply(&mut self.views[index]);
+                }
+            }
+            "Redo View Change" => {
+                let index = self.active_view;
+                if let Some(value) = self.view_history[index].redo(Snapshot::from_view(self.views[index])) {
+                    value.apply(&mut self.views[index]);
+                }
+            }
+            "Save Active View" => {
+                let view = &mut self.views[self.active_view];
+                view.saved = Some(Snapshot::from_view(*view));
+            }
+            "Restore Active View" => {
+                let index = self.active_view;
+                if let Some(value) = self.views[index].saved {
+                    self.record_view(index);
+                    value.apply(&mut self.views[index]);
+                }
+            }
+            "Zoom Extents" | "Zoom Extents All" => {
+                for index in 0..4 {
+                    if label == "Zoom Extents All" || index == self.active_view {
+                        self.record_view(index);
+                        self.views[index].pose = Pose::default();
+                    }
+                }
+            }
+            key if Mode::for_action(key).is_some() => {
+                let mode = Mode::for_action(key).unwrap_or_default();
+                self.navigation_mode = if self.navigation_mode == mode { Mode::None } else { mode };
+                self.region_start = None;
+                self.pending_action = None;
+            }
             "Show Grids" => self.views[self.active_view].grid = !self.views[self.active_view].grid,
             "Auto Key" => self.auto_key = !self.auto_key,
             "Set Key" => self.set_key = !self.set_key,
@@ -525,12 +572,29 @@ impl Workspace {
                     }
                 }
                 if ui.button(locale.text("Home")).clicked() {
+                    self.record_view(index);
                     self.views[index].reset_home();
                     ui.close_menu();
                 }
+                ui.menu_button(locale.text("View Type"), |ui| {
+                    for kind in ViewKind::OPTIONS {
+                        if ui.selectable_label(self.views[index].kind == kind, locale.text(kind.label())).clicked() {
+                            self.change_view_kind(index, kind);
+                            ui.close_menu();
+                        }
+                    }
+                });
                 if ui.button(locale.text("Set Current View as Home")).clicked() {
                     self.views[index].home = self.views[index].kind;
                     ui.close_menu();
+                }
+            });
+            ui.menu_button(locale.text("Orbit"), |ui| {
+                for key in ["Orbit", "Orbit Horizontal", "Orbit Vertical"] {
+                    if ui.button(locale.text(key)).clicked() {
+                        self.dispatch(key);
+                        ui.close_menu();
+                    }
                 }
             });
             ui.separator();
@@ -544,17 +608,15 @@ impl Workspace {
         if general.response.clicked() { self.active_view = index; }
         let pov = ui.menu_button(label(self.views[index].kind.label()), |ui| {
             self.active_view = index;
-            for kind in ViewKind::ALL {
+            for kind in ViewKind::OPTIONS {
                 if ui.selectable_label(self.views[index].kind == kind, locale.text(kind.label())).clicked() {
-                    self.views[index].set_kind(kind);
+                    self.change_view_kind(index, kind);
                     ui.close_menu();
                 }
             }
-            for key in ["Bottom", "Back", "Right", "Orthographic", "Cameras"] {
-                if ui.button(locale.text(key)).clicked() {
-                    self.pending(key);
-                    ui.close_menu();
-                }
+            if ui.button(locale.text("Cameras")).clicked() {
+                self.pending("Cameras");
+                ui.close_menu();
             }
         });
         if pov.response.clicked() { self.active_view = index; }
@@ -580,9 +642,68 @@ impl Workspace {
         if shading.response.clicked() { self.active_view = index; }
     }
 
+    fn record_view(&mut self, index: usize) {
+        self.view_history[index].record(Snapshot::from_view(self.views[index]));
+    }
+
+    fn change_view_kind(&mut self, index: usize, kind: ViewKind) {
+        if self.views[index].kind != kind {
+            self.record_view(index);
+            self.views[index].set_kind(kind);
+        }
+    }
+
     fn draw_view(&mut self, ui: &mut egui::Ui, rect: Rect, index: usize) {
         let locale = self.locale;
-        let response = ui.interact(rect, ui.id().with(("viewport", index)), egui::Sense::click());
+        let mode = self.navigation_mode;
+        let interactive = !self.viewport_configuration.is_open() && !self.dialogs.is_open()
+            && !self.profile_manager_open && !self.quad.is_open() && !self.search.open
+            && !ui.ctx().memory(|memory| memory.any_popup_open());
+        let response = ui.interact(rect, ui.id().with(("viewport", index)),
+            if interactive && mode != Mode::None { egui::Sense::click_and_drag() } else { egui::Sense::click() });
+        let extent = rect.width().min(rect.height()).max(1.0);
+        if interactive && response.hovered() {
+            let scroll = ui.input(|input| input.raw_scroll_delta.y);
+            if scroll != 0.0 {
+                self.active_view = index;
+                self.record_view(index);
+                self.views[index].pose.adjust(Mode::Zoom, Vec2::new(0.0, -scroll), extent);
+            }
+        }
+        if interactive && mode != Mode::None {
+            let response = response.clone().on_hover_cursor(egui::CursorIcon::Grab);
+            if response.drag_started_by(egui::PointerButton::Primary) {
+                self.active_view = index;
+                if mode == Mode::ZoomRegion {
+                    self.region_start = response.interact_pointer_pos().map(|pos| pos - ui.input(|input| input.pointer.delta()));
+                } else {
+                    for slot in 0..4 {
+                        if mode == Mode::ZoomAll || slot == index { self.record_view(slot); }
+                    }
+                }
+            }
+            if mode != Mode::ZoomRegion && response.dragged_by(egui::PointerButton::Primary) {
+                let delta = ui.input(|input| input.pointer.delta());
+                for slot in 0..4 {
+                    if mode == Mode::ZoomAll || slot == index {
+                        if matches!(mode, Mode::Orbit | Mode::OrbitHorizontal | Mode::OrbitVertical)
+                            && !matches!(self.views[slot].kind, ViewKind::Perspective | ViewKind::Orthographic) {
+                            self.views[slot].set_kind(ViewKind::Orthographic);
+                        }
+                        self.views[slot].pose.adjust(mode, delta, extent);
+                    }
+                }
+            }
+            if mode == Mode::ZoomRegion && response.drag_stopped_by(egui::PointerButton::Primary) {
+                if let (Some(start), Some(end)) = (self.region_start.take(), ui.input(|input| input.pointer.latest_pos())) {
+                    let region = Rect::from_two_pos(start, end).intersect(rect);
+                    if region.width() > theme::VIEW_REGION_MIN && region.height() > theme::VIEW_REGION_MIN {
+                        self.record_view(index);
+                        self.views[index].pose.zoom_region(rect, region);
+                    }
+                }
+            }
+        }
         if !self.quad.is_open() && response.clicked() { self.active_view = index; }
         if !self.quad.is_open() && response.double_clicked() {
             self.active_view = index;
@@ -592,7 +713,7 @@ impl Workspace {
         let kind = self.views[index].kind;
         painter.rect_filled(rect, 0.0, if kind == ViewKind::Perspective { theme::VIEW_PERSPECTIVE } else { theme::VIEW_ORTHOGRAPHIC });
         if self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
-            crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index());
+            crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), self.views[index].pose);
         }
         let border = if self.active_view != index {
             theme::INACTIVE_BORDER
@@ -634,10 +755,20 @@ impl Workspace {
             overlay.set_clip_rect(rect.intersect(ui.clip_rect()));
             self.viewport_menus(&mut overlay, index);
         }
+        let before = Snapshot::from_view(self.views[index]);
         if self.cube_visibility.visible(self.active_view == index)
             && viewport_controls::orientation_cube(ui, rect, index, locale, &mut self.views[index])
         {
             self.active_view = index;
+            if before != Snapshot::from_view(self.views[index]) {
+                self.view_history[index].record(before);
+            }
+        }
+        if mode == Mode::ZoomRegion && self.active_view == index {
+            if let (Some(start), Some(end)) = (self.region_start, ui.input(|input| input.pointer.latest_pos())) {
+                painter.rect_stroke(Rect::from_two_pos(start, end).intersect(rect), 0.0,
+                    Stroke::new(theme::VIEW_BORDER, theme::ACTIVE_BORDER), egui::StrokeKind::Inside);
+            }
         }
     }
 
@@ -681,12 +812,10 @@ impl Workspace {
             let label = if *key == "Field of View" && self.views[self.active_view].kind != ViewKind::Perspective {
                 "Zoom Region"
             } else { key };
-            if crate::icons::button(ui, label, self.locale.text(label), *key == "Maximize Viewport" && self.maximized, Vec2::splat(theme::NAV_BUTTON_SIZE)).clicked() {
-                if *key == "Maximize Viewport" {
-                    self.maximized = !self.maximized;
-                } else {
-                    self.pending(label);
-                }
+            let selected = (*key == "Maximize Viewport" && self.maximized)
+                || Mode::for_action(label).is_some_and(|mode| mode == self.navigation_mode);
+            if crate::icons::button(ui, label, self.locale.text(label), selected, Vec2::splat(theme::NAV_BUTTON_SIZE)).clicked() {
+                self.dispatch(label);
             }
         }
     }
@@ -918,6 +1047,10 @@ impl Workspace {
 
     fn render(&mut self, ctx: &egui::Context) -> Rect {
         let locale = self.locale;
+        if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.navigation_mode = Mode::None;
+            self.region_start = None;
+        }
         let menu_open = self.viewport_configuration.is_open() || self.profile_manager_open || self.dialogs.is_open() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
         if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
             match self.dialogs.customization().pressed_action(ctx) {
@@ -1117,6 +1250,11 @@ impl Workspace {
             if !self.docking.locked() && self.docking.viewport() != draft.layout {
                 self.docking.set_viewport(draft.layout);
                 self.maximized = false;
+            }
+            for index in 0..4 {
+                if Snapshot::from_view(self.views[index]) != Snapshot::from_view(draft.preferences.views[index]) {
+                    self.record_view(index);
+                }
             }
             self.views = draft.preferences.views;
             self.cube_visibility = draft.preferences.cube;

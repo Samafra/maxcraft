@@ -20,6 +20,7 @@ mod timeline;
 mod viewport_configuration;
 mod viewport_controls;
 mod viewport_preview;
+mod viewport_navigation;
 mod viewport_layout;
 mod workspace;
 mod workspace_profiles;

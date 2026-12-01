@@ -276,3 +276,8 @@ pub const VIEW_MIN_SIZE: f32 = 80.0;
 // Original layout thumbnails for the viewport configuration dialog.
 pub const VIEW_LAYOUT_THUMB_WIDTH: f32 = 96.0;
 pub const VIEW_LAYOUT_THUMB_HEIGHT: f32 = 60.0;
+
+// Navigation preview limits and gesture metrics, provisional logical UI values.
+pub const VIEW_REGION_MIN: f32 = 8.0;
+pub const VIEW_ZOOM_SENSITIVITY: f32 = 0.008;
+pub const VIEW_ORBIT_SENSITIVITY: f32 = 0.01;

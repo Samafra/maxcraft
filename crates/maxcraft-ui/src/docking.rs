@@ -204,7 +204,7 @@ pub(crate) struct Docking {
 impl Docking {
     pub(crate) fn encode(&self, visible: [bool; 5]) -> String {
         let active = Layout { visible, ..self.layout };
-        format!("maxcraft-layout-v5;{};{};{};{};{};{};{}", active.encode(), self.saved.encode(), if self.locked { "1" } else { "0" }, self.viewport.encode(), self.saved_viewport.encode(), self.view_preferences.encode(), self.saved_view_preferences.encode())
+        format!("maxcraft-layout-v6;{};{};{};{};{};{};{}", active.encode(), self.saved.encode(), if self.locked { "1" } else { "0" }, self.viewport.encode(), self.saved_viewport.encode(), self.view_preferences.encode(), self.saved_view_preferences.encode())
     }
 
     pub(crate) fn decode(value: &str) -> Option<(Self, [bool; 5])> {
@@ -215,6 +215,7 @@ impl Docking {
             "maxcraft-layout-v3" => 3,
             "maxcraft-layout-v4" => 4,
             "maxcraft-layout-v5" => 5,
+            "maxcraft-layout-v6" => 6,
             _ => return None,
         };
         let layout = Layout::decode(fields.next()?, version.min(3))?;
@@ -437,7 +438,7 @@ mod tests {
         let mut d = Docking::default();
         let mut visible = Layout::default().visible;
         let encoded = d.encode(visible);
-        let old = encoded.rsplitn(3, ';').last().unwrap().replacen("maxcraft-layout-v5", "maxcraft-layout-v4", 1);
+        let old = encoded.rsplitn(3, ';').last().unwrap().replacen("maxcraft-layout-v6", "maxcraft-layout-v4", 1);
         let (migrated, _) = Docking::decode(&old).unwrap();
         assert_eq!(migrated.view_preferences(), crate::viewport_configuration::Preferences::default());
         let mut prefs = d.view_preferences();

@@ -2,6 +2,7 @@
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
+use crate::viewport_navigation::{Pose, Snapshot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ViewKind {
@@ -9,10 +10,19 @@ pub(crate) enum ViewKind {
     Front,
     Left,
     Perspective,
+    Bottom,
+    Back,
+    Right,
+    Orthographic,
 }
 
 impl ViewKind {
     pub(crate) const ALL: [Self; 4] = [Self::Top, Self::Front, Self::Left, Self::Perspective];
+
+    pub(crate) const OPTIONS: [Self; 8] = [
+        Self::Top, Self::Front, Self::Left, Self::Perspective,
+        Self::Bottom, Self::Back, Self::Right, Self::Orthographic,
+    ];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -20,6 +30,10 @@ impl ViewKind {
             Self::Front => "Front",
             Self::Left => "Left",
             Self::Perspective => "Perspective",
+            Self::Bottom => "Bottom",
+            Self::Back => "Back",
+            Self::Right => "Right",
+            Self::Orthographic => "Orthographic",
         }
     }
 
@@ -29,6 +43,10 @@ impl ViewKind {
             Self::Front => 1,
             Self::Left => 2,
             Self::Perspective => 3,
+            Self::Bottom => 4,
+            Self::Back => 5,
+            Self::Right => 6,
+            Self::Orthographic => 7,
         }
     }
 }
@@ -41,6 +59,8 @@ pub(crate) struct ViewState {
     pub(crate) axes: bool,
     pub(crate) shading: &'static str,
     pub(crate) preset: &'static str,
+    pub(crate) pose: Pose,
+    pub(crate) saved: Option<Snapshot>,
 }
 
 impl ViewState {
@@ -52,16 +72,22 @@ impl ViewState {
             axes: true,
             shading: if kind == ViewKind::Perspective { "Default Shading" } else { "Wireframe" },
             preset: "Standard",
+            pose: Pose::default(),
+            saved: None,
         }
     }
 
     pub(crate) fn set_kind(&mut self, kind: ViewKind) {
+        if self.kind != kind {
+            self.pose = Pose::default();
+        }
         self.kind = kind;
         self.shading = if kind == ViewKind::Perspective { "Default Shading" } else { "Wireframe" };
     }
 
     pub(crate) fn reset_home(&mut self) {
         self.set_kind(self.home);
+        self.pose = Pose::default();
     }
 }
 

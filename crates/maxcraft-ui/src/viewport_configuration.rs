@@ -1,6 +1,7 @@
 //! Transactional viewport configuration and stable, validated workspace preferences.
 use crate::viewport_controls::{CubeVisibility, ViewKind, ViewState, PRESETS, SHADING};
 use crate::viewport_layout::{LayoutKind, ViewportLayout};
+use crate::viewport_navigation::{Pose, Snapshot};
 use eframe::egui::{self, Stroke, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
@@ -31,8 +32,9 @@ impl Preferences {
         for view in self.views {
             let shading = SHADING.iter().position(|key| *key == view.shading).unwrap_or(0);
             let preset = PRESETS.iter().position(|key| *key == view.preset).unwrap_or(0);
-            records.push(format!("{},{},{},{},{},{}", view.kind.preview_index(),
-                view.home.preview_index(), u8::from(view.grid), u8::from(view.axes), shading, preset));
+            let saved = view.saved.map_or_else(|| "-".to_owned(), Snapshot::encode);
+            records.push(format!("{},{},{},{},{},{}~{}~{}", view.kind.preview_index(),
+                view.home.preview_index(), u8::from(view.grid), u8::from(view.axes), shading, preset, view.pose.encode(), saved));
         }
         records.join("|")
     }
@@ -54,9 +56,10 @@ impl Preferences {
         };
         let mut views = ViewKind::ALL.map(ViewState::new);
         for view in &mut views {
-            let mut fields = records.next()?.split(',');
-            let kind = *ViewKind::ALL.get(fields.next()?.parse::<usize>().ok()?)?;
-            let home = *ViewKind::ALL.get(fields.next()?.parse::<usize>().ok()?)?;
+            let mut parts = records.next()?.split('~');
+            let mut fields = parts.next()?.split(',');
+            let kind = *ViewKind::OPTIONS.get(fields.next()?.parse::<usize>().ok()?)?;
+            let home = *ViewKind::OPTIONS.get(fields.next()?.parse::<usize>().ok()?)?;
             let grid = flag(fields.next()?)?;
             let axes = flag(fields.next()?)?;
             let shading = *SHADING.get(fields.next()?.parse::<usize>().ok()?)?;
@@ -64,7 +67,19 @@ impl Preferences {
             if fields.next().is_some() {
                 return None;
             }
-            *view = ViewState { kind, home, grid, axes, shading, preset };
+            // Legacy v5 records have no navigation suffix.
+            let (pose, saved) = if let Some(value) = parts.next() {
+                let pose = Pose::decode(value)?;
+                let saved = match parts.next()? {
+                    "-" => None,
+                    value => Some(Snapshot::decode(value)?),
+                };
+                if parts.next().is_some() { return None; }
+                (pose, saved)
+            } else {
+                (Pose::default(), None)
+            };
+            *view = ViewState { kind, home, grid, axes, shading, preset, pose, saved };
         }
         if records.next().is_some() {
             return None;
@@ -219,7 +234,7 @@ impl Configuration {
                             Tab::PerView => {
                                 ui.label(locale.text("View Type"));
                                 egui::ComboBox::from_id_salt("view_type").selected_text(locale.text(view.kind.label())).show_ui(ui, |ui| {
-                                    for kind in ViewKind::ALL {
+                                    for kind in ViewKind::OPTIONS {
                                         if ui.selectable_label(view.kind == kind, locale.text(kind.label())).clicked() {
                                             view.set_kind(kind);
                                         }
@@ -227,7 +242,7 @@ impl Configuration {
                                 });
                                 ui.label(locale.text("Home View"));
                                 egui::ComboBox::from_id_salt("home_view").selected_text(locale.text(view.home.label())).show_ui(ui, |ui| {
-                                    for kind in ViewKind::ALL {
+                                    for kind in ViewKind::OPTIONS {
                                         ui.selectable_value(&mut view.home, kind, locale.text(kind.label()));
                                     }
                                 });
@@ -299,6 +314,17 @@ mod tests {
         assert!(Preferences::decode(&format!("{encoded}|extra")).is_none());
         assert!(Preferences::decode(&encoded.replacen("2|", "9|", 1)).is_none());
         assert!(Preferences::decode("1|0,0,1,1,0,0").is_none());
+    }
+
+    #[test]
+    fn legacy_preferences_and_navigation_round_trip() {
+        let legacy = "1|0,0,1,1,1,0|1,1,1,1,1,0|2,2,1,1,1,0|3,3,1,1,0,0";
+        assert_eq!(Preferences::decode(legacy), Some(Preferences::default()));
+        let mut p = Preferences::default();
+        p.views[0].set_kind(ViewKind::Back);
+        p.views[0].pose.adjust(crate::viewport_navigation::Mode::Pan, egui::vec2(20.0, 10.0), 300.0);
+        p.views[0].saved = Some(Snapshot::from_view(p.views[0]));
+        assert_eq!(Preferences::decode(&p.encode()), Some(p));
     }
 
     #[test]

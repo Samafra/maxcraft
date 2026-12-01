@@ -1,25 +1,28 @@
 //! Static 2D workspace illustration; not a camera or geometry engine.
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_theme as theme;
+use crate::viewport_navigation::Pose;
 
 fn axes(index: usize) -> [(&'static str, egui::Color32); 2] {
     match index {
-        0 => [("X", theme::AXIS_X), ("Y", theme::AXIS_YZ)],
-        2 => [("Y", theme::AXIS_YZ), ("Z", theme::AXIS_Z)],
+        0 | 4 => [("X", theme::AXIS_X), ("Y", theme::AXIS_YZ)],
+        2 | 6 => [("Y", theme::AXIS_YZ), ("Z", theme::AXIS_Z)],
         _ => [("X", theme::AXIS_X), ("Z", theme::AXIS_Z)],
     }
 }
 
 // Bounded projected plane for a visual preview only. All coordinates are
 // logical points relative to the viewport. No scene data is consumed.
-fn project(rect: Rect, x: f32, y: f32) -> Pos2 {
+fn project(rect: Rect, x: f32, y: f32, pose: Pose, perspective: bool) -> Pos2 {
+    let (sin, cos) = pose.angle().sin_cos();
+    let (x, y) = (x * cos - y * sin, x * sin + y * cos);
     let extent = rect.width().min(rect.height());
-    let scale = extent * theme::GRID_PREVIEW_SCALE;
-    let depth = 1.0 + (x + y) * theme::GRID_PREVIEW_DEPTH;
-    let center = rect.center();
+    let scale = extent * theme::GRID_PREVIEW_SCALE * pose.scale();
+    let depth = if perspective { (1.0 + (x + y) * theme::GRID_PREVIEW_DEPTH * pose.depth()).max(0.15) } else { 1.0 };
+    let center = rect.center() + pose.offset(extent);
     Pos2::new(
         center.x + (x - y) * scale / depth,
-        center.y + (x + y) * scale * 0.48 / depth,
+        center.y + (x + y) * scale * pose.tilt() / depth,
     )
 }
 
@@ -33,28 +36,32 @@ fn grid_stroke(i: i32, color: egui::Color32) -> Stroke {
     }
 }
 
-pub(crate) fn draw_grid(painter: &egui::Painter, rect: Rect, index: usize) {
-    if index == 3 {
+pub(crate) fn draw_grid(painter: &egui::Painter, rect: Rect, index: usize, pose: Pose) {
+    if index == 3 || index == 7 {
         let n = theme::GRID_PREVIEW_EXTENT;
         let edge = n as f32;
         for i in -n..=n {
             let v = i as f32;
             painter.line_segment(
-                [project(rect, -edge, v), project(rect, edge, v)],
+                [project(rect, -edge, v, pose, index == 3), project(rect, edge, v, pose, index == 3)],
                 grid_stroke(i, theme::AXIS_X),
             );
             painter.line_segment(
-                [project(rect, v, -edge), project(rect, v, edge)],
+                [project(rect, v, -edge, pose, index == 3), project(rect, v, edge, pose, index == 3)],
                 grid_stroke(i, theme::AXIS_YZ),
             );
         }
     } else {
-        let center = rect.center();
+        let center = rect.center() + pose.offset(rect.width().min(rect.height()));
         let [(_, horizontal), (_, vertical)] = axes(index);
-        let nx = (rect.width() / (2.0 * theme::GRID_STEP)).ceil() as i32;
-        let ny = (rect.height() / (2.0 * theme::GRID_STEP)).ceil() as i32;
-        for i in -nx..=nx {
-            let x = center.x + i as f32 * theme::GRID_STEP;
+        let step = theme::GRID_STEP * pose.scale();
+        // Limit work to visible lines even when the origin is outside the viewport.
+        let first_x = ((rect.left() - center.x) / step).ceil() as i32;
+        let last_x = ((rect.right() - center.x) / step).floor() as i32;
+        let first_y = ((rect.top() - center.y) / step).ceil() as i32;
+        let last_y = ((rect.bottom() - center.y) / step).floor() as i32;
+        for i in first_x..=last_x.min(first_x.saturating_add(2048)) {
+            let x = center.x + i as f32 * step;
             if x >= rect.left() && x <= rect.right() {
                 painter.line_segment(
                     [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
@@ -62,8 +69,8 @@ pub(crate) fn draw_grid(painter: &egui::Painter, rect: Rect, index: usize) {
                 );
             }
         }
-        for i in -ny..=ny {
-            let y = center.y + i as f32 * theme::GRID_STEP;
+        for i in first_y..=last_y.min(first_y.saturating_add(2048)) {
+            let y = center.y + i as f32 * step;
             if y >= rect.top() && y <= rect.bottom() {
                 painter.line_segment(
                     [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
@@ -75,10 +82,10 @@ pub(crate) fn draw_grid(painter: &egui::Painter, rect: Rect, index: usize) {
 }
 
 pub(crate) fn draw_axes(painter: &egui::Painter, rect: Rect, index: usize) {
-    let origin = rect.left_bottom() + Vec2::new(theme::AXIS_INSET, -theme::AXIS_INSET);
+    let origin = if matches!(index, 5 | 6) { rect.right_bottom() + Vec2::new(-theme::AXIS_INSET, -theme::AXIS_INSET) } else { rect.left_bottom() + Vec2::new(theme::AXIS_INSET, -theme::AXIS_INSET) };
     let length = theme::AXIS_LENGTH;
     let [horizontal, vertical] = axes(index);
-    let directions = if index == 3 {
+    let directions = if index == 3 || index == 7 {
         [
             (Vec2::new(length, length * 0.48), ("X", theme::AXIS_X)),
             (Vec2::new(-length, length * 0.48), ("Y", theme::AXIS_YZ)),
@@ -86,7 +93,7 @@ pub(crate) fn draw_axes(painter: &egui::Painter, rect: Rect, index: usize) {
         ]
     } else {
         [
-            (Vec2::new(length, 0.0), horizontal),
+            (Vec2::new(if matches!(index, 5 | 6) { -length } else { length }, 0.0), horizontal),
             (Vec2::new(0.0, -length), vertical),
             (Vec2::ZERO, ("", theme::AXIS_Z)),
         ]
@@ -113,11 +120,11 @@ mod tests {
     #[test]
     fn projection_origin_is_center_and_corners_are_finite() {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0));
-        assert_eq!(project(rect, 0.0, 0.0), rect.center());
+        assert_eq!(project(rect, 0.0, 0.0, Pose::default(), true), rect.center());
         let edge = theme::GRID_PREVIEW_EXTENT as f32;
         for x in [-edge, edge] {
             for y in [-edge, edge] {
-                let point = project(rect, x, y);
+                let point = project(rect, x, y, Pose::default(), true);
                 assert!(point.x.is_finite() && point.y.is_finite());
                 assert!(rect.contains(point));
             }
