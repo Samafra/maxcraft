@@ -32,6 +32,7 @@ pub struct Workspace {
     view_history: [History; 4],
     region_start: Option<Pos2>,
     selection_samples: [crate::viewport_selection::Sample; 4],
+    type_in: crate::viewport_precision::TypeIn,
     frame: i32,
     playing: bool,
     last_playback_time: Option<f64>,
@@ -103,7 +104,7 @@ impl Workspace {
     }
 
     fn capture_view_preferences(&mut self) {
-        self.docking.set_view_preferences(Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools() });
+        self.docking.set_view_preferences(Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools(), precision: crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools()) });
     }
 
     fn restore_view_preferences(&mut self) {
@@ -112,6 +113,9 @@ impl Workspace {
         self.cube_visibility = preferences.cube;
         self.expert_mode = preferences.expert;
         self.toolbar.restore_selection_tools(preferences.selection_tools);
+        self.toolbar.restore_snap_tools(preferences.precision.tools());
+        self.dialogs.restore_grid_settings(preferences.precision.grid());
+        self.type_in.cancel();
         self.selection_samples = Default::default();
         self.viewport_configuration.cancel();
         self.navigation_mode = Mode::default();
@@ -149,6 +153,7 @@ impl Workspace {
             view_history: Default::default(),
             region_start: None,
             selection_samples: Default::default(),
+            type_in: Default::default(),
             frame: 0, playing: false, last_playback_time: None,
             explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
             coords: [0.0; 3], locale: Locale::default(), pending_action: None,
@@ -313,7 +318,7 @@ impl Workspace {
         if !crate::menu_ui::enabled(label) { return; }
         if let Some(tab) = Tab::for_action(label) {
             self.viewport_configuration.open(tab, self.active_view, self.docking.viewport(),
-                Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools() });
+                Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools(), precision: crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools()) });
             self.pending_action = None;
             return;
         }
@@ -360,6 +365,16 @@ impl Workspace {
                 self.toolbar.select_mode(mode);
                 self.navigation_mode = Mode::None;
                 self.region_start = None;
+            }
+            "Transform Type-In" => {
+                let index = self.active_view;
+                let mode = crate::viewport_precision::TransformMode::from_key(self.toolbar.selection_tools().mode_key());
+                self.selection_samples[index].cancel();
+                let values = if self.views[index].selection.sample && self.views[index].display.enabled {
+                    self.selection_samples[index].numeric_values(mode)
+                } else { None };
+                self.type_in.open(index, mode, values);
+                self.pending_action = None;
             }
             "Show Selection Sample" => {
                 let index = self.active_view;
@@ -773,7 +788,7 @@ impl Workspace {
         let screen_mode = self.views[index].screen_mode;
         let mode = if screen_mode && self.navigation_mode == Mode::None { Mode::Pan } else { self.navigation_mode };
         let enabled = self.views[index].display.enabled;
-        let interactive = enabled && !self.viewport_configuration.is_open() && !self.dialogs.is_open()
+        let interactive = enabled && !self.viewport_configuration.is_open() && !self.dialogs.is_open() && !self.type_in.is_open()
             && !self.profile_manager_open && !self.quad.is_open() && !self.search.open
             && !ui.ctx().memory(|memory| memory.any_popup_open());
         let response = ui.interact(rect, ui.id().with(("viewport", index)),
@@ -858,8 +873,9 @@ impl Workspace {
             let tools = self.toolbar.selection_tools();
             let (gizmo_enabled, gizmo_size) = self.dialogs.customization().gizmo_preferences();
             let settings = &mut self.views[index].selection;
+            let precision = crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools());
             let sample = &mut self.selection_samples[index];
-            if sample.show(ui, rect, locale, settings, tools, ((gizmo_enabled, gizmo_size), interactive && mode == Mode::None && !self.wheel_open, index)) {
+            if sample.show(ui, rect, locale, settings, tools, crate::viewport_selection::Interaction { gizmo: (gizmo_enabled, gizmo_size), interactive: interactive && mode == Mode::None && !self.wheel_open, index, precision }) {
                 self.active_view = index;
             }
         } else {
@@ -885,7 +901,7 @@ impl Workspace {
             crate::viewport_preview::draw_axes(&painter, rect, kind.preview_index());
         }
         if let (true, Some(point)) = (
-            enabled && !self.viewport_configuration.is_open() && !self.dialogs.is_open() && !self.quad.is_open() && !self.search.open && response.secondary_clicked(),
+            enabled && !self.viewport_configuration.is_open() && !self.dialogs.is_open() && !self.type_in.is_open() && !self.quad.is_open() && !self.search.open && response.secondary_clicked(),
             response.interact_pointer_pos(),
         ) {
             let below_labels = point.y > rect.top() + theme::VIEW_MENU_HEIGHT;
@@ -1217,7 +1233,7 @@ impl Workspace {
             self.region_start = None;
             for sample in &mut self.selection_samples { sample.cancel(); }
         }
-        let menu_open = self.viewport_configuration.is_open() || self.profile_manager_open || self.dialogs.is_open() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
+        let menu_open = self.viewport_configuration.is_open() || self.profile_manager_open || self.dialogs.is_open() || self.type_in.is_open() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
         if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
             match self.dialogs.customization().pressed_action(ctx) {
                 Some("Search Commands") => self.search.open(ctx.pointer_hover_pos()),
@@ -1430,6 +1446,12 @@ impl Workspace {
             self.dispatch(action);
         }
         self.dialogs.show(ctx, locale);
+        let precision = crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools());
+        if let Some(command) = self.type_in.show(ctx, locale, precision) {
+            if self.views[command.index].selection.sample && self.views[command.index].display.enabled {
+                self.selection_samples[command.index].apply_numeric(command);
+            }
+        }
         self.show_profile_manager(ctx);
         if let Some(draft) = self.viewport_configuration.show(ctx, locale, self.docking.locked(), &mut self.viewport_images) {
             if !self.docking.locked() && self.docking.viewport() != draft.layout {
@@ -1445,6 +1467,8 @@ impl Workspace {
             self.cube_visibility = draft.preferences.cube;
             self.expert_mode = draft.preferences.expert;
             self.toolbar.restore_selection_tools(draft.preferences.selection_tools);
+            self.toolbar.restore_snap_tools(draft.preferences.precision.tools());
+            self.dialogs.restore_grid_settings(draft.preferences.precision.grid());
             for sample in &mut self.selection_samples { sample.cancel(); }
             if self.expert_mode { self.docking.cancel_drag(); }
             self.capture_view_preferences();

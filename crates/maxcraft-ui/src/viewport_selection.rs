@@ -1,5 +1,6 @@
 //! Isolated UI selection playground. No scene, geometry engine or real object mutations.
 use crate::main_toolbar::SelectionTools;
+use crate::viewport_precision::{self as precision, Record, TransformMode, NumericCommand};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
@@ -74,12 +75,13 @@ pub(crate) struct Sample {
     gesture: Option<Gesture>,
     fence: Vec<Pos2>,
     fence_area: Option<Rect>,
+    snap_marker: Option<(Pos2, &'static str)>,
 }
 
 impl Default for Sample {
     fn default() -> Self {
         let item = |x,y,category| Item { center: Vec2::new(x,y), angle: 0.0, scale: Vec2::splat(1.0), category };
-        Self { items: [item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None, fence: Vec::new(), fence_area: None }
+        Self { items: [item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None, fence: Vec::new(), fence_area: None, snap_marker: None }
     }
 }
 
@@ -146,13 +148,51 @@ fn basis(tools: SelectionTools, angle: f32) -> [Vec2;3] {
 fn constrain(delta: Vec2, axis: usize, axes: [Vec2;3]) -> Vec2 {
     if axis<3 { axes[axis]*delta.dot(axes[axis]) } else { delta }
 }
-fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axis: usize, delta: Vec2, area: Rect) {
+fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axis: usize, delta: Vec2, area: Rect, record: Record) -> Option<(Pos2, &'static str)> {
     let selected = gesture.selected;
     let first = selected.trailing_zeros() as usize;
-    if first>=items.len() { return; }
+    if first>=items.len() { return None; }
     let axes = basis(tools,gesture.original[first].angle);
     let d = constrain(delta,axis,axes);
-    let motion = Vec2::new(d.x/area.width().max(1.0),d.y/area.height().max(1.0));
+    let grid = record.grid();
+    let snaps = record.tools();
+    let mut motion = Vec2::new(d.x/area.width().max(1.0),d.y/area.height().max(1.0));
+    let mut marker = None;
+    if tools.mode_key() == "Move" && snaps.position {
+        let origin = gesture.original[first].bounds(area).center();
+        let target = origin + d;
+        let mut candidates = Vec::new();
+        precision::grid_candidates(&mut candidates, target, area, grid);
+        // 2.5D/3D expose projected features as well as local grid targets.
+        if snaps.mode != 0 {
+            for (i,item) in gesture.original.iter().enumerate() {
+                if selected & (1<<i) != 0 { continue; }
+                let corners = item.points(area);
+                let center = item.bounds(area).center();
+                for j in 0..4 {
+                    let a = corners[j];
+                    let b = corners[(j+1)%4];
+                    if grid.snaps[2] { candidates.push((a,"Vertex")); }
+                    if grid.snaps[5] { candidates.push((b,"Endpoint")); }
+                    if grid.snaps[4] { candidates.push((a+(b-a)*0.5,"Midpoint")); }
+                    if grid.snaps[3] || grid.snaps[9] {
+                        let edge = b-a;
+                        let t = ((target-a).dot(edge)/edge.length_sq().max(f32::EPSILON)).clamp(0.0,1.0);
+                        candidates.push((a+edge*t,if grid.snaps[3] {"Edge"} else {"Perpendicular"}));
+                    }
+                }
+                if grid.snaps[7] || grid.snaps[8] || grid.snaps[6] {
+                    candidates.push((center,if grid.snaps[7] {"Center"} else if grid.snaps[8] {"Pivot"} else {"Face"}));
+                }
+            }
+        }
+        let constraint = if grid.axis_constraints && axis < 3 { Some((origin,axes[axis])) } else { None };
+        if let Some((point,key)) = precision::nearest(target,&candidates,grid.radius as f32,constraint) {
+            let snapped = point-origin;
+            motion = Vec2::new(snapped.x/area.width().max(1.0),snapped.y/area.height().max(1.0));
+            marker = Some((point,key));
+        }
+    }
     let center = match tools.center {
         2 => Vec2::splat(0.5),
         1 => gesture.original.iter().enumerate().filter(|(i,_)| selected & (1<<*i)!=0)
@@ -165,7 +205,8 @@ fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axi
         match tools.mode_key() {
             "Move" => item.center += motion,
             "Rotate" => {
-                let radians = (d.x-d.y)*0.012;
+                let raw = (d.x-d.y)*0.012;
+                let radians = if snaps.angle { precision::quantize(raw.to_degrees(),grid.angle as f32).to_radians() } else { raw };
                 item.angle = (item.angle+radians).rem_euclid(std::f32::consts::TAU);
                 if tools.center!=0 {
                     let relative = item.center-center;
@@ -174,7 +215,8 @@ fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axi
                 }
             }
             "Scale" => {
-                let factor = ((d.x-d.y)*0.009).clamp(-1.4,1.4).exp();
+                let raw = ((d.x-d.y)*0.009).clamp(-1.4,1.4).exp();
+                let factor = if snaps.percent { (1.0 + precision::quantize((raw-1.0)*100.0,grid.percent as f32)/100.0).clamp(0.25,4.0) } else { raw };
                 let factors = match tools.scale {
                     1 if axis==2 || axis==5 => Vec2::new(1.0,factor),
                     1 if axis==0 || axis==1 => Vec2::new(factor,1.0),
@@ -192,6 +234,7 @@ fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axi
         item.center.x = item.center.x.clamp(0.08,0.92);
         item.center.y = item.center.y.clamp(0.08,0.92);
     }
+    marker
 }
 fn gizmo_origin(items: &[Item;3], selected: u8, area: Rect, center: usize) -> Option<Pos2> {
     let first = selected.trailing_zeros() as usize;
@@ -262,8 +305,51 @@ fn draw_gizmo(painter: &egui::Painter, origin: Pos2, axes: [Vec2;3], length: f32
     }
 }
 
+pub(crate) struct Interaction {
+    pub(crate) gizmo: (bool,i32),
+    pub(crate) interactive: bool,
+    pub(crate) index: usize,
+    pub(crate) precision: Record,
+}
+
 impl Sample {
+    pub(crate) fn numeric_values(&self, mode: TransformMode) -> Option<[f32;3]> {
+        let item = self.items.get(self.selected.trailing_zeros() as usize)?;
+        Some(match mode {
+            TransformMode::Move => [item.center.x*100.0,item.center.y*100.0,0.0],
+            TransformMode::Rotate => [0.0,0.0,item.angle.to_degrees()],
+            TransformMode::Scale => [item.scale.x*100.0,item.scale.y*100.0,100.0],
+        })
+    }
+
+    pub(crate) fn apply_numeric(&mut self, command: NumericCommand) {
+        self.cancel();
+        if !command.values.iter().all(|v| v.is_finite()) { return; }
+        let [x,y,z] = command.values;
+        for (i,item) in self.items.iter_mut().enumerate() {
+            if self.selected & (1<<i) == 0 { continue; }
+            match command.mode {
+                TransformMode::Move => {
+                    let value = Vec2::new(x,y)/100.0;
+                    item.center = if command.relative { item.center+value } else { value };
+                    item.center.x = item.center.x.clamp(0.08,0.92);
+                    item.center.y = item.center.y.clamp(0.08,0.92);
+                }
+                TransformMode::Rotate => {
+                    item.angle = (if command.relative { item.angle+z.to_radians() } else { z.to_radians() }).rem_euclid(std::f32::consts::TAU);
+                }
+                TransformMode::Scale => {
+                    let value = Vec2::new(x,y)/100.0;
+                    item.scale = if command.relative { item.scale+value } else { value };
+                    item.scale.x = item.scale.x.clamp(0.25,3.0);
+                    item.scale.y = item.scale.y.clamp(0.25,3.0);
+                }
+            }
+        }
+    }
+
     pub(crate) fn cancel(&mut self) {
+        self.snap_marker = None;
         self.fence.clear();
         self.fence_area = None;
         if let Some(gesture) = self.gesture.take() {
@@ -280,8 +366,8 @@ impl Sample {
 
     // One bounded, non-scene playground per viewport. Navigation always wins.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, viewport: Rect, locale: Locale, settings: &mut Settings,
-        tools: SelectionTools, interaction: ((bool,i32),bool,usize)) -> bool {
-        let (gizmo_preferences,interactive,index) = interaction;
+        tools: SelectionTools, interaction: Interaction) -> bool {
+        let Interaction { gizmo: gizmo_preferences, interactive, index, precision } = interaction;
         let width = (viewport.width()*0.72).min(theme::SELECTION_SAMPLE_MAX);
         let height = (viewport.height()*0.66).min(theme::SELECTION_SAMPLE_MAX*0.72);
         if width<theme::SELECTION_SAMPLE_MIN || height<theme::SELECTION_SAMPLE_MIN*0.65 { self.cancel(); return false; }
@@ -352,12 +438,13 @@ impl Sample {
         if interactive && response.dragged_by(egui::PointerButton::Primary) {
             if let (Some(gesture),Some(p)) = (&mut self.gesture,response.interact_pointer_pos()) {
                 let p = Pos2::new(p.x.clamp(area.left(),area.right()),p.y.clamp(area.top(),area.bottom()));
-                if gesture.transform { transform(&mut self.items,gesture,tools,settings.axis,p-gesture.start,area); }
+                if gesture.transform { self.snap_marker = transform(&mut self.items,gesture,tools,settings.axis,p-gesture.start,area,precision); }
                 else if gesture.points.len()<MAX_POINTS { gesture.points.push(p); }
                 else if let Some(last) = gesture.points.last_mut() { *last = p; }
             }
         }
         if interactive && response.drag_stopped_by(egui::PointerButton::Primary) {
+            self.snap_marker = None;
             if let Some(mut gesture) = self.gesture.take() {
                 if !gesture.transform {
                     if let Some(p) = ui.input(|input|input.pointer.latest_pos()) { gesture.points.push(Pos2::new(p.x.clamp(area.left(),area.right()),p.y.clamp(area.top(),area.bottom()))); }
@@ -408,6 +495,14 @@ impl Sample {
             if points.len()>=2 { painter.add(egui::Shape::line(points,stroke)); }
             for p in &self.fence { painter.circle_filled(*p,3.0,theme::SELECTION_PREVIEW_HIGHLIGHT); }
         }
+        if let Some((point,key)) = self.snap_marker {
+            let radius = theme::SNAP_PREVIEW_MARKER;
+            let stroke = Stroke::new(theme::SELECTION_SAMPLE_STROKE,theme::SELECTION_PREVIEW_HIGHLIGHT);
+            painter.rect_stroke(Rect::from_center_size(point,Vec2::splat(radius*2.0)),0.0,stroke,egui::StrokeKind::Inside);
+            painter.line_segment([point-Vec2::new(radius,0.0),point+Vec2::new(radius,0.0)],stroke);
+            painter.line_segment([point-Vec2::new(0.0,radius),point+Vec2::new(0.0,radius)],stroke);
+            painter.text(point+Vec2::new(radius,-radius),egui::Align2::LEFT_BOTTOM,locale.text(key),egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::SELECTION_PREVIEW_HIGHLIGHT);
+        }
         let info = if interactive && fence_mode && !self.fence.is_empty() { locale.text("Click to add vertices; double-click to close").to_owned() }
             else if interactive { format!("{}: {} · {} · {}",locale.text("Selected Samples"),self.selected.count_ones(),locale.text(if tools.crossing {"Crossing"} else {"Window"}),AXES[settings.axis]) }
             else { locale.text("Navigation takes priority").to_owned() };
@@ -439,6 +534,20 @@ mod tests {
         assert_eq!(gizmo_hit(Pos2::new(39.0,0.0),origin,axes,length,move_tool),Some(0));
         assert!(gizmo_hit(Pos2::new(500.0,500.0),origin,axes,length,rotate).is_none());
     }
+    #[test]
+    fn numeric_absolute_and_relative_values_are_bounded() {
+        let mut sample = Sample::default();
+        sample.select_action("Select All",1);
+        sample.apply_numeric(NumericCommand { index: 0, mode: TransformMode::Move, relative: false, values: [50.0,60.0,0.0] });
+        let values = sample.numeric_values(TransformMode::Move).unwrap();
+        assert!((values[0]-50.0).abs()<0.001 && (values[1]-60.0).abs()<0.001);
+        sample.apply_numeric(NumericCommand { index: 0, mode: TransformMode::Move, relative: true, values: [10.0,0.0,0.0] });
+        assert!((sample.numeric_values(TransformMode::Move).unwrap()[0]-60.0).abs()<0.001);
+        sample.apply_numeric(NumericCommand { index: 0, mode: TransformMode::Scale, relative: false, values: [500.0,1.0,100.0] });
+        assert_eq!(sample.numeric_values(TransformMode::Scale),Some([300.0,25.0,100.0]));
+        assert_eq!(sample.items[2].scale,Vec2::splat(1.0));
+    }
+
     #[test]
     fn selection_settings_and_axis_constraints() {
         let s = Settings { sample: true, axis: 2, ..Default::default() };

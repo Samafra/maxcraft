@@ -79,6 +79,18 @@ impl Default for Toolbar {
 }
 
 impl Toolbar {
+    pub(crate) fn snap_tools(&self) -> crate::viewport_precision::SnapTools {
+        crate::viewport_precision::SnapTools { mode: self.choices[4], position: self.toggles[2], angle: self.toggles[3], percent: self.toggles[4], spinner: self.toggles[5] }
+    }
+
+    pub(crate) fn restore_snap_tools(&mut self, tools: crate::viewport_precision::SnapTools) {
+        self.choices[4] = tools.mode;
+        self.toggles[2] = tools.position;
+        self.toggles[3] = tools.angle;
+        self.toggles[4] = tools.percent;
+        self.toggles[5] = tools.spinner;
+    }
+
     pub(crate) fn selection_tools(&self) -> SelectionTools {
         SelectionTools {
             mode: MODES.iter().position(|key| *key == self.mode).unwrap_or(0),

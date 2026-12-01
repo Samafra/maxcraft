@@ -96,29 +96,7 @@ const RATES: &[&str] = &["NTSC", "PAL", "Film", "Custom"];
 const TIME_DISPLAY: &[&str] = &["Frames", "SMPTE", "Frame:Ticks", "MIN:SEC:TICKS"];
 const SPEEDS: &[&str] = &["1/4x", "1/2x", "1x", "2x", "4x"];
 
-#[derive(Clone)]
-struct GridSettings {
-    snaps: [bool; 11],
-    angle: f64,
-    percent: f64,
-    radius: i32,
-    axis_constraints: bool,
-    spacing: f64,
-    major: i32,
-    extent: i32,
-    inhibit: bool,
-    world_space: bool,
-}
-
-impl Default for GridSettings {
-    fn default() -> Self {
-        Self {
-            snaps: [true, false, false, false, false, false, false, false, false, false, false],
-            angle: 5.0, percent: 10.0, radius: 10, axis_constraints: false,
-            spacing: 10.0, major: 10, extent: 7, inhibit: false, world_space: true,
-        }
-    }
-}
+use crate::viewport_precision::GridSettings;
 
 #[derive(Clone)]
 struct UnitSettings {
@@ -249,6 +227,13 @@ impl Dialogs {
             _ => {}
         }
         true
+    }
+
+    pub(crate) fn grid_settings(&self) -> GridSettings { self.saved.grid }
+
+    pub(crate) fn restore_grid_settings(&mut self, value: GridSettings) {
+        self.saved.grid = value;
+        self.draft.grid = value;
     }
 
     pub(crate) fn customization(&self) -> &crate::customization::Customization {
@@ -437,7 +422,7 @@ impl Dialogs {
                 });
                 // Keep transaction actions outside the scrolling content.
                 ui.separator();
-                ui.weak(locale.text("Session settings only"));
+                ui.weak(locale.text(if dialog == Dialog::Grid { "Grid and snap settings are saved per workspace" } else { "Session settings only" }));
                 ui.horizontal_wrapped(|ui| {
                     if ui.button(locale.text(if dialog == Dialog::Hotkeys { "Done" } else { "OK" })).clicked() { accept = Some(true); }
                     if ui.button(locale.text("Cancel")).clicked() { accept = Some(false); }

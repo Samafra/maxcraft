@@ -20,6 +20,7 @@ mod timeline;
 mod viewport_configuration;
 mod viewport_controls;
 mod viewport_selection;
+mod viewport_precision;
 mod viewport_styles;
 mod viewport_tools;
 mod viewport_display;

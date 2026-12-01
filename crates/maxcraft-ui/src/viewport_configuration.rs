@@ -14,6 +14,7 @@ pub(crate) struct Preferences {
     pub(crate) cube: CubeVisibility,
     pub(crate) expert: bool,
     pub(crate) selection_tools: crate::main_toolbar::SelectionTools,
+    pub(crate) precision: crate::viewport_precision::Record,
 }
 
 impl Default for Preferences {
@@ -23,6 +24,7 @@ impl Default for Preferences {
             cube: CubeVisibility::Active,
             expert: false,
             selection_tools: Default::default(),
+            precision: Default::default(),
         }
     }
 }
@@ -44,6 +46,7 @@ impl Preferences {
         }
         records.push(u8::from(self.expert).to_string());
         records.push(self.selection_tools.encode());
+        records.push(self.precision.encode());
         records.join("|")
     }
 
@@ -122,8 +125,12 @@ impl Preferences {
             Some(value) => crate::main_toolbar::SelectionTools::decode(value)?,
             None => Default::default(),
         };
+        let precision = match records.next() {
+            Some(value) => crate::viewport_precision::Record::decode(value)?,
+            None => Default::default(),
+        };
         if records.next().is_some() { return None; }
-        Some(Self { views, cube, expert, selection_tools })
+        Some(Self { views, cube, expert, selection_tools, precision })
     }
 }
 
@@ -465,6 +472,18 @@ mod tests {
         p.selection_tools.region = 3;
         assert_eq!(Preferences::decode(&p.encode()), Some(p));
         assert_eq!(p.views[0], defaults.views[0]);
+    }
+
+    #[test]
+    fn precision_preferences_round_trip_and_v11_migration() {
+        let defaults = Preferences::default();
+        let encoded = defaults.encode();
+        assert_eq!(Preferences::decode(encoded.rsplit_once('|').unwrap().0), Some(defaults));
+        let mut p = defaults;
+        let grid = crate::viewport_precision::GridSettings { angle: 15.0, ..Default::default() };
+        let tools = crate::viewport_precision::SnapTools { position: true, mode: 1, ..Default::default() };
+        p.precision = crate::viewport_precision::Record::new(grid, tools);
+        assert_eq!(Preferences::decode(&p.encode()), Some(p));
     }
 
     #[test]

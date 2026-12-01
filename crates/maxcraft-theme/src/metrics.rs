@@ -305,3 +305,6 @@ pub const SELECTION_SAMPLE_MAX: f32 = 420.0;
 pub const GIZMO_PREVIEW_LENGTH: f32 = 42.0;
 pub const GIZMO_PREVIEW_HIT: f32 = 7.0;
 pub const SELECTION_SAMPLE_STROKE: f32 = 1.5;
+
+// Selection preview snap indicator in logical points.
+pub const SNAP_PREVIEW_MARKER: f32 = 5.0;

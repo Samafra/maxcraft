@@ -1015,3 +1015,13 @@ Selected Samples	Muestras seleccionadas
 Navigation takes priority	La navegación tiene prioridad
 Selection Preview	Vista previa de selección
 Click to add vertices; double-click to close	Haz clic para añadir vértices; doble clic para cerrar
+Grid and snap settings are saved per workspace	Los ajustes de rejilla y precisión se guardan por espacio de trabajo
+Move Transform Type-In	Introducción numérica de desplazamiento
+Rotate Transform Type-In	Introducción numérica de rotación
+Scale Transform Type-In	Introducción numérica de escala
+Absolute	Absoluto
+Offset	Relativo
+Select a sample first	Selecciona primero una figura de prueba
+Sample coordinates (0–100), degrees and percentages; no scene geometry.	Coordenadas de muestra (0–100), grados y porcentajes; sin geometría de escena.
+Only projected X/Y position, Z rotation and X/Y scale are supported.	Solo se admiten posición X/Y, rotación Z y escala X/Y proyectadas.
+Spinner increment	Incremento numérico
