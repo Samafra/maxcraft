@@ -2,6 +2,7 @@
 use crate::viewport_controls::{CubeVisibility, ViewKind, ViewState, PRESETS, SHADING};
 use crate::viewport_layout::{LayoutKind, ViewportLayout};
 use crate::viewport_navigation::{Pose, Snapshot};
+use crate::viewport_display::DisplaySettings;
 use eframe::egui::{self, Stroke, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
@@ -10,6 +11,7 @@ use maxcraft_theme as theme;
 pub(crate) struct Preferences {
     pub(crate) views: [ViewState; 4],
     pub(crate) cube: CubeVisibility,
+    pub(crate) expert: bool,
 }
 
 impl Default for Preferences {
@@ -17,6 +19,7 @@ impl Default for Preferences {
         Self {
             views: ViewKind::ALL.map(ViewState::new),
             cube: CubeVisibility::Active,
+            expert: false,
         }
     }
 }
@@ -33,9 +36,10 @@ impl Preferences {
             let shading = SHADING.iter().position(|key| *key == view.shading).unwrap_or(0);
             let preset = PRESETS.iter().position(|key| *key == view.preset).unwrap_or(0);
             let saved = view.saved.map_or_else(|| "-".to_owned(), Snapshot::encode);
-            records.push(format!("{},{},{},{},{},{}~{}~{}", view.kind.preview_index(),
-                view.home.preview_index(), u8::from(view.grid), u8::from(view.axes), shading, preset, view.pose.encode(), saved));
+            records.push(format!("{},{},{},{},{},{}~{}~{}~{}", view.kind.preview_index(),
+                view.home.preview_index(), u8::from(view.grid), u8::from(view.axes), shading, preset, view.pose.encode(), saved, view.display.encode()));
         }
+        records.push(u8::from(self.expert).to_string());
         records.join("|")
     }
 
@@ -68,23 +72,31 @@ impl Preferences {
                 return None;
             }
             // Legacy v5 records have no navigation suffix.
-            let (pose, saved) = if let Some(value) = parts.next() {
+            let (pose, saved, display) = if let Some(value) = parts.next() {
                 let pose = Pose::decode(value)?;
                 let saved = match parts.next()? {
                     "-" => None,
                     value => Some(Snapshot::decode(value)?),
                 };
+                let display = match parts.next() {
+                    Some(value) => DisplaySettings::decode(value)?,
+                    None => DisplaySettings::default(),
+                };
                 if parts.next().is_some() { return None; }
-                (pose, saved)
+                (pose, saved, display)
             } else {
-                (Pose::default(), None)
+                (Pose::default(), None, DisplaySettings::default())
             };
-            *view = ViewState { kind, home, grid, axes, shading, preset, pose, saved };
+            *view = ViewState { kind, home, grid, axes, shading, preset, pose, saved, display };
         }
+        let expert = match records.next() {
+            Some(value) => flag(value)?,
+            None => false,
+        };
         if records.next().is_some() {
             return None;
         }
-        Some(Self { views, cube })
+        Some(Self { views, cube, expert })
     }
 }
 
@@ -95,6 +107,8 @@ pub(crate) enum Tab {
     PerView,
     Style,
     Performance,
+    Background,
+    Display,
 }
 
 impl Tab {
@@ -104,6 +118,8 @@ impl Tab {
             "Viewport Per-View Settings" => Some(Self::PerView),
             "Visual Style" => Some(Self::Style),
             "Display Performance" => Some(Self::Performance),
+            "Configure Viewport Background" => Some(Self::Background),
+            "Viewport Display" => Some(Self::Display),
             _ => None,
         }
     }
@@ -114,6 +130,8 @@ impl Tab {
             Self::PerView => "Viewport Per-View Settings",
             Self::Style => "Visual Style",
             Self::Performance => "Display Performance",
+            Self::Background => "Viewport Background",
+            Self::Display => "Viewport Display",
         }
     }
 }
@@ -216,7 +234,7 @@ impl Configuration {
             .default_width(theme::dialog_default_width(screen, theme::DIALOG_WIDTH))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    for tab in [Tab::Layout, Tab::PerView, Tab::Style, Tab::Performance] {
+                    for tab in [Tab::Layout, Tab::PerView, Tab::Style, Tab::Performance, Tab::Background, Tab::Display] {
                         ui.selectable_value(&mut self.tab, tab, locale.text(tab.key()));
                     }
                 });
@@ -271,8 +289,14 @@ impl Configuration {
                                     ui.radio_value(&mut view.preset, *key, locale.text(key));
                                 }
                             }
+                            Tab::Background => view.display.background_ui(ui, locale),
+                            Tab::Display => view.display.display_ui(ui, locale),
                             Tab::Layout => {}
                         }
+                    }
+                    if self.tab == Tab::Display {
+                        ui.separator();
+                        ui.checkbox(&mut draft.preferences.expert, locale.text("Expert Mode"));
                     }
                     ui.weak(locale.text("Viewport configuration affects previews only; no 3D rendering engine is active."));
                 });
@@ -324,6 +348,16 @@ mod tests {
         p.views[0].set_kind(ViewKind::Back);
         p.views[0].pose.adjust(crate::viewport_navigation::Mode::Pan, egui::vec2(20.0, 10.0), 300.0);
         p.views[0].saved = Some(Snapshot::from_view(p.views[0]));
+        assert_eq!(Preferences::decode(&p.encode()), Some(p));
+    }
+
+    #[test]
+    fn display_preferences_migrate_and_round_trip() {
+        let old = "1|0,0,1,1,1,0~1000,0,0,0,480,1000~-|1,1,1,1,1,0~1000,0,0,0,480,1000~-|2,2,1,1,1,0~1000,0,0,0,480,1000~-|3,3,1,1,0,0~1000,0,0,0,480,1000~-";
+        assert_eq!(Preferences::decode(old), Some(Preferences::default()));
+        let mut p = Preferences { expert: true, ..Default::default() };
+        p.views[1].display.safe_frames = true;
+        p.views[2].display.enabled = false;
         assert_eq!(Preferences::decode(&p.encode()), Some(p));
     }
 

@@ -26,17 +26,17 @@ fn project(rect: Rect, x: f32, y: f32, pose: Pose, perspective: bool) -> Pos2 {
     )
 }
 
-fn grid_stroke(i: i32, color: egui::Color32) -> Stroke {
+fn grid_stroke(i: i32, color: egui::Color32, custom: Option<egui::Color32>) -> Stroke {
     if i == 0 {
         Stroke::new(theme::GRID_AXIS_STROKE, color)
     } else if i % 5 == 0 {
-        Stroke::new(theme::GRID_MAJOR_STROKE, theme::GRID_MAJOR)
+        Stroke::new(theme::GRID_MAJOR_STROKE, custom.unwrap_or(theme::GRID_MAJOR))
     } else {
-        Stroke::new(theme::GRID_STROKE, theme::GRID)
+        Stroke::new(theme::GRID_STROKE, custom.unwrap_or(theme::GRID))
     }
 }
 
-pub(crate) fn draw_grid(painter: &egui::Painter, rect: Rect, index: usize, pose: Pose) {
+pub(crate) fn draw_grid(painter: &egui::Painter, rect: Rect, index: usize, pose: Pose, custom: Option<egui::Color32>) {
     if index == 3 || index == 7 {
         let n = theme::GRID_PREVIEW_EXTENT;
         let edge = n as f32;
@@ -44,11 +44,11 @@ pub(crate) fn draw_grid(painter: &egui::Painter, rect: Rect, index: usize, pose:
             let v = i as f32;
             painter.line_segment(
                 [project(rect, -edge, v, pose, index == 3), project(rect, edge, v, pose, index == 3)],
-                grid_stroke(i, theme::AXIS_X),
+                grid_stroke(i, theme::AXIS_X, custom),
             );
             painter.line_segment(
                 [project(rect, v, -edge, pose, index == 3), project(rect, v, edge, pose, index == 3)],
-                grid_stroke(i, theme::AXIS_YZ),
+                grid_stroke(i, theme::AXIS_YZ, custom),
             );
         }
     } else {
@@ -65,7 +65,7 @@ pub(crate) fn draw_grid(painter: &egui::Painter, rect: Rect, index: usize, pose:
             if x >= rect.left() && x <= rect.right() {
                 painter.line_segment(
                     [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                    grid_stroke(i, vertical),
+                    grid_stroke(i, vertical, custom),
                 );
             }
         }
@@ -74,7 +74,7 @@ pub(crate) fn draw_grid(painter: &egui::Painter, rect: Rect, index: usize, pose:
             if y >= rect.top() && y <= rect.bottom() {
                 painter.line_segment(
                     [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-                    grid_stroke(i, horizontal),
+                    grid_stroke(i, horizontal, custom),
                 );
             }
         }

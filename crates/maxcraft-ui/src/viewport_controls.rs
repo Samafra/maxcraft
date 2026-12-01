@@ -61,6 +61,7 @@ pub(crate) struct ViewState {
     pub(crate) preset: &'static str,
     pub(crate) pose: Pose,
     pub(crate) saved: Option<Snapshot>,
+    pub(crate) display: crate::viewport_display::DisplaySettings,
 }
 
 impl ViewState {
@@ -74,6 +75,7 @@ impl ViewState {
             preset: "Standard",
             pose: Pose::default(),
             saved: None,
+            display: Default::default(),
         }
     }
 

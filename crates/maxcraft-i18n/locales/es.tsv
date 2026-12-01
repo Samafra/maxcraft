@@ -937,3 +937,15 @@ Reset View Settings	Restablecer ajustes de vista
 Viewport configuration affects previews only; no 3D rendering engine is active.	La configuración afecta a las vistas previas; no hay un motor de renderizado 3D activo.
 Orbit Horizontal	Órbita horizontal
 Orbit Vertical	Órbita vertical
+Default Background	Fondo predeterminado
+Solid Color	Color sólido
+Top Color	Color superior
+Bottom Color	Color inferior
+Custom Grid Color	Color personalizado de rejilla
+Grid Color	Color de rejilla
+Show Safe Frames	Mostrar márgenes de seguridad
+Enable Viewport	Activar visor
+Viewport Disabled	Visor desactivado
+Exit Expert Mode	Salir del modo experto
+Reset Display Settings	Restablecer ajustes de visualización
+Reset Background	Restablecer fondo

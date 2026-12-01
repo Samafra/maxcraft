@@ -63,3 +63,8 @@ pub const ERROR_TEXT: Color32 = Color32::from_rgb(255, 0, 0);
 pub const TEXT_CURSOR: Color32 = Color32::from_rgb(192, 222, 255);
 pub const SHADOW_ALPHA: u8 = 96;
 pub const FAINT_LUMINANCE: u8 = 5;
+
+// Original provisional display colors.
+pub const SAFE_FRAME_COLOR: Color32 = Color32::from_rgb(204, 184, 112);
+pub const VIEW_GRADIENT_TOP: Color32 = Color32::from_rgb(65, 72, 81);
+pub const VIEW_GRADIENT_BOTTOM: Color32 = Color32::from_rgb(28, 31, 35);

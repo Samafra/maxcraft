@@ -25,6 +25,7 @@ pub struct Workspace {
     views: [ViewState; 4],
     cube_visibility: CubeVisibility,
     viewport_configuration: Configuration,
+    expert_mode: bool,
     navigation_mode: Mode,
     view_history: [History; 4],
     region_start: Option<Pos2>,
@@ -99,13 +100,14 @@ impl Workspace {
     }
 
     fn capture_view_preferences(&mut self) {
-        self.docking.set_view_preferences(Preferences { views: self.views, cube: self.cube_visibility });
+        self.docking.set_view_preferences(Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode });
     }
 
     fn restore_view_preferences(&mut self) {
         let preferences = self.docking.view_preferences();
         self.views = preferences.views;
         self.cube_visibility = preferences.cube;
+        self.expert_mode = preferences.expert;
         self.viewport_configuration.cancel();
         self.navigation_mode = Mode::default();
         self.view_history = Default::default();
@@ -134,6 +136,7 @@ impl Workspace {
             ribbon_ui: crate::ribbon::Ribbon::default(),
             track: true, views: ViewKind::ALL.map(ViewState::new), cube_visibility: CubeVisibility::Active,
             viewport_configuration: Configuration::default(),
+            expert_mode: false,
             navigation_mode: Mode::default(),
             view_history: Default::default(),
             region_start: None,
@@ -301,7 +304,7 @@ impl Workspace {
         if !crate::menu_ui::enabled(label) { return; }
         if let Some(tab) = Tab::for_action(label) {
             self.viewport_configuration.open(tab, self.active_view, self.docking.viewport(),
-                Preferences { views: self.views, cube: self.cube_visibility });
+                Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode });
             self.pending_action = None;
             return;
         }
@@ -389,7 +392,7 @@ impl Workspace {
             }
             "Zoom Extents" | "Zoom Extents All" => {
                 for index in 0..4 {
-                    if label == "Zoom Extents All" || index == self.active_view {
+                    if self.views[index].display.enabled && (label == "Zoom Extents All" || index == self.active_view) {
                         self.record_view(index);
                         self.views[index].pose = Pose::default();
                     }
@@ -402,6 +405,19 @@ impl Workspace {
                 self.pending_action = None;
             }
             "Show Grids" => self.views[self.active_view].grid = !self.views[self.active_view].grid,
+            "Show Safe Frames" => self.views[self.active_view].display.safe_frames = !self.views[self.active_view].display.safe_frames,
+            "Disable Viewport" | "Enable Viewport" => {
+                self.views[self.active_view].display.enabled = label == "Enable Viewport";
+                self.navigation_mode = Mode::None;
+                self.region_start = None;
+                self.pending_action = None;
+            }
+            "Expert Mode" => {
+                self.expert_mode = !self.expert_mode;
+                self.docking.cancel_drag();
+                self.region_start = None;
+                self.pending_action = None;
+            }
             "Auto Key" => self.auto_key = !self.auto_key,
             "Set Key" => self.set_key = !self.set_key,
             _ => self.pending(label),
@@ -422,6 +438,8 @@ impl Workspace {
                         "Command Panel" => Some(self.commands),
                         "Track Bar" => Some(self.track),
                         "Show Grids" => Some(self.views[self.active_view].grid),
+                        "Show Safe Frames" => Some(self.views[self.active_view].display.safe_frames),
+                        "Expert Mode" => Some(self.expert_mode),
                         "Maximize Viewport" => Some(self.maximized),
                         "Auto Key" => Some(self.auto_key),
                         "Set Key" => Some(self.set_key),
@@ -561,6 +579,18 @@ impl Workspace {
                 });
             });
             ui.checkbox(&mut self.views[index].grid, locale.text("Show Grids"));
+            ui.checkbox(&mut self.views[index].display.safe_frames, locale.text("Show Safe Frames"));
+            for key in ["Configure Viewport Background", "Viewport Display"] {
+                if ui.button(locale.text(key)).clicked() {
+                    self.dispatch(key);
+                    ui.close_menu();
+                }
+            }
+            let toggle = if self.views[index].display.enabled { "Disable Viewport" } else { "Enable Viewport" };
+            if ui.button(locale.text(toggle)).clicked() {
+                self.dispatch(toggle);
+                ui.close_menu();
+            }
             ui.menu_button(locale.text("Orientation Cube"), |ui| {
                 for (key, value) in [
                     ("Hide Orientation Cube", CubeVisibility::Hidden),
@@ -598,7 +628,7 @@ impl Workspace {
                 }
             });
             ui.separator();
-            for key in ["Disable Viewport", "SteeringWheels", "Create Preview", "Configure Viewports", "2D Pan Zoom Mode"] {
+            for key in ["SteeringWheels", "Create Preview", "Configure Viewports", "2D Pan Zoom Mode"] {
                 if ui.button(locale.text(key)).clicked() {
                     self.dispatch(key);
                     ui.close_menu();
@@ -656,7 +686,8 @@ impl Workspace {
     fn draw_view(&mut self, ui: &mut egui::Ui, rect: Rect, index: usize) {
         let locale = self.locale;
         let mode = self.navigation_mode;
-        let interactive = !self.viewport_configuration.is_open() && !self.dialogs.is_open()
+        let enabled = self.views[index].display.enabled;
+        let interactive = enabled && !self.viewport_configuration.is_open() && !self.dialogs.is_open()
             && !self.profile_manager_open && !self.quad.is_open() && !self.search.open
             && !ui.ctx().memory(|memory| memory.any_popup_open());
         let response = ui.interact(rect, ui.id().with(("viewport", index)),
@@ -678,14 +709,14 @@ impl Workspace {
                     self.region_start = response.interact_pointer_pos().map(|pos| pos - ui.input(|input| input.pointer.delta()));
                 } else {
                     for slot in 0..4 {
-                        if mode == Mode::ZoomAll || slot == index { self.record_view(slot); }
+                        if self.views[slot].display.enabled && (mode == Mode::ZoomAll || slot == index) { self.record_view(slot); }
                     }
                 }
             }
             if mode != Mode::ZoomRegion && response.dragged_by(egui::PointerButton::Primary) {
                 let delta = ui.input(|input| input.pointer.delta());
                 for slot in 0..4 {
-                    if mode == Mode::ZoomAll || slot == index {
+                    if self.views[slot].display.enabled && (mode == Mode::ZoomAll || slot == index) {
                         if matches!(mode, Mode::Orbit | Mode::OrbitHorizontal | Mode::OrbitVertical)
                             && !matches!(self.views[slot].kind, ViewKind::Perspective | ViewKind::Orthographic) {
                             self.views[slot].set_kind(ViewKind::Orthographic);
@@ -705,15 +736,24 @@ impl Workspace {
             }
         }
         if !self.quad.is_open() && response.clicked() { self.active_view = index; }
-        if !self.quad.is_open() && response.double_clicked() {
+        if enabled && !self.quad.is_open() && response.double_clicked() {
             self.active_view = index;
             self.maximized = !self.maximized;
         }
         let painter = ui.painter_at(rect);
         let kind = self.views[index].kind;
-        painter.rect_filled(rect, 0.0, if kind == ViewKind::Perspective { theme::VIEW_PERSPECTIVE } else { theme::VIEW_ORTHOGRAPHIC });
-        if self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
-            crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), self.views[index].pose);
+        let display = self.views[index].display;
+        display.paint_background(&painter, rect, kind == ViewKind::Perspective);
+        if enabled && self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
+            crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), self.views[index].pose, display.grid_color());
+        }
+        if enabled && display.safe_frames {
+            crate::viewport_display::paint_safe_frames(&painter, rect);
+        }
+        if !enabled {
+            painter.text(rect.center(), egui::Align2::CENTER_CENTER,
+                locale.text("Viewport Disabled"), egui::FontId::proportional(theme::VIEW_LABEL_SIZE),
+                theme::SAFE_FRAME_COLOR);
         }
         let border = if self.active_view != index {
             theme::INACTIVE_BORDER
@@ -723,11 +763,11 @@ impl Workspace {
             theme::ACTIVE_BORDER
         };
         painter.rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(theme::VIEW_BORDER, border), egui::StrokeKind::Inside);
-        if self.views[index].axes {
+        if enabled && self.views[index].axes {
             crate::viewport_preview::draw_axes(&painter, rect, kind.preview_index());
         }
         if let (true, Some(point)) = (
-            !self.viewport_configuration.is_open() && !self.dialogs.is_open() && !self.quad.is_open() && !self.search.open && response.secondary_clicked(),
+            enabled && !self.viewport_configuration.is_open() && !self.dialogs.is_open() && !self.quad.is_open() && !self.search.open && response.secondary_clicked(),
             response.interact_pointer_pos(),
         ) {
             let below_labels = point.y > rect.top() + theme::VIEW_MENU_HEIGHT;
@@ -756,7 +796,7 @@ impl Workspace {
             self.viewport_menus(&mut overlay, index);
         }
         let before = Snapshot::from_view(self.views[index]);
-        if self.cube_visibility.visible(self.active_view == index)
+        if enabled && self.cube_visibility.visible(self.active_view == index)
             && viewport_controls::orientation_cube(ui, rect, index, locale, &mut self.views[index])
         {
             self.active_view = index;
@@ -764,7 +804,7 @@ impl Workspace {
                 self.view_history[index].record(before);
             }
         }
-        if mode == Mode::ZoomRegion && self.active_view == index {
+        if enabled && mode == Mode::ZoomRegion && self.active_view == index {
             if let (Some(start), Some(end)) = (self.region_start, ui.input(|input| input.pointer.latest_pos())) {
                 painter.rect_stroke(Rect::from_two_pos(start, end).intersect(rect), 0.0,
                     Stroke::new(theme::VIEW_BORDER, theme::ACTIVE_BORDER), egui::StrokeKind::Inside);
@@ -1097,6 +1137,12 @@ impl Workspace {
                     });
                 }
             });
+            if self.expert_mode {
+                if ui.button(locale.text("Exit Expert Mode")).clicked() {
+                    self.dispatch("Expert Mode");
+                }
+                return;
+            }
             ui.separator();
             if self.main_toolbar {
                 if let Some(action) = self.toolbar.show(ui, locale, self.scene, self.ribbon) {
@@ -1111,103 +1157,107 @@ impl Workspace {
             }
         });
         self.update_preview_playback(ctx);
-        egui::TopBottomPanel::bottom("animation_status").show(ctx, |ui| {
-            if self.track {
-                crate::timeline::show(ui, locale, &mut self.frame, self.auto_key || self.set_key);
-            }
-            ui.horizontal_wrapped(|ui| {
-                ui.label(self.status());
-                for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
-                    ui.add(egui::DragValue::new(&mut self.coords[i]).prefix(format!("{axis}: ")));
+        if !self.expert_mode {
+            egui::TopBottomPanel::bottom("animation_status").show(ctx, |ui| {
+                if self.track {
+                    crate::timeline::show(ui, locale, &mut self.frame, self.auto_key || self.set_key);
                 }
-                ui.toggle_value(&mut self.auto_key, locale.text("Auto Key"));
-                ui.toggle_value(&mut self.set_key, locale.text("Set Key"));
-            });
-            // An explicitly bounded row avoids horizontal_wrapped carrying
-            // a flexible spacer onto a new line before the navigation buttons.
-            ui.allocate_ui_with_layout(
-                Vec2::new(ui.available_width(), theme::NAV_BUTTON_SIZE),
-                egui::Layout::right_to_left(egui::Align::Center),
-                |ui| {
-                    ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
-                    self.navigation(ui);
-                    ui.separator();
-                    ui.add(egui::DragValue::new(&mut self.frame).range(crate::timeline::FIRST..=crate::timeline::LAST))
-                        .on_hover_text(locale.text("Frame"));
-                    for key in crate::timeline::PLAYBACK.iter().rev() {
-                        let label = if *key == "Play Animation" && self.playing { "Stop Animation" } else { key };
-                        if crate::icons::button(ui, label, locale.text(label), *key == "Play Animation" && self.playing, Vec2::splat(theme::NAV_BUTTON_SIZE)).clicked() {
-                            self.playback_action(key);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(self.status());
+                    for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
+                        ui.add(egui::DragValue::new(&mut self.coords[i]).prefix(format!("{axis}: ")));
+                    }
+                    ui.toggle_value(&mut self.auto_key, locale.text("Auto Key"));
+                    ui.toggle_value(&mut self.set_key, locale.text("Set Key"));
+                });
+                // An explicitly bounded row avoids horizontal_wrapped carrying
+                // a flexible spacer onto a new line before the navigation buttons.
+                ui.allocate_ui_with_layout(
+                    Vec2::new(ui.available_width(), theme::NAV_BUTTON_SIZE),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
+                        self.navigation(ui);
+                        ui.separator();
+                        ui.add(egui::DragValue::new(&mut self.frame).range(crate::timeline::FIRST..=crate::timeline::LAST))
+                            .on_hover_text(locale.text("Frame"));
+                        for key in crate::timeline::PLAYBACK.iter().rev() {
+                            let label = if *key == "Play Animation" && self.playing { "Stop Animation" } else { key };
+                            if crate::icons::button(ui, label, locale.text(label), *key == "Play Animation" && self.playing, Vec2::splat(theme::NAV_BUTTON_SIZE)).clicked() {
+                                self.playback_action(key);
+                            }
                         }
-                    }
-                    if crate::icons::button(ui, "Time Configuration", locale.text("Time Configuration"), false, Vec2::splat(theme::NAV_BUTTON_SIZE)).clicked() {
-                        self.dispatch("Time Configuration");
-                    }
-                },
-            );
-        });
+                        if crate::icons::button(ui, "Time Configuration", locale.text("Time Configuration"), false, Vec2::splat(theme::NAV_BUTTON_SIZE)).clicked() {
+                            self.dispatch("Time Configuration");
+                        }
+                    },
+                );
+            });
+        }
         let docking_region = ctx.available_rect();
-        let grouped = self.docking.grouped() && self.scene && self.commands;
-        if grouped {
-            self.grouped_dock(ctx, locale);
-        }
-        let explorer_placement = self.docking.explorer();
-        let command_placement = self.docking.command();
-        if !grouped && self.scene && matches!(explorer_placement, Placement::Top | Placement::Bottom) {
-            self.horizontal_dock(ctx, locale, DockPanel::Explorer, explorer_placement, false);
-        }
-        if !grouped && self.commands && matches!(command_placement, Placement::Top | Placement::Bottom) {
-            self.horizontal_dock(ctx, locale, DockPanel::Command, command_placement, false);
-        }
-        if !grouped && self.scene && matches!(explorer_placement, Placement::Left | Placement::Right) {
-            let max_width = (ctx.available_rect().width() * theme::EXPLORER_MAX_FRACTION)
-                .clamp(0.0, theme::EXPLORER_MAX_WIDTH);
-            let id = self.layout_id("scene_explorer");
-            let panel = match self.docking.explorer() {
-                Placement::Left => egui::SidePanel::left(id),
-                Placement::Right => egui::SidePanel::right(id),
-                _ => unreachable!(),
-            };
-            let minimum = theme::EXPLORER_MIN_WIDTH.min(max_width);
-            let preferred = self.docking.dimension(DockPanel::Explorer, false, false).unwrap_or(theme::EXPLORER_WIDTH).clamp(minimum, max_width);
-            Self::seed_panel_size(ctx, id, preferred);
-            let response = panel.default_width(preferred)
-                .width_range(minimum..=max_width)
-                .resizable(!self.docking.locked()).show(ctx, |ui| {
-                self.dock_handle(ui, locale, DockPanel::Explorer);
-                self.explorer.show(ui, locale, &mut self.maximized);
-            });
-            if Self::resize_active(ctx, id) {
-                self.docking.remember_dimension(DockPanel::Explorer, false, false, response.response.rect.width().clamp(minimum, max_width));
+        if !self.expert_mode {
+            let grouped = self.docking.grouped() && self.scene && self.commands;
+            if grouped {
+                self.grouped_dock(ctx, locale);
             }
-        }
-        if !grouped && self.commands && matches!(command_placement, Placement::Left | Placement::Right) {
-            let max_width = (ctx.available_rect().width() * theme::COMMAND_MAX_FRACTION)
-                .clamp(0.0, theme::COMMAND_MAX_WIDTH);
-            let id = self.layout_id("commands");
-            let panel = match self.docking.command() {
-                Placement::Left => egui::SidePanel::left(id),
-                Placement::Right => egui::SidePanel::right(id),
-                _ => unreachable!(),
-            };
-            let minimum = theme::COMMAND_MIN_WIDTH.min(max_width);
-            let preferred = self.docking.dimension(DockPanel::Command, false, false).unwrap_or(theme::COMMAND_WIDTH).clamp(minimum, max_width);
-            Self::seed_panel_size(ctx, id, preferred);
-            let response = panel.default_width(preferred)
-                .width_range(minimum..=max_width)
-                .resizable(!self.docking.locked()).show(ctx, |ui| {
-                self.dock_handle(ui, locale, DockPanel::Command);
-                let width = ui.available_width().max(0.0);
-                egui::ScrollArea::both()
-                    .max_width(width)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.set_max_width(width);
-                        self.command_panel(ui);
-                    });
-            });
-            if Self::resize_active(ctx, id) {
-                self.docking.remember_dimension(DockPanel::Command, false, false, response.response.rect.width().clamp(minimum, max_width));
+            let explorer_placement = self.docking.explorer();
+            let command_placement = self.docking.command();
+            if !grouped && self.scene && matches!(explorer_placement, Placement::Top | Placement::Bottom) {
+                self.horizontal_dock(ctx, locale, DockPanel::Explorer, explorer_placement, false);
+            }
+            if !grouped && self.commands && matches!(command_placement, Placement::Top | Placement::Bottom) {
+                self.horizontal_dock(ctx, locale, DockPanel::Command, command_placement, false);
+            }
+            if !grouped && self.scene && matches!(explorer_placement, Placement::Left | Placement::Right) {
+                let max_width = (ctx.available_rect().width() * theme::EXPLORER_MAX_FRACTION)
+                    .clamp(0.0, theme::EXPLORER_MAX_WIDTH);
+                let id = self.layout_id("scene_explorer");
+                let panel = match self.docking.explorer() {
+                    Placement::Left => egui::SidePanel::left(id),
+                    Placement::Right => egui::SidePanel::right(id),
+                    _ => unreachable!(),
+                };
+                let minimum = theme::EXPLORER_MIN_WIDTH.min(max_width);
+                let preferred = self.docking.dimension(DockPanel::Explorer, false, false).unwrap_or(theme::EXPLORER_WIDTH).clamp(minimum, max_width);
+                Self::seed_panel_size(ctx, id, preferred);
+                let response = panel.default_width(preferred)
+                    .width_range(minimum..=max_width)
+                    .resizable(!self.docking.locked()).show(ctx, |ui| {
+                    self.dock_handle(ui, locale, DockPanel::Explorer);
+                    self.explorer.show(ui, locale, &mut self.maximized);
+                });
+                if Self::resize_active(ctx, id) {
+                    self.docking.remember_dimension(DockPanel::Explorer, false, false, response.response.rect.width().clamp(minimum, max_width));
+                }
+            }
+            if !grouped && self.commands && matches!(command_placement, Placement::Left | Placement::Right) {
+                let max_width = (ctx.available_rect().width() * theme::COMMAND_MAX_FRACTION)
+                    .clamp(0.0, theme::COMMAND_MAX_WIDTH);
+                let id = self.layout_id("commands");
+                let panel = match self.docking.command() {
+                    Placement::Left => egui::SidePanel::left(id),
+                    Placement::Right => egui::SidePanel::right(id),
+                    _ => unreachable!(),
+                };
+                let minimum = theme::COMMAND_MIN_WIDTH.min(max_width);
+                let preferred = self.docking.dimension(DockPanel::Command, false, false).unwrap_or(theme::COMMAND_WIDTH).clamp(minimum, max_width);
+                Self::seed_panel_size(ctx, id, preferred);
+                let response = panel.default_width(preferred)
+                    .width_range(minimum..=max_width)
+                    .resizable(!self.docking.locked()).show(ctx, |ui| {
+                    self.dock_handle(ui, locale, DockPanel::Command);
+                    let width = ui.available_width().max(0.0);
+                    egui::ScrollArea::both()
+                        .max_width(width)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.set_max_width(width);
+                            self.command_panel(ui);
+                        });
+                });
+                if Self::resize_active(ctx, id) {
+                    self.docking.remember_dimension(DockPanel::Command, false, false, response.response.rect.width().clamp(minimum, max_width));
+                }
             }
         }
         let rect = egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
@@ -1229,8 +1279,10 @@ impl Workspace {
             }
             rect
         }).inner;
-        self.floating_panels(ctx, locale);
-        self.docking_zones(ctx, docking_region);
+        if !self.expert_mode {
+            self.floating_panels(ctx, locale);
+            self.docking_zones(ctx, docking_region);
+        }
         if let Some((index, action)) = self.quad.show(ctx, locale, |key| {
             match key {
                 "Auto Key" => Some(self.auto_key),
@@ -1258,6 +1310,8 @@ impl Workspace {
             }
             self.views = draft.preferences.views;
             self.cube_visibility = draft.preferences.cube;
+            self.expert_mode = draft.preferences.expert;
+            if self.expert_mode { self.docking.cancel_drag(); }
             self.capture_view_preferences();
         }
         if let Some([toolbar, ribbon, scene, commands, track]) = self.dialogs.take_visibility() {
@@ -1283,6 +1337,30 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expert_mode_preserves_panel_visibility_and_profile_display() {
+        let mut workspace = Workspace::initial();
+        let original = workspace.visibility();
+        workspace.dispatch("Expert Mode");
+        assert!(workspace.expert_mode);
+        assert_eq!(workspace.visibility(), original);
+        workspace.dispatch("Expert Mode");
+        assert!(!workspace.expert_mode);
+        assert_eq!(workspace.visibility(), original);
+        let current = workspace.docking.encode(workspace.visibility());
+        assert!(workspace.profiles.create("Display test", current));
+        workspace.dispatch("Show Safe Frames");
+        workspace.dispatch("Disable Viewport");
+        assert!(workspace.views[3].display.safe_frames);
+        assert!(!workspace.views[3].display.enabled);
+        assert!(workspace.switch_profile(0));
+        assert!(workspace.views[3].display.enabled);
+        assert!(!workspace.views[3].display.safe_frames);
+        assert!(workspace.switch_profile(1));
+        assert!(!workspace.views[3].display.enabled);
+        assert!(workspace.views[3].display.safe_frames);
+    }
 
     #[test]
     fn viewport_preferences_are_independent_across_profiles() {
