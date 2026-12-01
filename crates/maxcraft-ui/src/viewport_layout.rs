@@ -60,6 +60,10 @@ impl Default for ViewportLayout {
 }
 
 impl ViewportLayout {
+    pub(crate) fn for_kind(kind: LayoutKind) -> Self {
+        Self { kind, ..Self::default() }
+    }
+
     /// Restore equal divider proportions without changing the selected arrangement.
     pub(crate) fn reset_dividers(self) -> Self {
         Self { kind: self.kind, ..Self::default() }

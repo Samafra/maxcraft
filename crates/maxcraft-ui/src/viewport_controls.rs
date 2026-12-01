@@ -33,11 +33,12 @@ impl ViewKind {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ViewState {
     pub(crate) kind: ViewKind,
     pub(crate) home: ViewKind,
     pub(crate) grid: bool,
+    pub(crate) axes: bool,
     pub(crate) shading: &'static str,
     pub(crate) preset: &'static str,
 }
@@ -48,6 +49,7 @@ impl ViewState {
             kind,
             home: kind,
             grid: true,
+            axes: true,
             shading: if kind == ViewKind::Perspective { "Default Shading" } else { "Wireframe" },
             preset: "Standard",
         }

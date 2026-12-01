@@ -2,6 +2,7 @@ use crate::docking::{DockPanel, Docking, FloatingGeometry, Placement};
 use crate::menus::{self, Entry};
 use crate::workspace_profiles::Profiles;
 use crate::viewport_layout::LayoutKind;
+use crate::viewport_configuration::{Configuration, Preferences, Tab};
 use crate::viewport_controls::{self, CubeVisibility, ViewKind, ViewState};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
@@ -22,6 +23,7 @@ pub struct Workspace {
     track: bool,
     views: [ViewState; 4],
     cube_visibility: CubeVisibility,
+    viewport_configuration: Configuration,
     frame: i32,
     playing: bool,
     last_playback_time: Option<f64>,
@@ -70,6 +72,7 @@ impl Workspace {
                 if let Some((docking, visible)) = profiles.active_layout() {
                     workspace.profiles = profiles;
                     workspace.docking = docking;
+                    workspace.restore_view_preferences();
                     workspace.apply_visibility(visible);
                 }
             } else {
@@ -91,10 +94,22 @@ impl Workspace {
         [self.main_toolbar, self.ribbon, self.scene, self.commands, self.track] = values;
     }
 
+    fn capture_view_preferences(&mut self) {
+        self.docking.set_view_preferences(Preferences { views: self.views, cube: self.cube_visibility });
+    }
+
+    fn restore_view_preferences(&mut self) {
+        let preferences = self.docking.view_preferences();
+        self.views = preferences.views;
+        self.cube_visibility = preferences.cube;
+        self.viewport_configuration.cancel();
+    }
+
     fn persist_layout(&mut self) {
         if self.layout_storage_blocked {
             return;
         }
+        self.capture_view_preferences();
         self.profiles.capture(self.docking.encode(self.visibility()));
         let encoded = self.profiles.encode();
         if encoded != self.last_layout {
@@ -111,6 +126,7 @@ impl Workspace {
             maximized: false, scene: true, ribbon: false, commands: true,
             ribbon_ui: crate::ribbon::Ribbon::default(),
             track: true, views: ViewKind::ALL.map(ViewState::new), cube_visibility: CubeVisibility::Active,
+            viewport_configuration: Configuration::default(),
             frame: 0, playing: false, last_playback_time: None,
             explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
             coords: [0.0; 3], locale: Locale::default(), pending_action: None,
@@ -150,6 +166,7 @@ impl Workspace {
 
     fn apply_profile_layout(&mut self, docking: Docking, visible: [bool; 5]) {
         self.docking = docking;
+        self.restore_view_preferences();
         self.maximized = false;
         self.apply_visibility(visible);
         self.layout_generation = self.layout_generation.wrapping_add(1);
@@ -158,6 +175,7 @@ impl Workspace {
     }
 
     fn switch_profile(&mut self, index: usize) -> bool {
+        self.capture_view_preferences();
         let current = self.docking.encode(self.visibility());
         if let Some((docking, visible)) = self.profiles.activate(index, current) {
             self.apply_profile_layout(docking, visible);
@@ -212,6 +230,7 @@ impl Workspace {
                     let rename = unlocked && self.profiles.can_rename(&self.profile_name);
                     ui.horizontal_wrapped(|ui| {
                         if ui.add_enabled(create, egui::Button::new(locale.text("Create Workspace"))).clicked() {
+                            self.capture_view_preferences();
                             let current = self.docking.encode(self.visibility());
                             if self.profiles.create(&self.profile_name, current) {
                                 self.reset_profile_editor();
@@ -231,6 +250,7 @@ impl Workspace {
                         ui.label(locale.text("Delete active workspace and return to default?"));
                         ui.horizontal_wrapped(|ui| {
                             if ui.add_enabled(unlocked, egui::Button::new(locale.text("Delete"))).clicked() {
+                                self.capture_view_preferences();
                                 let current = self.docking.encode(self.visibility());
                                 if let Some((docking, visible)) = self.profiles.delete_active(&current) {
                                     self.apply_profile_layout(docking, visible);
@@ -269,10 +289,19 @@ impl Workspace {
 
     fn dispatch(&mut self, label: &'static str) {
         if !crate::menu_ui::enabled(label) { return; }
+        if let Some(tab) = Tab::for_action(label) {
+            self.viewport_configuration.open(tab, self.active_view, self.docking.viewport(),
+                Preferences { views: self.views, cube: self.cube_visibility });
+            self.pending_action = None;
+            return;
+        }
+        self.capture_view_preferences();
         let mut visible = self.visibility();
         let restore_geometry = !self.docking.locked() && matches!(label, "Restore Session Workspace" | "Restore Default Workspace");
         if self.docking.action(label, &mut visible) {
             if restore_geometry {
+                self.restore_view_preferences();
+                self.maximized = false;
                 self.layout_generation = self.layout_generation.wrapping_add(1);
             }
             self.apply_visibility(visible);
@@ -507,7 +536,7 @@ impl Workspace {
             ui.separator();
             for key in ["Disable Viewport", "SteeringWheels", "Create Preview", "Configure Viewports", "2D Pan Zoom Mode"] {
                 if ui.button(locale.text(key)).clicked() {
-                    self.pending(key);
+                    self.dispatch(key);
                     ui.close_menu();
                 }
             }
@@ -573,9 +602,11 @@ impl Workspace {
             theme::ACTIVE_BORDER
         };
         painter.rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(theme::VIEW_BORDER, border), egui::StrokeKind::Inside);
-        crate::viewport_preview::draw_axes(&painter, rect, kind.preview_index());
+        if self.views[index].axes {
+            crate::viewport_preview::draw_axes(&painter, rect, kind.preview_index());
+        }
         if let (true, Some(point)) = (
-            !self.dialogs.is_open() && !self.quad.is_open() && !self.search.open && response.secondary_clicked(),
+            !self.viewport_configuration.is_open() && !self.dialogs.is_open() && !self.quad.is_open() && !self.search.open && response.secondary_clicked(),
             response.interact_pointer_pos(),
         ) {
             let below_labels = point.y > rect.top() + theme::VIEW_MENU_HEIGHT;
@@ -887,7 +918,7 @@ impl Workspace {
 
     fn render(&mut self, ctx: &egui::Context) -> Rect {
         let locale = self.locale;
-        let menu_open = self.profile_manager_open || self.dialogs.is_open() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
+        let menu_open = self.viewport_configuration.is_open() || self.profile_manager_open || self.dialogs.is_open() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
         if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
             match self.dialogs.customization().pressed_action(ctx) {
                 Some("Search Commands") => self.search.open(ctx.pointer_hover_pos()),
@@ -1082,6 +1113,15 @@ impl Workspace {
         }
         self.dialogs.show(ctx, locale);
         self.show_profile_manager(ctx);
+        if let Some(draft) = self.viewport_configuration.show(ctx, locale, self.docking.locked()) {
+            if !self.docking.locked() && self.docking.viewport() != draft.layout {
+                self.docking.set_viewport(draft.layout);
+                self.maximized = false;
+            }
+            self.views = draft.preferences.views;
+            self.cube_visibility = draft.preferences.cube;
+            self.capture_view_preferences();
+        }
         if let Some([toolbar, ribbon, scene, commands, track]) = self.dialogs.take_visibility() {
             self.main_toolbar = toolbar;
             self.ribbon = ribbon;
@@ -1105,6 +1145,25 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn viewport_preferences_are_independent_across_profiles() {
+        let mut workspace = Workspace::initial();
+        let current = workspace.docking.encode(workspace.visibility());
+        assert!(workspace.profiles.create("Viewport test", current));
+        workspace.views[0].grid = false;
+        workspace.views[0].axes = false;
+        workspace.cube_visibility = CubeVisibility::All;
+        workspace.dispatch("Configure Viewports");
+        assert!(workspace.viewport_configuration.is_open());
+        assert!(workspace.switch_profile(0));
+        assert!(!workspace.viewport_configuration.is_open());
+        assert!(workspace.views[0].grid && workspace.views[0].axes);
+        assert_eq!(workspace.cube_visibility, CubeVisibility::Active);
+        assert!(workspace.switch_profile(1));
+        assert!(!workspace.views[0].grid && !workspace.views[0].axes);
+        assert_eq!(workspace.cube_visibility, CubeVisibility::All);
+    }
 
     #[test]
     fn switching_profiles_resets_docking_widget_ids_and_restores_layout() {

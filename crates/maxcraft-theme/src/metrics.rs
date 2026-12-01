@@ -272,3 +272,7 @@ mod tests {
 // Provisional viewport splitter metrics, in logical points.
 pub const VIEW_SPLITTER_WIDTH: f32 = 6.0;
 pub const VIEW_MIN_SIZE: f32 = 80.0;
+
+// Original layout thumbnails for the viewport configuration dialog.
+pub const VIEW_LAYOUT_THUMB_WIDTH: f32 = 96.0;
+pub const VIEW_LAYOUT_THUMB_HEIGHT: f32 = 60.0;

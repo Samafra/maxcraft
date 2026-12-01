@@ -197,12 +197,14 @@ pub(crate) struct Docking {
     dragging: Option<DockPanel>,
     viewport: crate::viewport_layout::ViewportLayout,
     saved_viewport: crate::viewport_layout::ViewportLayout,
+    view_preferences: crate::viewport_configuration::Preferences,
+    saved_view_preferences: crate::viewport_configuration::Preferences,
 }
 
 impl Docking {
     pub(crate) fn encode(&self, visible: [bool; 5]) -> String {
         let active = Layout { visible, ..self.layout };
-        format!("maxcraft-layout-v4;{};{};{};{};{}", active.encode(), self.saved.encode(), if self.locked { "1" } else { "0" }, self.viewport.encode(), self.saved_viewport.encode())
+        format!("maxcraft-layout-v5;{};{};{};{};{};{};{}", active.encode(), self.saved.encode(), if self.locked { "1" } else { "0" }, self.viewport.encode(), self.saved_viewport.encode(), self.view_preferences.encode(), self.saved_view_preferences.encode())
     }
 
     pub(crate) fn decode(value: &str) -> Option<(Self, [bool; 5])> {
@@ -212,6 +214,7 @@ impl Docking {
             "maxcraft-layout-v2" => 2,
             "maxcraft-layout-v3" => 3,
             "maxcraft-layout-v4" => 4,
+            "maxcraft-layout-v5" => 5,
             _ => return None,
         };
         let layout = Layout::decode(fields.next()?, version.min(3))?;
@@ -221,16 +224,31 @@ impl Docking {
             "1" => true,
             _ => return None,
         };
-        let (viewport, saved_viewport) = if version == 4 {
+        let (viewport, saved_viewport) = if version >= 4 {
             (crate::viewport_layout::ViewportLayout::decode(fields.next()?)?,
              crate::viewport_layout::ViewportLayout::decode(fields.next()?)?)
+        } else {
+            Default::default()
+        };
+        let (view_preferences, saved_view_preferences) = if version >= 5 {
+            (crate::viewport_configuration::Preferences::decode(fields.next()?)?,
+             crate::viewport_configuration::Preferences::decode(fields.next()?)?)
         } else {
             Default::default()
         };
         if fields.next().is_some() {
             return None;
         }
-        Some((Self { layout, saved, locked, dragging: None, viewport, saved_viewport }, layout.visible))
+        Some((Self { layout, saved, locked, dragging: None, viewport, saved_viewport, view_preferences, saved_view_preferences }, layout.visible))
+    }
+
+    pub(crate) fn view_preferences(&self) -> crate::viewport_configuration::Preferences {
+        self.view_preferences
+    }
+
+    // Display preferences are independent of the UI geometry lock.
+    pub(crate) fn set_view_preferences(&mut self, value: crate::viewport_configuration::Preferences) {
+        self.view_preferences = value;
     }
 
     pub(crate) fn viewport(&self) -> crate::viewport_layout::ViewportLayout {
@@ -347,6 +365,7 @@ impl Docking {
             "Save Session Workspace" => {
                 self.saved = Layout { visible: *visible, ..self.layout };
                 self.saved_viewport = self.viewport;
+                self.saved_view_preferences = self.view_preferences;
             }
             "Restore Session Workspace" | "Restore Default Workspace" => {
                 if !self.locked {
@@ -356,6 +375,7 @@ impl Docking {
                         Layout::default()
                     };
                     self.viewport = if key == "Restore Session Workspace" { self.saved_viewport } else { Default::default() };
+                    self.view_preferences = if key == "Restore Session Workspace" { self.saved_view_preferences } else { Default::default() };
                     *visible = self.layout.visible;
                 }
             }
@@ -411,6 +431,26 @@ impl Docking {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn viewport_preferences_migrate_and_restore() {
+        let mut d = Docking::default();
+        let mut visible = Layout::default().visible;
+        let encoded = d.encode(visible);
+        let old = encoded.rsplitn(3, ';').last().unwrap().replacen("maxcraft-layout-v5", "maxcraft-layout-v4", 1);
+        let (migrated, _) = Docking::decode(&old).unwrap();
+        assert_eq!(migrated.view_preferences(), crate::viewport_configuration::Preferences::default());
+        let mut prefs = d.view_preferences();
+        prefs.views[0].axes = false;
+        d.set_view_preferences(prefs);
+        d.action("Save Session Workspace", &mut visible);
+        d.action("Restore Default Workspace", &mut visible);
+        assert!(d.view_preferences().views[0].axes);
+        d.action("Restore Session Workspace", &mut visible);
+        assert_eq!(d.view_preferences(), prefs);
+        let (restored, _) = Docking::decode(&d.encode(visible)).unwrap();
+        assert_eq!(restored.view_preferences(), prefs);
+    }
 
     #[test]
     fn workspace_restores_saved_and_default_placements_and_visibility() {

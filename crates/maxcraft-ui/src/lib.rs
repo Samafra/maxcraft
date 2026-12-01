@@ -17,6 +17,7 @@ mod scene_explorer;
 mod settings_dialogs;
 mod script_editors;
 mod timeline;
+mod viewport_configuration;
 mod viewport_controls;
 mod viewport_preview;
 mod viewport_layout;

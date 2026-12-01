@@ -929,3 +929,9 @@ Three Viewports Right	Tres visores · derecha
 Three Viewports Top	Tres visores · superior
 Three Viewports Bottom	Tres visores · inferior
 Reset Viewport Dividers	Restablecer divisores de visores
+Show Viewport Axes	Mostrar ejes del visor
+View Type	Tipo de vista
+Home View	Vista inicial
+Viewport Slot	Posición del visor
+Reset View Settings	Restablecer ajustes de vista
+Viewport configuration affects previews only; no 3D rendering engine is active.	La configuración afecta a las vistas previas; no hay un motor de renderizado 3D activo.

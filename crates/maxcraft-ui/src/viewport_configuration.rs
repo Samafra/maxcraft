@@ -1,0 +1,316 @@
+//! Transactional viewport configuration and stable, validated workspace preferences.
+use crate::viewport_controls::{CubeVisibility, ViewKind, ViewState, PRESETS, SHADING};
+use crate::viewport_layout::{LayoutKind, ViewportLayout};
+use eframe::egui::{self, Stroke, Vec2};
+use maxcraft_i18n::Locale;
+use maxcraft_theme as theme;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Preferences {
+    pub(crate) views: [ViewState; 4],
+    pub(crate) cube: CubeVisibility,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            views: ViewKind::ALL.map(ViewState::new),
+            cube: CubeVisibility::Active,
+        }
+    }
+}
+
+impl Preferences {
+    // IDs are independent of translated text. Keep existing table order for compatibility.
+    pub(crate) fn encode(self) -> String {
+        let mut records = vec![match self.cube {
+            CubeVisibility::Hidden => "0",
+            CubeVisibility::Active => "1",
+            CubeVisibility::All => "2",
+        }.to_owned()];
+        for view in self.views {
+            let shading = SHADING.iter().position(|key| *key == view.shading).unwrap_or(0);
+            let preset = PRESETS.iter().position(|key| *key == view.preset).unwrap_or(0);
+            records.push(format!("{},{},{},{},{},{}", view.kind.preview_index(),
+                view.home.preview_index(), u8::from(view.grid), u8::from(view.axes), shading, preset));
+        }
+        records.join("|")
+    }
+
+    pub(crate) fn decode(value: &str) -> Option<Self> {
+        fn flag(value: &str) -> Option<bool> {
+            match value {
+                "0" => Some(false),
+                "1" => Some(true),
+                _ => None,
+            }
+        }
+        let mut records = value.split('|');
+        let cube = match records.next()? {
+            "0" => CubeVisibility::Hidden,
+            "1" => CubeVisibility::Active,
+            "2" => CubeVisibility::All,
+            _ => return None,
+        };
+        let mut views = ViewKind::ALL.map(ViewState::new);
+        for view in &mut views {
+            let mut fields = records.next()?.split(',');
+            let kind = *ViewKind::ALL.get(fields.next()?.parse::<usize>().ok()?)?;
+            let home = *ViewKind::ALL.get(fields.next()?.parse::<usize>().ok()?)?;
+            let grid = flag(fields.next()?)?;
+            let axes = flag(fields.next()?)?;
+            let shading = *SHADING.get(fields.next()?.parse::<usize>().ok()?)?;
+            let preset = *PRESETS.get(fields.next()?.parse::<usize>().ok()?)?;
+            if fields.next().is_some() {
+                return None;
+            }
+            *view = ViewState { kind, home, grid, axes, shading, preset };
+        }
+        if records.next().is_some() {
+            return None;
+        }
+        Some(Self { views, cube })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Tab {
+    #[default]
+    Layout,
+    PerView,
+    Style,
+    Performance,
+}
+
+impl Tab {
+    pub(crate) fn for_action(action: &str) -> Option<Self> {
+        match action {
+            "Configure Viewports" | "Layout" => Some(Self::Layout),
+            "Viewport Per-View Settings" => Some(Self::PerView),
+            "Visual Style" => Some(Self::Style),
+            "Display Performance" => Some(Self::Performance),
+            _ => None,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Layout => "Layout",
+            Self::PerView => "Viewport Per-View Settings",
+            Self::Style => "Visual Style",
+            Self::Performance => "Display Performance",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Draft {
+    pub(crate) layout: ViewportLayout,
+    pub(crate) preferences: Preferences,
+}
+
+#[derive(Default)]
+pub(crate) struct Configuration {
+    draft: Option<Draft>,
+    tab: Tab,
+    slot: usize,
+}
+
+impl Configuration {
+    pub(crate) fn is_open(&self) -> bool {
+        self.draft.is_some()
+    }
+
+    pub(crate) fn open(&mut self, tab: Tab, slot: usize, layout: ViewportLayout, preferences: Preferences) {
+        // Switching tabs via another menu must not discard an existing draft.
+        if self.draft.is_none() {
+            self.draft = Some(Draft { layout, preferences });
+            self.slot = slot.min(3);
+        }
+        self.tab = tab;
+    }
+
+    pub(crate) fn cancel(&mut self) {
+        self.draft = None;
+    }
+
+    fn layout_options(ui: &mut egui::Ui, locale: Locale, draft: &mut Draft, locked: bool) {
+        ui.add_enabled_ui(!locked, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for kind in LayoutKind::ALL {
+                    // Draw original geometry thumbnails rather than using proprietary artwork.
+                    ui.vertical(|ui| {
+                        let (rect, response) = ui.allocate_exact_size(
+                            Vec2::new(theme::VIEW_LAYOUT_THUMB_WIDTH, theme::VIEW_LAYOUT_THUMB_HEIGHT),
+                            egui::Sense::click(),
+                        );
+                        let preview = ViewportLayout::for_kind(kind);
+                        let painter = ui.painter_at(rect);
+                        for (index, region) in preview.regions(rect) {
+                            let background = if draft.preferences.views[index].kind == ViewKind::Perspective {
+                                theme::VIEW_PERSPECTIVE
+                            } else {
+                                theme::VIEW_ORTHOGRAPHIC
+                            };
+                            painter.rect_filled(region, 0.0, background);
+                            painter.rect_stroke(region, 0.0, Stroke::new(theme::VIEW_BORDER, theme::INACTIVE_BORDER), egui::StrokeKind::Inside);
+                        }
+                        if draft.layout.kind == kind || response.hovered() {
+                            painter.rect_stroke(rect, 0.0, Stroke::new(theme::VIEW_BORDER, theme::ACTIVE_BORDER), egui::StrokeKind::Inside);
+                        }
+                        let thumbnail_clicked = response.on_hover_text(locale.text(kind.key())).clicked();
+                        let label_clicked = ui.selectable_label(draft.layout.kind == kind, locale.text(kind.key())).clicked();
+                        if thumbnail_clicked || label_clicked {
+                            draft.layout.kind = kind;
+                        }
+                    });
+                }
+            });
+            if ui.button(locale.text("Reset Viewport Dividers")).clicked() {
+                draft.layout = draft.layout.reset_dividers();
+            }
+        });
+    }
+
+    fn choose_slot(ui: &mut egui::Ui, locale: Locale, slot: &mut usize) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(locale.text("Viewport Slot"));
+            for index in 0..4 {
+                ui.selectable_value(slot, index, (index + 1).to_string());
+            }
+        });
+    }
+
+    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale, locked: bool) -> Option<Draft> {
+        let mut draft = self.draft?;
+        if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.cancel();
+            return None;
+        }
+        let mut open = true;
+        let mut accept = false;
+        let mut cancel = false;
+        let screen = ctx.screen_rect().size();
+        egui::Window::new(locale.text("Viewport Configuration"))
+            .id(egui::Id::new("viewport_configuration"))
+            .open(&mut open)
+            .collapsible(false)
+            .constrain(true)
+            .min_size(theme::dialog_min_size(screen))
+            .max_size(theme::dialog_max_size(screen))
+            .default_width(theme::dialog_default_width(screen, theme::DIALOG_WIDTH))
+            .show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for tab in [Tab::Layout, Tab::PerView, Tab::Style, Tab::Performance] {
+                        ui.selectable_value(&mut self.tab, tab, locale.text(tab.key()));
+                    }
+                });
+                ui.separator();
+                let width = ui.available_width().max(1.0);
+                let height = theme::dialog_body_height(screen.y, ui.available_height());
+                egui::ScrollArea::both().max_width(width).max_height(height).show(ui, |ui| {
+                    ui.set_max_width(width);
+                    if self.tab == Tab::Layout {
+                        Self::layout_options(ui, locale, &mut draft, locked);
+                    } else {
+                        Self::choose_slot(ui, locale, &mut self.slot);
+                        let view = &mut draft.preferences.views[self.slot];
+                        match self.tab {
+                            Tab::PerView => {
+                                ui.label(locale.text("View Type"));
+                                egui::ComboBox::from_id_salt("view_type").selected_text(locale.text(view.kind.label())).show_ui(ui, |ui| {
+                                    for kind in ViewKind::ALL {
+                                        if ui.selectable_label(view.kind == kind, locale.text(kind.label())).clicked() {
+                                            view.set_kind(kind);
+                                        }
+                                    }
+                                });
+                                ui.label(locale.text("Home View"));
+                                egui::ComboBox::from_id_salt("home_view").selected_text(locale.text(view.home.label())).show_ui(ui, |ui| {
+                                    for kind in ViewKind::ALL {
+                                        ui.selectable_value(&mut view.home, kind, locale.text(kind.label()));
+                                    }
+                                });
+                                ui.checkbox(&mut view.grid, locale.text("Show Grids"));
+                                ui.checkbox(&mut view.axes, locale.text("Show Viewport Axes"));
+                                if ui.button(locale.text("Reset View Settings")).clicked() {
+                                    *view = ViewState::new(ViewKind::ALL[self.slot]);
+                                }
+                                ui.separator();
+                                ui.label(locale.text("Orientation Cube"));
+                                for (key, value) in [
+                                    ("Hide Orientation Cube", CubeVisibility::Hidden),
+                                    ("Show for Active View", CubeVisibility::Active),
+                                    ("Show for All Views", CubeVisibility::All),
+                                ] {
+                                    ui.radio_value(&mut draft.preferences.cube, value, locale.text(key));
+                                }
+                            }
+                            Tab::Style => {
+                                for key in SHADING {
+                                    ui.radio_value(&mut view.shading, *key, locale.text(key));
+                                }
+                            }
+                            Tab::Performance => {
+                                for key in PRESETS {
+                                    ui.radio_value(&mut view.preset, *key, locale.text(key));
+                                }
+                            }
+                            Tab::Layout => {}
+                        }
+                    }
+                    ui.weak(locale.text("Viewport configuration affects previews only; no 3D rendering engine is active."));
+                });
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    accept = ui.button(locale.text("OK")).clicked();
+                    cancel = ui.button(locale.text("Cancel")).clicked();
+                });
+            });
+        if accept {
+            self.cancel();
+            Some(draft)
+        } else if cancel || !open {
+            self.cancel();
+            None
+        } else {
+            self.draft = Some(draft);
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preferences_round_trip_and_reject_invalid_storage() {
+        let mut p = Preferences::default();
+        p.views[1].set_kind(ViewKind::Perspective);
+        p.views[1].home = ViewKind::Left;
+        p.views[1].grid = false;
+        p.views[1].axes = false;
+        p.views[1].shading = SHADING[2];
+        p.views[1].preset = PRESETS[2];
+        p.cube = CubeVisibility::All;
+        let encoded = p.encode();
+        assert_eq!(Preferences::decode(&encoded), Some(p));
+        assert!(Preferences::decode(&format!("{encoded}|extra")).is_none());
+        assert!(Preferences::decode(&encoded.replacen("2|", "9|", 1)).is_none());
+        assert!(Preferences::decode("1|0,0,1,1,0,0").is_none());
+    }
+
+    #[test]
+    fn draft_is_independent_and_cancel_discards_it() {
+        let original = Preferences::default();
+        let mut dialog = Configuration::default();
+        dialog.open(Tab::Layout, 0, ViewportLayout::default(), original);
+        dialog.draft.as_mut().unwrap().preferences.views[0].grid = false;
+        dialog.open(Tab::PerView, 1, ViewportLayout::default(), original);
+        assert!(!dialog.draft.unwrap().preferences.views[0].grid);
+        dialog.cancel();
+        assert!(!dialog.is_open());
+        assert!(original.views[0].grid);
+    }
+}
