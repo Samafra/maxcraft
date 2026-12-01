@@ -16,6 +16,46 @@ const FLYOUTS: &[(&str, &[&str])] = &[
     ("Render", &["Render Production", "Render Iterative", "ActiveShade"]),
 ];
 
+const MODES: &[&str] = &["Select", "Region", "Move", "Rotate", "Scale", "Select and Place", "Select and Manipulate"];
+
+/// Persistent subset of the existing toolbar state. No translated strings are stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SelectionTools {
+    pub(crate) mode: usize,
+    pub(crate) region: usize,
+    pub(crate) crossing: bool,
+    pub(crate) scale: usize,
+    pub(crate) center: usize,
+    pub(crate) coordinates: usize,
+    pub(crate) filter: usize,
+}
+
+impl Default for SelectionTools {
+    fn default() -> Self {
+        Self { mode: 0, region: 0, crossing: true, scale: 0, center: 0, coordinates: 0, filter: 0 }
+    }
+}
+
+impl SelectionTools {
+    pub(crate) fn encode(self) -> String {
+        format!("{},{},{},{},{},{},{}", self.mode, self.region, u8::from(self.crossing), self.scale,
+            self.center, self.coordinates, self.filter)
+    }
+
+    pub(crate) fn decode(value: &str) -> Option<Self> {
+        let fields = value.split(',').map(str::parse::<usize>).collect::<Result<Vec<_>, _>>().ok()?;
+        let [mode, region, crossing, scale, center, coordinates, filter] = fields.as_slice() else { return None; };
+        if *mode >= MODES.len() || *region >= FLYOUTS[0].1.len() || *crossing > 1
+            || *scale >= FLYOUTS[1].1.len() || *center >= FLYOUTS[3].1.len()
+            || *coordinates >= menus::COORDINATE_SYSTEMS.len() || *filter >= menus::SELECTION_FILTERS.len() { return None; }
+        Some(Self { mode: *mode, region: *region, crossing: *crossing == 1, scale: *scale,
+            center: *center, coordinates: *coordinates, filter: *filter })
+    }
+
+    pub(crate) fn mode_key(self) -> &'static str { MODES[self.mode] }
+    pub(crate) fn region_key(self) -> &'static str { FLYOUTS[0].1[self.region] }
+}
+
 pub(crate) struct Toolbar {
     mode: &'static str,
     filter: &'static str,
@@ -39,11 +79,32 @@ impl Default for Toolbar {
 }
 
 impl Toolbar {
+    pub(crate) fn selection_tools(&self) -> SelectionTools {
+        SelectionTools {
+            mode: MODES.iter().position(|key| *key == self.mode).unwrap_or(0),
+            region: self.choices[0], crossing: self.toggles[0], scale: self.choices[1],
+            center: self.choices[3],
+            coordinates: menus::COORDINATE_SYSTEMS.iter().position(|key| *key == self.coordinates).unwrap_or(0),
+            filter: menus::SELECTION_FILTERS.iter().position(|key| *key == self.filter).unwrap_or(0),
+        }
+    }
+
+    pub(crate) fn restore_selection_tools(&mut self, tools: SelectionTools) {
+        self.mode = MODES[tools.mode];
+        self.choices[0] = tools.region;
+        self.toggles[0] = tools.crossing;
+        self.choices[1] = tools.scale;
+        self.choices[3] = tools.center;
+        self.coordinates = menus::COORDINATE_SYSTEMS[tools.coordinates];
+        self.filter = menus::SELECTION_FILTERS[tools.filter];
+    }
+
     pub(crate) fn checked(&self, key: &str) -> Option<bool> {
         match key {
             "2D Snap" => Some(self.choices[4] == 0),
             "2.5D Snap" => Some(self.choices[4] == 1),
             "3D Snap" => Some(self.choices[4] == 2),
+            _ if FLYOUTS[0].1.contains(&key) => Some(FLYOUTS[0].1[self.choices[0]] == key),
             _ => TOGGLES.iter().position(|item| *item == key).map(|index| self.toggles[index]),
         }
     }
@@ -55,7 +116,12 @@ impl Toolbar {
             "2D Snap" => self.choices[4] = 0,
             "2.5D Snap" => self.choices[4] = 1,
             "3D Snap" => self.choices[4] = 2,
-            _ => return self.toggle(key),
+            _ => {
+                if let Some(index) = FLYOUTS[0].1.iter().position(|item| *item == key) {
+                    self.choices[0] = index;
+                    self.mode = "Region";
+                } else { return self.toggle(key); }
+            }
         }
         true
     }
@@ -179,6 +245,17 @@ impl Toolbar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selection_toolbar_round_trip() {
+        let mut toolbar = Toolbar::default();
+        let tools = SelectionTools { mode: 4, region: 3, crossing: false, center: 2, coordinates: 4, ..Default::default() };
+        toolbar.restore_selection_tools(tools);
+        assert_eq!(toolbar.selection_tools(), tools);
+        assert_eq!(SelectionTools::decode(&tools.encode()), Some(tools));
+        assert!(SelectionTools::decode("0,9,1,0,0,0,0").is_none());
+        assert!(SelectionTools::decode("0,0,2,0,0,0,0").is_none());
+    }
 
     #[test]
     fn toggle_states_are_independent() {

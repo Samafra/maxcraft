@@ -68,6 +68,7 @@ pub(crate) struct ViewState {
     pub(crate) home_screen: Pose,
     pub(crate) cube_reverse: bool,
     pub(crate) visual: crate::viewport_styles::Settings,
+    pub(crate) selection: crate::viewport_selection::Settings,
 }
 
 impl ViewState {
@@ -88,6 +89,7 @@ impl ViewState {
             home_screen: Pose::default(),
             cube_reverse: false,
             visual: Default::default(),
+            selection: Default::default(),
         }
     }
 

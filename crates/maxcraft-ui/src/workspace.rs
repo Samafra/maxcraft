@@ -31,6 +31,7 @@ pub struct Workspace {
     wheel_open: bool,
     view_history: [History; 4],
     region_start: Option<Pos2>,
+    selection_samples: [crate::viewport_selection::Sample; 4],
     frame: i32,
     playing: bool,
     last_playback_time: Option<f64>,
@@ -102,7 +103,7 @@ impl Workspace {
     }
 
     fn capture_view_preferences(&mut self) {
-        self.docking.set_view_preferences(Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode });
+        self.docking.set_view_preferences(Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools() });
     }
 
     fn restore_view_preferences(&mut self) {
@@ -110,6 +111,8 @@ impl Workspace {
         self.views = preferences.views;
         self.cube_visibility = preferences.cube;
         self.expert_mode = preferences.expert;
+        self.toolbar.restore_selection_tools(preferences.selection_tools);
+        self.selection_samples = Default::default();
         self.viewport_configuration.cancel();
         self.navigation_mode = Mode::default();
         self.wheel_open = false;
@@ -145,6 +148,7 @@ impl Workspace {
             wheel_open: false,
             view_history: Default::default(),
             region_start: None,
+            selection_samples: Default::default(),
             frame: 0, playing: false, last_playback_time: None,
             explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
             coords: [0.0; 3], locale: Locale::default(), pending_action: None,
@@ -309,7 +313,7 @@ impl Workspace {
         if !crate::menu_ui::enabled(label) { return; }
         if let Some(tab) = Tab::for_action(label) {
             self.viewport_configuration.open(tab, self.active_view, self.docking.viewport(),
-                Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode });
+                Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools() });
             self.pending_action = None;
             return;
         }
@@ -337,6 +341,7 @@ impl Workspace {
             return;
         }
         if self.toolbar.menu_action(label) {
+            if self.toolbar.selection_tools().region_key() == label { self.navigation_mode = Mode::None; self.region_start = None; }
             return;
         }
         match label {
@@ -345,10 +350,30 @@ impl Workspace {
                 self.profile_manager_open = true;
             }
             "Search Commands" => self.search.open(None),
-            "Select and Move" | "Move" => self.toolbar.select_mode("Move"),
-            "Select and Rotate" | "Rotate" => self.toolbar.select_mode("Rotate"),
-            "Select and Scale" | "Scale" => self.toolbar.select_mode("Scale"),
-            "Select" => self.toolbar.select_mode("Select"),
+            "Select and Move" | "Move" | "Select and Rotate" | "Rotate" | "Select and Scale" | "Scale" | "Select" => {
+                let mode = match label {
+                    "Select and Move" | "Move" => "Move",
+                    "Select and Rotate" | "Rotate" => "Rotate",
+                    "Select and Scale" | "Scale" => "Scale",
+                    _ => "Select",
+                };
+                self.toolbar.select_mode(mode);
+                self.navigation_mode = Mode::None;
+                self.region_start = None;
+            }
+            "Show Selection Sample" => {
+                let index = self.active_view;
+                self.views[index].selection.sample = !self.views[index].selection.sample;
+                self.selection_samples[index].cancel();
+            }
+            "Show Transform Gizmo" => {
+                let settings = &mut self.views[self.active_view].selection;
+                settings.gizmo = !settings.gizmo;
+            }
+            "Reset Selection Sample" => self.selection_samples[self.active_view] = Default::default(),
+            "Select All" | "Select None" | "Select Invert" if self.views[self.active_view].selection.sample => {
+                self.selection_samples[self.active_view].select_action(label, self.toolbar.selection_tools().filter);
+            }
             "Placement" => self.toolbar.select_mode("Select and Place"),
             key if crate::create_panel::primitive_group(key).is_some() => {
                 self.panel = 0;
@@ -480,6 +505,8 @@ impl Workspace {
                         "Track Bar" => Some(self.track),
                         "Show Grids" => Some(self.views[self.active_view].grid),
                         "Show Safe Frames" => Some(self.views[self.active_view].display.safe_frames),
+                        "Show Selection Sample" => Some(self.views[self.active_view].selection.sample),
+                        "Show Transform Gizmo" => Some(self.views[self.active_view].selection.gizmo),
                         "Show Style Sample" => Some(self.views[self.active_view].visual.show_sample),
                         "Show Shaded Material in Viewport" => Some(self.views[self.active_view].visual.materials && !self.views[self.active_view].visual.realistic_materials),
                         "Show Realistic Material in Viewport" => Some(self.views[self.active_view].visual.materials && self.views[self.active_view].visual.realistic_materials),
@@ -626,7 +653,8 @@ impl Workspace {
             });
             ui.checkbox(&mut self.views[index].grid, locale.text("Show Grids"));
             ui.checkbox(&mut self.views[index].display.safe_frames, locale.text("Show Safe Frames"));
-            for key in ["Configure Viewport Background", "Viewport Display", "Display Filters"] {
+            ui.checkbox(&mut self.views[index].selection.sample, locale.text("Show Selection Sample"));
+            for key in ["Configure Viewport Background", "Viewport Display", "Display Filters", "Selection and Gizmos"] {
                 if ui.button(locale.text(key)).clicked() {
                     self.dispatch(key);
                     ui.close_menu();
@@ -823,8 +851,19 @@ impl Workspace {
         if enabled && self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
             crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), preview_pose, display.grid_color());
         }
-        if enabled && self.views[index].visual.show_sample {
+        if enabled && self.views[index].visual.show_sample && !self.views[index].selection.sample {
             crate::viewport_styles::viewport_sample(&painter, rect, locale, self.views[index].shading, self.views[index].visual);
+        }
+        if enabled && self.views[index].selection.sample {
+            let tools = self.toolbar.selection_tools();
+            let (gizmo_enabled, gizmo_size) = self.dialogs.customization().gizmo_preferences();
+            let settings = &mut self.views[index].selection;
+            let sample = &mut self.selection_samples[index];
+            if sample.show(ui, rect, locale, settings, tools, ((gizmo_enabled, gizmo_size), interactive && mode == Mode::None && !self.wheel_open, index)) {
+                self.active_view = index;
+            }
+        } else {
+            self.selection_samples[index].cancel();
         }
         if enabled && display.safe_frames {
             crate::viewport_display::paint_safe_frames(&painter, rect);
@@ -1176,6 +1215,7 @@ impl Workspace {
             self.navigation_mode = Mode::None;
             self.wheel_open = false;
             self.region_start = None;
+            for sample in &mut self.selection_samples { sample.cancel(); }
         }
         let menu_open = self.viewport_configuration.is_open() || self.profile_manager_open || self.dialogs.is_open() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
         if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
@@ -1231,8 +1271,15 @@ impl Workspace {
             }
             ui.separator();
             if self.main_toolbar {
+                let previous = self.toolbar.selection_tools();
                 if let Some(action) = self.toolbar.show(ui, locale, self.scene, self.ribbon) {
                     self.dispatch(action);
+                }
+                let current = self.toolbar.selection_tools();
+                if previous.mode != current.mode || previous.region != current.region {
+                    self.navigation_mode = Mode::None;
+                    self.region_start = None;
+                    for sample in &mut self.selection_samples { sample.cancel(); }
                 }
             }
             if self.ribbon {
@@ -1397,6 +1444,8 @@ impl Workspace {
             self.views = draft.preferences.views;
             self.cube_visibility = draft.preferences.cube;
             self.expert_mode = draft.preferences.expert;
+            self.toolbar.restore_selection_tools(draft.preferences.selection_tools);
+            for sample in &mut self.selection_samples { sample.cancel(); }
             if self.expert_mode { self.docking.cancel_drag(); }
             self.capture_view_preferences();
         }

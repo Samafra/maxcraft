@@ -1,0 +1,387 @@
+//! Isolated UI selection playground. No scene, geometry engine or real object mutations.
+use crate::main_toolbar::SelectionTools;
+use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
+use maxcraft_i18n::Locale;
+use maxcraft_theme as theme;
+
+const AXES: [&str; 7] = ["X", "Y", "Z", "XY", "XZ", "YZ", "XYZ"];
+const MAX_POINTS: usize = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Settings {
+    pub(crate) sample: bool,
+    pub(crate) gizmo: bool,
+    axis: usize,
+}
+impl Default for Settings {
+    fn default() -> Self { Self { sample: false, gizmo: true, axis: 6 } }
+}
+impl Settings {
+    pub(crate) fn encode(self) -> String { format!("{},{},{}", u8::from(self.sample), u8::from(self.gizmo), self.axis) }
+    pub(crate) fn decode(value: &str) -> Option<Self> {
+        let fields = value.split(',').map(str::parse::<usize>).collect::<Result<Vec<_>, _>>().ok()?;
+        let [sample, gizmo, axis] = fields.as_slice() else { return None; };
+        if *sample > 1 || *gizmo > 1 || *axis >= AXES.len() { return None; }
+        Some(Self { sample: *sample == 1, gizmo: *gizmo == 1, axis: *axis })
+    }
+    pub(crate) fn ui(&mut self, ui: &mut egui::Ui, locale: Locale) {
+        ui.checkbox(&mut self.sample, locale.text("Show Selection Sample"));
+        ui.checkbox(&mut self.gizmo, locale.text("Show Transform Gizmo"));
+        ui.label(locale.text("Axis Constraint"));
+        ui.horizontal_wrapped(|ui| {
+            for (i,key) in AXES.iter().enumerate() {
+                ui.selectable_value(&mut self.axis, i, locale.text(key));
+            }
+        });
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Item {
+    center: Vec2,
+    angle: f32,
+    scale: Vec2,
+    category: usize,
+}
+impl Item {
+    fn bounds(self, area: Rect) -> Rect {
+        let points = self.points(area);
+        points.iter().fold(Rect::NOTHING, |r,p| r.union(Rect::from_min_max(*p,*p)))
+    }
+    fn points(self, area: Rect) -> [Pos2;4] {
+        let center = area.min + Vec2::new(area.width()*self.center.x,area.height()*self.center.y);
+        let size = area.width().min(area.height()) * 0.095;
+        let (sin,cos) = self.angle.sin_cos();
+        [Vec2::new(-1.0,-1.0),Vec2::new(1.0,-1.0),Vec2::new(1.0,1.0),Vec2::new(-1.0,1.0)].map(|p| {
+            let p = Vec2::new(p.x*self.scale.x,p.y*self.scale.y)*size;
+            center+Vec2::new(p.x*cos-p.y*sin,p.x*sin+p.y*cos)
+        })
+    }
+}
+
+struct Gesture {
+    start: Pos2,
+    points: Vec<Pos2>,
+    region: usize,
+    transform: bool,
+    original: [Item;3],
+    selected: u8,
+}
+
+pub(crate) struct Sample {
+    items: [Item;3],
+    selected: u8,
+    gesture: Option<Gesture>,
+}
+
+impl Default for Sample {
+    fn default() -> Self {
+        let item = |x,y,category| Item { center: Vec2::new(x,y), angle: 0.0, scale: Vec2::splat(1.0), category };
+        Self { items: [item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None }
+    }
+}
+
+// Convex rectangle/circle and polygon regions share one selection rule.
+// Use actual rotated sample corners for containment, and segment intersections for crossing.
+fn segment_intersects(a: Pos2,b: Pos2,c: Pos2,d: Pos2) -> bool {
+    let cross = |a: Pos2,b: Pos2,c: Pos2| (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+    let ab = Rect::from_two_pos(a,b);
+    let cd = Rect::from_two_pos(c,d);
+    ab.intersects(cd) && cross(a,b,c)*cross(a,b,d) <= 0.0 && cross(c,d,a)*cross(c,d,b) <= 0.0
+}
+fn inside_polygon(p: Pos2, polygon: &[Pos2]) -> bool {
+    if polygon.len()<3 { return false; }
+    let mut inside = false;
+    for i in 0..polygon.len() {
+        let a = polygon[i];
+        let b = polygon[(i+1)%polygon.len()];
+        if (a.y>p.y)!=(b.y>p.y) && p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x { inside = !inside; }
+    }
+    inside
+}
+fn distance_to_segment(p: Pos2,a: Pos2,b: Pos2) -> f32 {
+    let delta = b-a;
+    if delta.length_sq() <= f32::EPSILON { return p.distance(a); }
+    p.distance(a + delta*((p-a).dot(delta)/delta.length_sq()).clamp(0.0,1.0))
+}
+fn polygon_hit(points: &[Pos2], item: &[Pos2;4], crossing: bool) -> bool {
+    if points.len()<3 { return false; }
+    if !crossing { return item.iter().all(|p| inside_polygon(*p,points)) &&
+        !(0..points.len()).any(|i| (0..4).any(|j| segment_intersects(points[i],points[(i+1)%points.len()],item[j],item[(j+1)%4]))); }
+    item.iter().any(|p| inside_polygon(*p,points)) || points.iter().any(|p| inside_polygon(*p,item))
+        || (0..points.len()).any(|i| (0..4).any(|j| segment_intersects(points[i],points[(i+1)%points.len()],item[j],item[(j+1)%4])))
+}
+fn region_hit(gesture: &Gesture, item: [Pos2;4], crossing: bool) -> bool {
+    let end = *gesture.points.last().unwrap_or(&gesture.start);
+    match gesture.region {
+        0 => {
+            let r = Rect::from_two_pos(gesture.start,end);
+            polygon_hit(&[r.left_top(),r.right_top(),r.right_bottom(),r.left_bottom()],&item,crossing)
+        }
+        1 => {
+            let r = gesture.start.distance(end);
+            if crossing {
+                inside_polygon(gesture.start,&item) || (0..4).any(|i| distance_to_segment(gesture.start,item[i],item[(i+1)%4]) <= r)
+            } else { item.iter().all(|p| p.distance(gesture.start) <= r) }
+        }
+        4 => {
+            let hit = |p: Pos2| gesture.points.windows(2).any(|pair| distance_to_segment(p,pair[0],pair[1]) <= theme::GIZMO_PREVIEW_HIT);
+            if crossing { hit(item.iter().fold(Pos2::ZERO,|sum,p| sum+p.to_vec2()/4.0)) || item.iter().any(|p|hit(*p)) ||
+                gesture.points.iter().any(|p|inside_polygon(*p,&item)) }
+            else { item.iter().all(|p|hit(*p)) }
+        }
+        _ => polygon_hit(&gesture.points,&item,crossing),
+    }
+}
+fn basis(tools: SelectionTools, angle: f32) -> [Vec2;3] {
+    // Illustrative 2D reference frames; not real world/parent/grid matrices.
+    let rotation = match tools.coordinates { 4|5 => angle, 3 => -0.25, 6|7 => 0.35, 8 => 0.6, _ => 0.0 };
+    let (sin,cos) = rotation.sin_cos();
+    let axes = if tools.coordinates == 1 { [Vec2::X,Vec2::new(0.7,0.7),-Vec2::Y] }
+        else { [Vec2::new(1.0,0.28),Vec2::new(-1.0,0.40),-Vec2::Y] };
+    axes.map(|p| Vec2::new(p.x*cos-p.y*sin,p.x*sin+p.y*cos).normalized())
+}
+fn constrain(delta: Vec2, axis: usize, axes: [Vec2;3]) -> Vec2 {
+    if axis<3 { axes[axis]*delta.dot(axes[axis]) } else { delta }
+}
+fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axis: usize, delta: Vec2, area: Rect) {
+    let selected = gesture.selected;
+    let first = selected.trailing_zeros() as usize;
+    if first>=items.len() { return; }
+    let axes = basis(tools,gesture.original[first].angle);
+    let d = constrain(delta,axis,axes);
+    let motion = Vec2::new(d.x/area.width().max(1.0),d.y/area.height().max(1.0));
+    let center = match tools.center {
+        2 => Vec2::splat(0.5),
+        1 => gesture.original.iter().enumerate().filter(|(i,_)| selected & (1<<*i)!=0)
+            .fold(Vec2::ZERO,|sum,(_,item)|sum+item.center)/selected.count_ones() as f32,
+        _ => gesture.original[first].center,
+    };
+    for (i,item) in items.iter_mut().enumerate() {
+        if selected & (1<<i)==0 { continue; }
+        *item = gesture.original[i];
+        match tools.mode_key() {
+            "Move" => item.center += motion,
+            "Rotate" => {
+                let radians = (d.x-d.y)*0.012;
+                item.angle = (item.angle+radians).rem_euclid(std::f32::consts::TAU);
+                if tools.center!=0 {
+                    let relative = item.center-center;
+                    let (sin,cos) = radians.sin_cos();
+                    item.center = center+Vec2::new(relative.x*cos-relative.y*sin,relative.x*sin+relative.y*cos);
+                }
+            }
+            "Scale" => {
+                let factor = ((d.x-d.y)*0.009).clamp(-1.4,1.4).exp();
+                let factors = match tools.scale {
+                    1 if axis==2 || axis==5 => Vec2::new(1.0,factor),
+                    1 if axis==0 || axis==1 => Vec2::new(factor,1.0),
+                    2 => Vec2::new(factor,1.0/factor),
+                    _ => Vec2::splat(factor),
+                };
+                item.scale = Vec2::new((item.scale.x*factors.x).clamp(0.25,3.0),(item.scale.y*factors.y).clamp(0.25,3.0));
+                if tools.center!=0 {
+                    let offset = item.center-center;
+                    item.center = center+Vec2::new(offset.x*factors.x,offset.y*factors.y);
+                }
+            }
+            _ => {}
+        }
+        item.center.x = item.center.x.clamp(0.08,0.92);
+        item.center.y = item.center.y.clamp(0.08,0.92);
+    }
+}
+fn gizmo_origin(items: &[Item;3], selected: u8, area: Rect, center: usize) -> Option<Pos2> {
+    let first = selected.trailing_zeros() as usize;
+    let item = items.get(first)?;
+    Some(match center {
+        2 => area.center(),
+        1 => Pos2::ZERO + items.iter().enumerate().filter(|(i,_)|selected&(1<<*i)!=0)
+            .fold(Vec2::ZERO,|sum,(_,item)|sum+item.bounds(area).center().to_vec2())/selected.count_ones() as f32,
+        _ => item.bounds(area).center(),
+    })
+}
+fn gizmo_handles(origin: Pos2, axes: [Vec2;3], length: f32) -> [Pos2;7] {
+    [origin+axes[0]*length,origin+axes[1]*length,origin+axes[2]*length,
+        origin+(axes[0]+axes[1])*length*0.48,
+        origin+(axes[0]+axes[2])*length*0.48,
+        origin+(axes[1]+axes[2])*length*0.48,origin]
+}
+fn draw_gizmo(painter: &egui::Painter, origin: Pos2, axes: [Vec2;3], length: f32, tools: SelectionTools, axis: usize) {
+    let handles = gizmo_handles(origin,axes,length);
+    let colors = [theme::AXIS_X,theme::AXIS_YZ,theme::AXIS_Z];
+    let stroke = |i: usize| Stroke::new(theme::SELECTION_SAMPLE_STROKE,if axis==i { theme::SELECTION_PREVIEW_HIGHLIGHT } else { colors[i] });
+    for i in 0..3 {
+        if tools.mode_key()=="Rotate" {
+            let perpendicular = Vec2::new(-axes[i].y,axes[i].x);
+            let points = (0..=48).map(|j| {
+                let angle = j as f32*std::f32::consts::TAU/48.0;
+                origin+axes[i]*angle.cos()*length+perpendicular*angle.sin()*length*0.42
+            }).collect();
+            painter.add(egui::Shape::line(points,stroke(i)));
+        } else {
+            painter.line_segment([origin,handles[i]],stroke(i));
+            if tools.mode_key()=="Scale" {
+                painter.rect_filled(Rect::from_center_size(handles[i],Vec2::splat(7.0)),0.0,stroke(i).color);
+            } else {
+                let normal = Vec2::new(-axes[i].y,axes[i].x);
+                painter.add(egui::Shape::convex_polygon(vec![handles[i],handles[i]-axes[i]*8.0+normal*4.0,handles[i]-axes[i]*8.0-normal*4.0],stroke(i).color,Stroke::NONE));
+            }
+        }
+        painter.text(handles[i]+axes[i]*8.0,egui::Align2::CENTER_CENTER,AXES[i],egui::FontId::proportional(theme::SMALL_TEXT_SIZE),stroke(i).color);
+    }
+    for (i,handle) in handles.iter().enumerate().skip(3) {
+        painter.rect_stroke(Rect::from_center_size(*handle,Vec2::splat(8.0)),0.0,
+            Stroke::new(theme::SELECTION_SAMPLE_STROKE,if i==axis { theme::SELECTION_PREVIEW_HIGHLIGHT } else { theme::TEXT }),egui::StrokeKind::Inside);
+    }
+}
+
+impl Sample {
+    pub(crate) fn cancel(&mut self) {
+        if let Some(gesture) = self.gesture.take() {
+            if gesture.transform { self.items = gesture.original; }
+        }
+    }
+    fn allowed(&self, filter: usize) -> u8 {
+        self.items.iter().enumerate().fold(0,|mask,(i,item)| if filter==0 || filter==item.category { mask|(1<<i) } else { mask })
+    }
+    pub(crate) fn select_action(&mut self, action: &str, filter: usize) {
+        let allowed = self.allowed(filter);
+        self.selected = match action { "Select All" => allowed, "Select Invert" => !self.selected & allowed, _ => 0 };
+    }
+
+    // One bounded, non-scene playground per viewport. Navigation always wins.
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, viewport: Rect, locale: Locale, settings: &mut Settings,
+        tools: SelectionTools, interaction: ((bool,i32),bool,usize)) -> bool {
+        let (gizmo_preferences,interactive,index) = interaction;
+        let width = (viewport.width()*0.72).min(theme::SELECTION_SAMPLE_MAX);
+        let height = (viewport.height()*0.66).min(theme::SELECTION_SAMPLE_MAX*0.72);
+        if width<theme::SELECTION_SAMPLE_MIN || height<theme::SELECTION_SAMPLE_MIN*0.65 { self.cancel(); return false; }
+        let panel = Rect::from_center_size(viewport.center(),Vec2::new(width,height));
+        let area = Rect::from_min_max(panel.min+Vec2::new(8.0,24.0),panel.max-Vec2::new(8.0,24.0));
+        let painter = ui.painter_at(panel);
+        let response = ui.interact(area,ui.id().with(("selection_sample",index)),if interactive { egui::Sense::click_and_drag() } else { egui::Sense::hover() });
+        let allowed = self.allowed(tools.filter);
+        self.selected &= allowed;
+        let mode = tools.mode_key();
+        let transforming = matches!(mode,"Move"|"Rotate"|"Scale");
+        let gizmo = transforming && settings.gizmo && gizmo_preferences.0;
+        let length = theme::GIZMO_PREVIEW_LENGTH * (gizmo_preferences.1 as f32/100.0).clamp(0.25,2.0);
+        let first = self.selected.trailing_zeros() as usize;
+        let axes = basis(tools,self.items.get(first).map_or(0.0,|item|item.angle));
+        let origin = gizmo_origin(&self.items,self.selected,area,tools.center);
+        let hit_handle = |p: Pos2| {
+            if !gizmo { return None; }
+            let handles = gizmo_handles(origin?,axes,length);
+            handles.iter().enumerate().filter(|(_,handle)|p.distance(**handle)<=theme::GIZMO_PREVIEW_HIT)
+                .min_by(|(_,a),(_,b)|p.distance(**a).total_cmp(&p.distance(**b))).map(|(i,_)|i)
+        };
+        let items = self.items;
+        let hit_item = |p: Pos2| items.iter().enumerate().rev().find(|(i,item)|allowed&(1<<*i)!=0 && inside_polygon(p,&item.points(area))).map(|(i,_)|i);
+        if !interactive { self.cancel(); }
+        let mut activated = false;
+        if interactive && response.clicked_by(egui::PointerButton::Primary) {
+            if let Some(p) = response.interact_pointer_pos() {
+                if let Some(axis) = hit_handle(p) { settings.axis = axis; }
+                else if let Some(i) = hit_item(p) {
+                    if ui.input(|input|input.modifiers.ctrl || input.modifiers.command) { self.selected ^= 1<<i; }
+                    else { self.selected = 1<<i; }
+                } else { self.selected = 0; }
+                activated = true;
+            }
+        }
+        if interactive && response.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(p) = response.interact_pointer_pos() {
+                let start = p-ui.input(|input|input.pointer.delta());
+                let handle = hit_handle(start);
+                if let Some(axis) = handle { settings.axis = axis; }
+                let transform = gizmo && handle.is_some() && self.selected!=0;
+                self.gesture = Some(Gesture { start, points: vec![start], region: tools.region, transform, original: self.items, selected: self.selected });
+                activated = true;
+            }
+        }
+        if interactive && response.dragged_by(egui::PointerButton::Primary) {
+            if let (Some(gesture),Some(p)) = (&mut self.gesture,response.interact_pointer_pos()) {
+                let p = Pos2::new(p.x.clamp(area.left(),area.right()),p.y.clamp(area.top(),area.bottom()));
+                if gesture.transform { transform(&mut self.items,gesture,tools,settings.axis,p-gesture.start,area); }
+                else if gesture.points.len()<MAX_POINTS { gesture.points.push(p); }
+                else if let Some(last) = gesture.points.last_mut() { *last = p; }
+            }
+        }
+        if interactive && response.drag_stopped_by(egui::PointerButton::Primary) {
+            if let Some(mut gesture) = self.gesture.take() {
+                if !gesture.transform {
+                    if let Some(p) = ui.input(|input|input.pointer.latest_pos()) { gesture.points.push(Pos2::new(p.x.clamp(area.left(),area.right()),p.y.clamp(area.top(),area.bottom()))); }
+                    let mut selected = 0;
+                    for (i,item) in self.items.iter().enumerate() {
+                        if allowed&(1<<i)!=0 && region_hit(&gesture,item.points(area),tools.crossing) { selected |= 1<<i; }
+                    }
+                    self.selected = selected;
+                }
+            }
+        }
+        painter.rect_filled(panel,0.0,theme::VIEW_PERSPECTIVE);
+        painter.rect_stroke(panel,0.0,Stroke::new(theme::SELECTION_SAMPLE_STROKE,theme::SEPARATOR),egui::StrokeKind::Inside);
+        painter.text(panel.center_top()+Vec2::new(0.0,10.0),egui::Align2::CENTER_CENTER,locale.text("Selection Sample — No Scene Objects"),
+            egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::TEXT);
+        let hover = if interactive { response.hover_pos() } else { None };
+        for (i,item) in self.items.iter().enumerate() {
+            let points = item.points(area);
+            let selected = self.selected&(1<<i)!=0;
+            let hot = allowed&(1<<i)!=0 && hover.is_some_and(|p|inside_polygon(p,&points));
+            let color = if item.category==2 { theme::STYLE_WARM } else { theme::STYLE_BLUE };
+            let edge = if selected || hot { theme::SELECTION_PREVIEW_HIGHLIGHT } else { theme::STYLE_WIRE };
+            let fill = if allowed&(1<<i)!=0 { color.gamma_multiply(0.75) } else { color.gamma_multiply(0.30) };
+            painter.add(egui::Shape::convex_polygon(points.to_vec(),fill,Stroke::new(theme::SELECTION_SAMPLE_STROKE,edge)));
+        }
+        if gizmo {
+            if let Some(origin) = gizmo_origin(&self.items,self.selected,area,tools.center) {
+                let first = self.selected.trailing_zeros() as usize;
+                draw_gizmo(&painter,origin,basis(tools,self.items[first].angle),length,tools,settings.axis);
+            }
+        }
+        if let Some(gesture) = &self.gesture {
+            if !gesture.transform {
+                let stroke = Stroke::new(theme::SELECTION_SAMPLE_STROKE,theme::SELECTION_PREVIEW_HIGHLIGHT);
+                let end = *gesture.points.last().unwrap_or(&gesture.start);
+                match gesture.region {
+                    0 => { let r=Rect::from_two_pos(gesture.start,end); painter.rect_filled(r,0.0,theme::SELECTION_PREVIEW_FILL); painter.rect_stroke(r,0.0,stroke,egui::StrokeKind::Inside); }
+                    1 => { painter.circle(gesture.start,gesture.start.distance(end),theme::SELECTION_PREVIEW_FILL,stroke); }
+                    4 => { painter.add(egui::Shape::line(gesture.points.clone(),Stroke::new(theme::GIZMO_PREVIEW_HIT*2.0,theme::SELECTION_PREVIEW_FILL))); }
+                    _ => { painter.add(egui::Shape::closed_line(gesture.points.clone(),stroke)); }
+                }
+            }
+        }
+        let info = if interactive { format!("{}: {} · {} · {}",locale.text("Selected Samples"),self.selected.count_ones(),locale.text(if tools.crossing {"Crossing"} else {"Window"}),AXES[settings.axis]) }
+            else { locale.text("Navigation takes priority").to_owned() };
+        painter.text(panel.center_bottom()-Vec2::new(0.0,10.0),egui::Align2::CENTER_CENTER,info,egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::TEXT);
+        activated
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn window_and_crossing_differ() {
+        let item = [Pos2::new(2.0,2.0),Pos2::new(8.0,2.0),Pos2::new(8.0,8.0),Pos2::new(2.0,8.0)];
+        let region = [Pos2::ZERO,Pos2::new(5.0,0.0),Pos2::new(5.0,5.0),Pos2::new(0.0,5.0)];
+        assert!(polygon_hit(&region,&item,true));
+        assert!(!polygon_hit(&region,&item,false));
+        let region = [Pos2::ZERO,Pos2::new(10.0,0.0),Pos2::new(10.0,10.0),Pos2::new(0.0,10.0)];
+        assert!(polygon_hit(&region,&item,false));
+    }
+    #[test]
+    fn selection_settings_and_axis_constraints() {
+        let s = Settings { sample: true, axis: 2, ..Default::default() };
+        assert_eq!(Settings::decode(&s.encode()),Some(s));
+        assert!(Settings::decode("1,1,9").is_none());
+        let delta = Vec2::new(10.0,20.0);
+        assert_eq!(constrain(delta,0,[Vec2::X,Vec2::Y,-Vec2::Y]),Vec2::new(10.0,0.0));
+        let mut sample = Sample::default();
+        sample.select_action("Select All",1);
+        assert_eq!(sample.selected.count_ones(),2);
+        sample.select_action("Select Invert",1);
+        assert_eq!(sample.selected,0);
+    }
+}

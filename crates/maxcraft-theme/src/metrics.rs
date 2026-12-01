@@ -298,3 +298,10 @@ pub const STYLE_SAMPLE_WIDTH: f32 = 300.0;
 pub const STYLE_SAMPLE_HEIGHT: f32 = 154.0;
 pub const STYLE_SAMPLE_MIN: f32 = 120.0;
 pub const STYLE_SAMPLE_STROKE: f32 = 1.25;
+
+// UI-only selection playground and gizmo dimensions.
+pub const SELECTION_SAMPLE_MIN: f32 = 170.0;
+pub const SELECTION_SAMPLE_MAX: f32 = 420.0;
+pub const GIZMO_PREVIEW_LENGTH: f32 = 42.0;
+pub const GIZMO_PREVIEW_HIT: f32 = 7.0;
+pub const SELECTION_SAMPLE_STROKE: f32 = 1.5;

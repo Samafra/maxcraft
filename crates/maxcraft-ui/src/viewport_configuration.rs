@@ -13,6 +13,7 @@ pub(crate) struct Preferences {
     pub(crate) views: [ViewState; 4],
     pub(crate) cube: CubeVisibility,
     pub(crate) expert: bool,
+    pub(crate) selection_tools: crate::main_toolbar::SelectionTools,
 }
 
 impl Default for Preferences {
@@ -21,6 +22,7 @@ impl Default for Preferences {
             views: ViewKind::ALL.map(ViewState::new),
             cube: CubeVisibility::Active,
             expert: false,
+            selection_tools: Default::default(),
         }
     }
 }
@@ -37,10 +39,11 @@ impl Preferences {
             let shading = SHADING.iter().position(|key| *key == view.shading).unwrap_or(0);
             let preset = PRESETS.iter().position(|key| *key == view.preset).unwrap_or(0);
             let saved = view.saved.map_or_else(|| "-".to_owned(), Snapshot::encode);
-            records.push(format!("{},{},{},{},{},{}~{}~{}~{}~{},{},{},{},{}~{}", view.kind.preview_index(),
-                view.home.preview_index(), u8::from(view.grid), u8::from(view.axes), shading, preset, view.pose.encode(), saved, view.display.encode(), u8::from(view.screen_mode), u8::from(view.cube_reverse), view.screen_pose.encode().replace(',', "/"), view.home_pose.encode().replace(',', "/"), view.home_screen.encode().replace(',', "/"), view.visual.encode()));
+            records.push(format!("{},{},{},{},{},{}~{}~{}~{}~{},{},{},{},{}~{}~{}", view.kind.preview_index(),
+                view.home.preview_index(), u8::from(view.grid), u8::from(view.axes), shading, preset, view.pose.encode(), saved, view.display.encode(), u8::from(view.screen_mode), u8::from(view.cube_reverse), view.screen_pose.encode().replace(',', "/"), view.home_pose.encode().replace(',', "/"), view.home_screen.encode().replace(',', "/"), view.visual.encode(), view.selection.encode()));
         }
         records.push(u8::from(self.expert).to_string());
+        records.push(self.selection_tools.encode());
         records.join("|")
     }
 
@@ -73,7 +76,7 @@ impl Preferences {
                 return None;
             }
             // Legacy v5 records have no navigation suffix.
-            let (pose, saved, display, tools, visual) = if let Some(value) = parts.next() {
+            let (pose, saved, display, tools, visual, selection) = if let Some(value) = parts.next() {
                 let pose = Pose::decode(value)?;
                 let saved = match parts.next()? {
                     "-" => None,
@@ -88,10 +91,14 @@ impl Preferences {
                     Some(value) => VisualSettings::decode(value)?,
                     None => VisualSettings::default(),
                 };
+                let selection = match parts.next() {
+                    Some(value) => crate::viewport_selection::Settings::decode(value)?,
+                    None => Default::default(),
+                };
                 if parts.next().is_some() { return None; }
-                (pose, saved, display, tools, visual)
+                (pose, saved, display, tools, visual, selection)
             } else {
-                (Pose::default(), None, DisplaySettings::default(), None, VisualSettings::default())
+                (Pose::default(), None, DisplaySettings::default(), None, VisualSettings::default(), Default::default())
             };
             let (screen_mode, cube_reverse, screen_pose, home_pose, home_screen) = if let Some(tools) = tools {
                 let mut fields = tools.split(',');
@@ -105,16 +112,18 @@ impl Preferences {
             } else {
                 (false, false, Pose::default(), Pose::default(), Pose::default())
             };
-            *view = ViewState { kind, home, grid, axes, shading, preset, pose, saved, display, screen_mode, screen_pose, home_pose, home_screen, cube_reverse, visual };
+            *view = ViewState { kind, home, grid, axes, shading, preset, pose, saved, display, screen_mode, screen_pose, home_pose, home_screen, cube_reverse, visual, selection };
         }
         let expert = match records.next() {
             Some(value) => flag(value)?,
             None => false,
         };
-        if records.next().is_some() {
-            return None;
-        }
-        Some(Self { views, cube, expert })
+        let selection_tools = match records.next() {
+            Some(value) => crate::main_toolbar::SelectionTools::decode(value)?,
+            None => Default::default(),
+        };
+        if records.next().is_some() { return None; }
+        Some(Self { views, cube, expert, selection_tools })
     }
 }
 
@@ -128,6 +137,7 @@ pub(crate) enum Tab {
     Background,
     Display,
     Filters,
+    Selection,
 }
 
 impl Tab {
@@ -140,6 +150,7 @@ impl Tab {
             "Configure Viewport Background" => Some(Self::Background),
             "Viewport Display" => Some(Self::Display),
             "Display Filters" => Some(Self::Filters),
+            "Selection and Gizmos" => Some(Self::Selection),
             _ => None,
         }
     }
@@ -153,6 +164,7 @@ impl Tab {
             Self::Background => "Viewport Background",
             Self::Display => "Viewport Display",
             Self::Filters => "Display Filters",
+            Self::Selection => "Selection and Gizmos",
         }
     }
 }
@@ -258,7 +270,7 @@ impl Configuration {
             .default_width(theme::dialog_default_width(screen, theme::DIALOG_WIDTH))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    for tab in [Tab::Layout, Tab::PerView, Tab::Style, Tab::Performance, Tab::Background, Tab::Display, Tab::Filters] {
+                    for tab in [Tab::Layout, Tab::PerView, Tab::Style, Tab::Performance, Tab::Background, Tab::Display, Tab::Filters, Tab::Selection] {
                         ui.selectable_value(&mut self.tab, tab, locale.text(tab.key()));
                     }
                 });
@@ -333,6 +345,7 @@ impl Configuration {
                                 self.image_import.show(ui, locale, &mut view.display, images);
                             }
                             Tab::Display => view.display.display_ui(ui, locale),
+                            Tab::Selection => view.selection.ui(ui, locale),
                             Tab::Layout => {}
                         }
                     }
@@ -436,6 +449,22 @@ mod tests {
         assert_eq!(Preferences::decode(&p.encode()), Some(p));
         assert_eq!(p.views[0], defaults.views[0]);
         assert_eq!(p.views[2], defaults.views[2]);
+    }
+
+    #[test]
+    fn selection_preferences_round_trip_and_v10_migration() {
+        let defaults = Preferences::default();
+        let old = defaults.encode().split('|').take(6).enumerate().map(|(i, part)| {
+            if (1..=4).contains(&i) { part.rsplit_once('~').unwrap().0.to_owned() }
+            else { part.to_owned() }
+        }).collect::<Vec<_>>().join("|");
+        assert_eq!(Preferences::decode(&old), Some(defaults));
+        let mut p = defaults;
+        p.views[1].selection.sample = true;
+        p.views[1].selection.gizmo = false;
+        p.selection_tools.region = 3;
+        assert_eq!(Preferences::decode(&p.encode()), Some(p));
+        assert_eq!(p.views[0], defaults.views[0]);
     }
 
     #[test]

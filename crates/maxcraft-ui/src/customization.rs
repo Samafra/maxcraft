@@ -114,6 +114,10 @@ impl Customization {
         true
     }
 
+    pub(crate) fn gizmo_preferences(&self) -> (bool, i32) {
+        (self.gizmo_enabled, self.gizmo_size)
+    }
+
     pub(crate) fn menu_visible(&self, key: &str) -> bool {
         key == "Customize" || !self.hidden_menus.contains(&key)
     }

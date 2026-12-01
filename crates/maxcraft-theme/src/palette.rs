@@ -80,3 +80,7 @@ pub const STYLE_PASTEL: Color32 = Color32::from_rgb(191, 176, 202);
 pub const STYLE_WIRE: Color32 = Color32::from_rgb(210, 222, 230);
 pub const STYLE_SHADOW: Color32 = Color32::from_black_alpha(110);
 pub const STYLE_AO: Color32 = Color32::from_black_alpha(75);
+
+// Original selection preview palette.
+pub const SELECTION_PREVIEW_FILL: Color32 = Color32::from_rgba_premultiplied(25, 45, 59, 90);
+pub const SELECTION_PREVIEW_HIGHLIGHT: Color32 = Color32::from_rgb(243, 217, 115);
