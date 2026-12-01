@@ -309,6 +309,18 @@ mod tests {
     }
 
     #[test]
+    fn navigation_shortcuts_are_unique_and_localized() {
+        let c = Customization::default();
+        for (action, chord) in [("Zoom", "Alt+Z"), ("Pan View", "Alt+P"), ("Orbit", "Alt+O"), ("Home", "Alt+H"), ("2D Pan Zoom Mode", "Alt+N"), ("SteeringWheels", "Alt+S"), ("Zoom Extents", "Alt+E")] {
+            assert_eq!(c.shortcut(action), chord);
+            assert!(Locale::Es.has_translation(action));
+        }
+        for (i, chord) in DEFAULT_KEYS.iter().enumerate() {
+            assert!(DEFAULT_KEYS.iter().skip(i + 1).all(|other| other != chord));
+        }
+    }
+
+    #[test]
     fn alt_and_plain_keys_are_distinct() {
         assert!(matches_chord(egui::Modifiers::NONE, false));
         assert!(!matches_chord(egui::Modifiers::NONE, true));

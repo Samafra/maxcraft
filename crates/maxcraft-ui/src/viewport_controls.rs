@@ -168,11 +168,11 @@ const EDGES: [(usize, usize); 9] = [
 
 fn cube_vertices(origin: Pos2, size: f32) -> [Pos2; 7] {
     let [top, right, left] = faces(origin, size);
-    [top[0], top[1], top[2], top[3], left[1], right[3], right[2]]
+    [top[0], top[1], top[2], top[3], left[3], right[3], right[2]]
 }
 
 fn edge_points(vertices: &[Pos2; 7]) -> [Pos2; 9] {
-    EDGES.map(|(a, b)| vertices[a].lerp(vertices[b], 0.5))
+    EDGES.map(|(a, b)| vertices[a] + (vertices[b] - vertices[a]) * 0.5)
 }
 
 fn snap_direction(state: &mut ViewState, direction: [i32; 3]) {
@@ -307,6 +307,10 @@ mod tests {
     fn cube_complementary_targets_are_distinct() {
         let vertices = cube_vertices(Pos2::ZERO, 66.0);
         let edges = edge_points(&vertices);
+        for (i, a) in vertices.iter().enumerate() {
+            assert!(vertices.iter().skip(i + 1).all(|b| a.distance(*b) > 1.0));
+            assert!(edges.iter().all(|b| a.distance(*b) > 1.0));
+        }
         for (i, a) in edges.iter().enumerate() {
             assert!(edges.iter().skip(i + 1).all(|b| a.distance(*b) > 1.0));
         }

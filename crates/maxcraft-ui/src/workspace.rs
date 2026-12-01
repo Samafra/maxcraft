@@ -863,7 +863,7 @@ impl Workspace {
                     egui::Align2::LEFT_BOTTOM, locale.text(label), egui::FontId::proportional(theme::VIEW_LABEL_SIZE), theme::SAFE_FRAME_COLOR);
             }
             if self.wheel_open {
-                if let Some(action) = crate::viewport_tools::wheel(ui, rect, index, locale, mode) {
+                if let Some(action) = crate::viewport_tools::wheel(ui, rect, index, locale, mode, kind == ViewKind::Perspective) {
                     if action == "Close" { self.wheel_open = false; } else { self.dispatch(action); }
                 }
             }

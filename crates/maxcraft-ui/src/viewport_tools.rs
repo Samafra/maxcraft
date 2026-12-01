@@ -17,20 +17,29 @@ fn sector(delta: Vec2, radius: f32) -> Option<usize> {
     Some(((delta.y.atan2(delta.x) / step).round() as i32).rem_euclid(ACTIONS.len() as i32) as usize)
 }
 
-pub(crate) fn wheel(ui: &mut egui::Ui, viewport: Rect, index: usize, locale: Locale, mode: Mode) -> Option<&'static str> {
+pub(crate) fn wheel(ui: &mut egui::Ui, viewport: Rect, index: usize, locale: Locale, mode: Mode, perspective: bool) -> Option<&'static str> {
     let radius = theme::STEERING_RADIUS;
     if viewport.width() < radius * 2.0 + theme::CUBE_MARGIN * 2.0 || viewport.height() < radius * 2.0 + theme::VIEW_MENU_HEIGHT {
         return None;
     }
-    let center = viewport.right_bottom() - Vec2::splat(radius + theme::CUBE_MARGIN);
-    let bounds = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
+    let mut center = viewport.right_bottom() - Vec2::splat(radius + theme::CUBE_MARGIN);
+    let mut bounds = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
+    // Keep the wheel away from the orientation cube on shorter viewports.
+    let cube = crate::viewport_controls::cube_bounds(viewport);
+    if bounds.intersects(cube) {
+        center.x = cube.left() - radius - theme::CUBE_MARGIN;
+        bounds = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
+        if !viewport.contains(bounds.min) || !viewport.contains(bounds.max) { return None; }
+    }
+    let mut actions = ACTIONS;
+    if !perspective { actions[7] = ("Zoom Region", "Wheel Region"); }
     let response = ui.interact(bounds, ui.id().with(("steering_wheel", index)), egui::Sense::click());
     let hover = response.hover_pos().map(|pos| pos - center);
     let hot = hover.and_then(|delta| sector(delta, radius));
     let painter = ui.painter_at(viewport);
     let step = std::f32::consts::TAU / ACTIONS.len() as f32;
     let point = |angle: f32, r: f32| -> Pos2 { center + Vec2::new(angle.cos(), angle.sin()) * r };
-    for (i, (action, label)) in ACTIONS.iter().enumerate() {
+    for (i, (action, label)) in actions.iter().enumerate() {
         let angle = i as f32 * step;
         let a = angle - step * 0.5;
         let b = angle + step * 0.5;
@@ -56,7 +65,7 @@ pub(crate) fn wheel(ui: &mut egui::Ui, viewport: Rect, index: usize, locale: Loc
     if !response.clicked() { return None; }
     let delta = response.interact_pointer_pos()? - center;
     if delta.length() < theme::STEERING_HUB { return Some("Close"); }
-    sector(delta, radius).map(|i| ACTIONS[i].0)
+    sector(delta, radius).map(|i| actions[i].0)
 }
 
 #[cfg(test)]
