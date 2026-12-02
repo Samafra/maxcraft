@@ -1,5 +1,5 @@
 //! Search the existing menu inventory without introducing an engine.
-use crate::{menu_ui, menus::{self, Entry}};
+use crate::menus::{self, Entry};
 use eframe::egui::{self, Pos2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
@@ -64,7 +64,7 @@ impl Search {
         self.selected = 0;
     }
 
-    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale, sample_selected: bool) -> Option<&'static str> {
+    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale, enabled: impl Fn(&str)->bool) -> Option<&'static str> {
         if !self.open {
             return None;
         }
@@ -106,10 +106,7 @@ impl Search {
             } else {
                 results(locale, &self.query)
             };
-            let entries: Vec<_> = entries.into_iter().filter(|entry| {
-                if crate::viewport_operations::Tool::for_action(entry.key).is_some() { sample_selected }
-                else { menu_ui::enabled(entry.key) }
-            }).collect();
+            let entries: Vec<_> = entries.into_iter().filter(|entry| enabled(entry.key)).collect();
             if entries.is_empty() {
                 ui.weak(locale.text(if self.query.trim().is_empty() { "Type to search" } else { "No matching commands" }));
                 return;

@@ -317,3 +317,6 @@ pub const REFERENCE_AXIS_LENGTH: f32 = 32.0;
 pub const OPERATIONS_PREVIEW_WIDTH: f32 = 360.0;
 pub const OPERATIONS_PREVIEW_HEIGHT: f32 = 180.0;
 pub const OPERATIONS_SCROLL_HEIGHT: f32 = 460.0;
+
+// Bounded sample hierarchy indentation.
+pub const SAMPLE_HIERARCHY_INDENT: f32 = 8.0;

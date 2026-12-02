@@ -79,6 +79,8 @@ impl Default for Toolbar {
 }
 
 impl Toolbar {
+    pub(crate) fn selection_name(&self)->&str{&self.selection_name}
+
     pub(crate) fn snap_tools(&self) -> crate::viewport_precision::SnapTools {
         crate::viewport_precision::SnapTools { mode: self.choices[4], position: self.toggles[2], angle: self.toggles[3], percent: self.toggles[4], spinner: self.toggles[5] }
     }
@@ -151,7 +153,7 @@ impl Toolbar {
         self.mode = key;
     }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, scene: bool, ribbon: bool) -> Option<&'static str> {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, scene: bool, ribbon: bool, enabled:impl Fn(&str)->bool) -> Option<&'static str> {
         let mut action = None;
         egui::ScrollArea::horizontal()
             .id_salt("main_toolbar_scroll")
@@ -168,7 +170,9 @@ impl Toolbar {
                         || (key == "Ribbon" && ribbon);
                     let flyout = FLYOUTS.iter().position(|(item, _)| *item == key);
                     let label = flyout.map_or(key, |index| FLYOUTS[index].1[self.choices[index]]);
-                    let response = icons::button(ui, key, locale.text(label), active, Vec2::splat(theme::TOOL_BUTTON_SIZE));
+                    let response = if crate::sample_objects::Objects::managed(key) || crate::viewport_operations::Tool::for_action(label).is_some(){
+                        ui.add_enabled_ui(enabled(label),|ui|icons::button(ui,key,locale.text(label),active,Vec2::splat(theme::TOOL_BUTTON_SIZE))).inner
+                    }else{icons::button(ui,key,locale.text(label),active,Vec2::splat(theme::TOOL_BUTTON_SIZE))};
                     if response.clicked() {
                         if mode {
                             self.mode = key;

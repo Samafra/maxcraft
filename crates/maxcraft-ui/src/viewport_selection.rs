@@ -38,7 +38,7 @@ impl Settings {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Item {
     pub(crate) center: Vec2,
     pub(crate) angle: f32,
@@ -69,10 +69,21 @@ struct Gesture {
     transform: bool,
     original: Vec<Item>,
     selected: u64,
+    visible: u64,
+}
+
+#[derive(Clone, PartialEq)]
+struct ObjectSnapshot {
+    items: Vec<Item>,
+    selected: u64,
+    objects: crate::sample_objects::Objects,
 }
 
 pub(crate) struct Sample {
     items: Vec<Item>,
+    objects: crate::sample_objects::Objects,
+    undo: Vec<ObjectSnapshot>,
+    redo: Vec<ObjectSnapshot>,
     selected: u64,
     gesture: Option<Gesture>,
     fence: Vec<Pos2>,
@@ -83,7 +94,9 @@ pub(crate) struct Sample {
 impl Default for Sample {
     fn default() -> Self {
         let item = |x,y,category| Item { center: Vec2::new(x,y), angle: 0.0, scale: Vec2::splat(1.0), category, clone_kind: Default::default() };
-        Self { items: vec![item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None, fence: Vec::new(), fence_area: None, snap_marker: None }
+        let mut objects=crate::sample_objects::Objects::default();
+        objects.sync(3);
+        Self { objects, undo: Vec::new(), redo: Vec::new(), items: vec![item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None, fence: Vec::new(), fence_area: None, snap_marker: None }
     }
 }
 
@@ -174,7 +187,7 @@ fn transform(items: &mut [Item], gesture: &Gesture, tools: SelectionTools, axis:
         // 2.5D/3D expose projected features as well as local grid targets.
         if snaps.mode != 0 {
             for (i,item) in gesture.original.iter().enumerate() {
-                if selected & (1<<i) != 0 { continue; }
+                if selected & (1<<i) != 0 || gesture.visible & (1<<i)==0 { continue; }
                 let corners = item.points(area);
                 let center = item.bounds(area).center();
                 for j in 0..4 {
@@ -329,6 +342,67 @@ pub(crate) struct Interaction {
 }
 
 impl Sample {
+    fn snapshot(&self) -> ObjectSnapshot {
+        ObjectSnapshot { items:self.items.clone(), selected:self.selected, objects:self.objects.clone() }
+    }
+    fn record(&mut self, before:ObjectSnapshot) {
+        if self.snapshot()==before {return;}
+        if self.undo.len()>=32 {self.undo.remove(0);}
+        self.undo.push(before);
+        self.redo.clear();
+    }
+    fn restore(&mut self, snapshot:ObjectSnapshot) {
+        self.items=snapshot.items;self.selected=snapshot.selected;self.objects=snapshot.objects;
+    }
+    pub(crate) fn management_enabled(&self,key:&str)->bool {
+        match key {
+            "Undo"=>!self.undo.is_empty(),
+            "Redo"=>!self.redo.is_empty(),
+            _=>self.objects.enabled(key,self.selected),
+        }
+    }
+    pub(crate) fn management_action(&mut self,key:&str,filter:usize) {
+        self.cancel();
+        if key=="Undo" || key=="Redo" {
+            let current=self.snapshot();
+            let next=if key=="Undo" {self.undo.pop()}else{self.redo.pop()};
+            if let Some(next)=next{
+                if key=="Undo"{self.redo.push(current);}else{self.undo.push(current);}
+                self.restore(next);
+                self.selected &= self.allowed(filter);
+            }
+            return;
+        }
+        let before=self.snapshot();
+        self.objects.immediate(key,self.selected);
+        let allowed=self.allowed(filter);
+        self.selected=self.objects.expand(self.selected,allowed);
+        self.record(before);
+    }
+    pub(crate) fn management_draft(&mut self,key:&'static str,index:usize,name:String)->crate::sample_objects::Draft {
+        self.cancel();
+        crate::sample_objects::Draft::new(key,index,self.objects.clone(),self.selected,name)
+    }
+    pub(crate) fn show_management(&self,draft:&mut crate::sample_objects::Draft,ctx:&egui::Context,locale:Locale,filter:usize)->Option<bool>{
+        draft.show(ctx,locale,&self.items,filter)
+    }
+    pub(crate) fn accept_management(&mut self,draft:crate::sample_objects::Draft,filter:usize){
+        let before=self.snapshot();
+        let (objects,selected)=draft.finish();
+        self.objects=objects;
+        self.selected=self.objects.expand(selected,self.allowed(filter));
+        // Pure selection changes are not entries in the object undo history.
+        if self.objects!=before.objects {self.record(before);}
+    }
+    pub(crate) fn hierarchy_summary(&self,ui:&mut egui::Ui,locale:Locale){
+        self.objects.selection_summary(ui,locale,self.selected);
+    }
+    pub(crate) fn explorer_rows(&mut self,ui:&mut egui::Ui,locale:Locale,options:(&str,bool,[bool;5],usize)){
+        let before=self.snapshot();
+        self.objects.row_ui(ui,locale,&self.items,&mut self.selected,options);
+        if self.objects!=before.objects {self.record(before);}
+    }
+
     pub(crate) fn operation_source(&self) -> crate::viewport_operations::Source {
         crate::viewport_operations::Source { items: self.items.clone(), selected: self.selected }
     }
@@ -338,8 +412,11 @@ impl Sample {
     pub(crate) fn apply_operation(&mut self, source: crate::viewport_operations::Source) {
         self.cancel();
         if source.items.len() > crate::viewport_operations::MAX_ITEMS { return; }
+        let before=self.snapshot();
         self.items = source.items;
+        self.objects.sync(self.items.len());
         self.selected = source.selected & ((1_u64 << self.items.len()) - 1);
+        self.record(before);
     }
 
     pub(crate) fn selected_frame(&self) -> Option<Frame> {
@@ -360,6 +437,7 @@ impl Sample {
     pub(crate) fn apply_numeric(&mut self, command: NumericCommand) {
         self.cancel();
         if !command.values.iter().all(|v| v.is_finite()) { return; }
+        let before=self.snapshot();
         let [x,y,z] = command.values;
         for (i,item) in self.items.iter_mut().enumerate() {
             if self.selected & (1<<i) == 0 { continue; }
@@ -386,6 +464,7 @@ impl Sample {
                 }
             }
         }
+        self.record(before);
     }
 
     pub(crate) fn cancel(&mut self) {
@@ -397,11 +476,12 @@ impl Sample {
         }
     }
     fn allowed(&self, filter: usize) -> u64 {
-        self.items.iter().enumerate().fold(0,|mask,(i,item)| if filter==0 || filter==item.category { mask|(1<<i) } else { mask })
+        self.objects.allowed(&self.items,filter)
     }
     pub(crate) fn select_action(&mut self, action: &str, filter: usize) {
         let allowed = self.allowed(filter);
-        self.selected = match action { "Select All" => allowed, "Select Invert" => !self.selected & allowed, _ => 0 };
+        let mask = match action { "Select All" => allowed, "Select Invert" => !self.selected & allowed, _ => 0 };
+        self.selected = self.objects.expand(mask,allowed);
     }
 
     // One bounded, non-scene playground per viewport. Navigation always wins.
@@ -416,7 +496,7 @@ impl Sample {
         let painter = ui.painter_at(panel);
         let response = ui.interact(area,ui.id().with(("selection_sample",index)),if interactive { egui::Sense::click_and_drag() } else { egui::Sense::hover() });
         let allowed = self.allowed(tools.filter);
-        self.selected &= allowed;
+        self.selected = self.objects.expand(self.selected,allowed);
         let mode = tools.mode_key();
         let transforming = matches!(mode,"Move"|"Rotate"|"Scale");
         let gizmo = transforming && settings.gizmo && gizmo_preferences.0;
@@ -452,14 +532,16 @@ impl Sample {
                         self.selected = self.items.iter().enumerate().fold(0, |mask,(i,item)| {
                             if allowed & (1<<i) != 0 && polygon_hit(&self.fence,&item.points(area),tools.crossing) { mask|(1<<i) } else { mask }
                         });
+                        self.selected=self.objects.expand(self.selected,allowed);
                         self.fence.clear();
                     } else if self.fence.len() < MAX_POINTS && !self.fence.last().is_some_and(|last| last.distance(p) <= 1.0) {
                         self.fence.push(p);
                     }
                 } else if let Some(axis) = hit_handle(p) { settings.axis = axis; }
                 else if let Some(i) = hit_item(p) {
-                    if ui.input(|input|input.modifiers.ctrl || input.modifiers.command) { self.selected ^= 1<<i; }
-                    else { self.selected = 1<<i; }
+                    let group=self.objects.expand(1<<i,allowed);
+                    if ui.input(|input|input.modifiers.ctrl || input.modifiers.command) { self.selected ^= group; }
+                    else { self.selected = group; }
                 } else { self.selected = 0; }
                 activated = true;
             }
@@ -471,7 +553,7 @@ impl Sample {
                 let handle = hit_handle(start);
                 if let Some(axis) = handle { settings.axis = axis; }
                 let transform = gizmo && handle.is_some() && self.selected!=0;
-                self.gesture = Some(Gesture { start, points: vec![start], region: tools.region, transform, original: self.items.clone(), selected: self.selected });
+                self.gesture = Some(Gesture { start, points: vec![start], region: tools.region, transform, original: self.items.clone(), selected: self.selected, visible:self.objects.visible_mask() });
                 activated = true;
             }
         }
@@ -492,7 +574,10 @@ impl Sample {
                     for (i,item) in self.items.iter().enumerate() {
                         if allowed&(1<<i)!=0 && region_hit(&gesture,item.points(area),tools.crossing) { selected |= 1<<i; }
                     }
-                    self.selected = selected;
+                    self.selected = self.objects.expand(selected,allowed);
+                } else {
+                    let before=ObjectSnapshot {items:gesture.original,selected:gesture.selected,objects:self.objects.clone()};
+                    self.record(before);
                 }
             }
         }
@@ -506,6 +591,7 @@ impl Sample {
         precision::paint_grid(&painter,area,precision,reference.sample_grid(grid.spacing,selected));
         let hover = if interactive { response.hover_pos() } else { None };
         for (i,item) in self.items.iter().enumerate() {
+            if !self.objects.shown(i){continue;}
             let points = item.points(area);
             let selected = self.selected&(1<<i)!=0;
             let hot = allowed&(1<<i)!=0 && hover.is_some_and(|p|inside_polygon(p,&points));
@@ -513,6 +599,8 @@ impl Sample {
             let edge = if selected || hot { theme::SELECTION_PREVIEW_HIGHLIGHT } else { theme::STYLE_WIRE };
             let fill = if allowed&(1<<i)!=0 { color.gamma_multiply(0.75) } else { color.gamma_multiply(0.30) };
             painter.add(egui::Shape::convex_polygon(points.to_vec(),fill,Stroke::new(theme::SELECTION_SAMPLE_STROKE,edge)));
+            painter.text(item.bounds(area).center(),egui::Align2::CENTER_CENTER,self.objects.nodes[i].name.as_str(),
+                egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::TEXT);
         }
         if gizmo {
             if let Some(origin) = gizmo_origin(&self.items,self.selected,area,tools,reference) {
@@ -620,6 +708,27 @@ mod tests {
         assert_eq!(sample.selected.count_ones(),32);
         sample.select_action("Select Invert",0);
         assert!(!sample.has_selection());
+    }
+
+    #[test]
+    fn management_undo_redo_and_copy_metadata(){
+        let mut sample=Sample::default();
+        sample.select_action("Select All",0);
+        sample.management_action("Hide Selection",0);
+        assert!(!sample.has_selection());
+        sample.management_action("Undo",0);
+        assert_eq!(sample.selected.count_ones(),3);
+        sample.management_action("Redo",0);
+        assert!(!sample.has_selection());
+        sample.management_action("Undo",0);
+        let mut source=sample.operation_source();
+        source.items.push(source.items[0]);source.selected=8;
+        sample.apply_operation(source);
+        assert_eq!(sample.objects.nodes.len(),4);
+        sample.management_action("Undo",0);
+        assert_eq!(sample.objects.nodes.len(),3);
+        sample.management_action("Redo",0);
+        assert_eq!(sample.objects.nodes.len(),4);
     }
 
     #[test]

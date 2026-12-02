@@ -15,7 +15,7 @@ impl Explorer {
         self.by_layer = true;
     }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, maximized: &mut bool) {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, maximized: &mut bool, sample: Option<&mut crate::viewport_selection::Sample>, filter:usize) {
         ui.heading(locale.text("Scene Explorer"));
         ui.separator();
         ui.horizontal_wrapped(|ui| {
@@ -45,7 +45,12 @@ impl Explorer {
             columns[0].label(locale.text(if self.by_layer { "Layer" } else { "Name" }));
             columns[1].label(locale.text("Type"));
         });
-        ui.weak(locale.text("Empty scene"));
+        if let Some(sample)=sample{
+            ui.weak(locale.text("Sample operations only; no scene objects."));
+            egui::ScrollArea::vertical().max_height(theme::OPERATIONS_SCROLL_HEIGHT).show(ui,|ui|{
+                sample.explorer_rows(ui,locale,(&self.search,self.by_layer,self.filters,filter));
+            });
+        }else{ui.weak(locale.text("Empty scene"));}
         ui.separator();
         ui.label(locale.text("Viewport Layouts"));
         ui.horizontal_wrapped(|ui| {
