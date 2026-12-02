@@ -30,7 +30,11 @@ fn icon_key(key: &str) -> &str {
 }
 
 pub(crate) fn action(ui: &mut egui::Ui, key: &str, label: &str, checked: Option<bool>, shortcut: &str) -> bool {
-    let enabled = enabled(key);
+    action_with_enabled(ui,key,label,checked,shortcut,enabled(key))
+}
+
+// A workspace may opt in to commands that operate only on its sample figures.
+pub(crate) fn action_with_enabled(ui: &mut egui::Ui, key: &str, label: &str, checked: Option<bool>, shortcut: &str, enabled: bool) -> bool {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(theme::MENU_ICON_SIZE), egui::Sense::hover());
         let color = theme::icon_state_color(enabled && ui.is_enabled(), false);

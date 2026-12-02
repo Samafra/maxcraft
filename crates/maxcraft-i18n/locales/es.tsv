@@ -1041,3 +1041,32 @@ Origin Y	Origen Y
 AutoGrid uses the selected sample as a temporary grid.	La rejilla automática utiliza la muestra seleccionada como rejilla temporal.
 Reference preview only; no scene pivot is changed.	Solo vista previa de referencia; no se modifica ningún pivote de escena.
 Reference coordinates are relative to the active frame.	Las coordenadas de referencia son relativas al sistema activo.
+Clone Options	Opciones de clonación
+Copy	Copia
+Instance	Instancia
+Spacing Tool	Herramienta de espaciado
+Select a different target sample	Selecciona una figura de destino diferente
+Sample limit exceeded (32)	Límite de figuras superado (32)
+Result outside sample bounds	Resultado fuera de los límites de la muestra
+Choose at least one transformation option	Selecciona al menos una opción de transformación
+Sample operations only; no scene objects.	Solo operaciones de muestra; sin objetos de escena.
+Sample Count	Número de figuras
+Sample	Figura de prueba
+Instance and Reference are preview labels only.	Instancia y Referencia son únicamente etiquetas de vista previa.
+Align Position	Alinear posición
+Minimum	Mínimo
+Maximum	Máximo
+Current Object	Objeto actual
+Target Object	Objeto de destino
+Align Orientation	Alinear orientación
+Match Scale	Igualar escala
+Mirror Axis	Eje de simetría
+Number of Copies	Número de copias
+Offset X	Desplazamiento X
+Offset Y	Desplazamiento Y
+Incremental	Incremental
+Totals	Totales
+Count	Cantidad
+Z uses an illustrative diagonal projection.	Z utiliza una proyección diagonal ilustrativa.
+Scale (%)	Escala (%)
+Straight-line spacing in the active reference frame.	Espaciado en línea recta en el sistema de referencia activo.

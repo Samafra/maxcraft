@@ -312,3 +312,8 @@ pub const SNAP_PREVIEW_MARKER: f32 = 5.0;
 // Bounded grid and reference preview geometry.
 pub const GRID_MIN_LINE_DISTANCE: f32 = 4.0;
 pub const REFERENCE_AXIS_LENGTH: f32 = 32.0;
+
+// Bounded transaction dialog previews, in logical UI points.
+pub const OPERATIONS_PREVIEW_WIDTH: f32 = 360.0;
+pub const OPERATIONS_PREVIEW_HEIGHT: f32 = 180.0;
+pub const OPERATIONS_SCROLL_HEIGHT: f32 = 460.0;

@@ -39,18 +39,19 @@ impl Settings {
 }
 
 #[derive(Clone, Copy)]
-struct Item {
-    center: Vec2,
-    angle: f32,
-    scale: Vec2,
-    category: usize,
+pub(crate) struct Item {
+    pub(crate) center: Vec2,
+    pub(crate) angle: f32,
+    pub(crate) scale: Vec2,
+    pub(crate) category: usize,
+    pub(crate) clone_kind: crate::viewport_operations::CloneKind,
 }
 impl Item {
-    fn bounds(self, area: Rect) -> Rect {
+    pub(crate) fn bounds(self, area: Rect) -> Rect {
         let points = self.points(area);
         points.iter().fold(Rect::NOTHING, |r,p| r.union(Rect::from_min_max(*p,*p)))
     }
-    fn points(self, area: Rect) -> [Pos2;4] {
+    pub(crate) fn points(self, area: Rect) -> [Pos2;4] {
         let center = area.min + Vec2::new(area.width()*self.center.x,area.height()*self.center.y);
         let size = area.width().min(area.height()) * 0.095;
         let (sin,cos) = self.angle.sin_cos();
@@ -66,13 +67,13 @@ struct Gesture {
     points: Vec<Pos2>,
     region: usize,
     transform: bool,
-    original: [Item;3],
-    selected: u8,
+    original: Vec<Item>,
+    selected: u64,
 }
 
 pub(crate) struct Sample {
-    items: [Item;3],
-    selected: u8,
+    items: Vec<Item>,
+    selected: u64,
     gesture: Option<Gesture>,
     fence: Vec<Pos2>,
     fence_area: Option<Rect>,
@@ -81,8 +82,8 @@ pub(crate) struct Sample {
 
 impl Default for Sample {
     fn default() -> Self {
-        let item = |x,y,category| Item { center: Vec2::new(x,y), angle: 0.0, scale: Vec2::splat(1.0), category };
-        Self { items: [item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None, fence: Vec::new(), fence_area: None, snap_marker: None }
+        let item = |x,y,category| Item { center: Vec2::new(x,y), angle: 0.0, scale: Vec2::splat(1.0), category, clone_kind: Default::default() };
+        Self { items: vec![item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None, fence: Vec::new(), fence_area: None, snap_marker: None }
     }
 }
 
@@ -152,7 +153,7 @@ fn basis(tools: SelectionTools, angle: f32, reference: References, area: Rect) -
 fn constrain(delta: Vec2, axis: usize, axes: [Vec2;3]) -> Vec2 {
     if axis<3 { axes[axis]*delta.dot(axes[axis]) } else { delta }
 }
-fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axis: usize, delta: Vec2, area: Rect, settings: (Record,References)) -> Option<(Pos2, &'static str)> {
+fn transform(items: &mut [Item], gesture: &Gesture, tools: SelectionTools, axis: usize, delta: Vec2, area: Rect, settings: (Record,References)) -> Option<(Pos2, &'static str)> {
     let (record,reference) = settings;
     let selected = gesture.selected;
     let first = selected.trailing_zeros() as usize;
@@ -249,7 +250,7 @@ fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axi
     }
     marker
 }
-fn gizmo_origin(items: &[Item;3], selected: u8, area: Rect, tools: SelectionTools, reference: References) -> Option<Pos2> {
+fn gizmo_origin(items: &[Item], selected: u64, area: Rect, tools: SelectionTools, reference: References) -> Option<Pos2> {
     let first = selected.trailing_zeros() as usize;
     let item = items.get(first)?;
     if reference.working(tools.coordinates) { return reference.coordinate_frame(tools.coordinates).map(|frame|frame.point(area)); }
@@ -328,6 +329,19 @@ pub(crate) struct Interaction {
 }
 
 impl Sample {
+    pub(crate) fn operation_source(&self) -> crate::viewport_operations::Source {
+        crate::viewport_operations::Source { items: self.items.clone(), selected: self.selected }
+    }
+
+    pub(crate) fn has_selection(&self) -> bool { self.selected != 0 }
+
+    pub(crate) fn apply_operation(&mut self, source: crate::viewport_operations::Source) {
+        self.cancel();
+        if source.items.len() > crate::viewport_operations::MAX_ITEMS { return; }
+        self.items = source.items;
+        self.selected = source.selected & ((1_u64 << self.items.len()) - 1);
+    }
+
     pub(crate) fn selected_frame(&self) -> Option<Frame> {
         let item = self.items.get(self.selected.trailing_zeros() as usize)?;
         Some(Frame::from_sample(item.center,item.angle))
@@ -382,7 +396,7 @@ impl Sample {
             if gesture.transform { self.items = gesture.original; }
         }
     }
-    fn allowed(&self, filter: usize) -> u8 {
+    fn allowed(&self, filter: usize) -> u64 {
         self.items.iter().enumerate().fold(0,|mask,(i,item)| if filter==0 || filter==item.category { mask|(1<<i) } else { mask })
     }
     pub(crate) fn select_action(&mut self, action: &str, filter: usize) {
@@ -414,7 +428,7 @@ impl Sample {
             if !gizmo { return None; }
             gizmo_hit(p,origin?,axes,length,tools)
         };
-        let items = self.items;
+        let items = self.items.clone();
         let hit_item = |p: Pos2| items.iter().enumerate().rev().find(|(i,item)|allowed&(1<<*i)!=0 && inside_polygon(p,&item.points(area))).map(|(i,_)|i);
         let fence_mode = tools.mode_key() == "Region" && tools.region == 2;
         if !interactive { self.cancel(); }
@@ -457,7 +471,7 @@ impl Sample {
                 let handle = hit_handle(start);
                 if let Some(axis) = handle { settings.axis = axis; }
                 let transform = gizmo && handle.is_some() && self.selected!=0;
-                self.gesture = Some(Gesture { start, points: vec![start], region: tools.region, transform, original: self.items, selected: self.selected });
+                self.gesture = Some(Gesture { start, points: vec![start], region: tools.region, transform, original: self.items.clone(), selected: self.selected });
                 activated = true;
             }
         }
@@ -535,7 +549,7 @@ impl Sample {
         }
         reference.paint_pivot(&painter,area,locale);
         let info = if interactive && fence_mode && !self.fence.is_empty() { locale.text("Click to add vertices; double-click to close").to_owned() }
-            else if interactive { format!("{}: {} · {} · {}",locale.text("Selected Samples"),self.selected.count_ones(),locale.text(if tools.crossing {"Crossing"} else {"Window"}),AXES[settings.axis]) }
+            else if interactive { format!("{}: {}/{} · {} · {}",locale.text("Selected Samples"),self.selected.count_ones(),self.items.len(),locale.text(if tools.crossing {"Crossing"} else {"Window"}),AXES[settings.axis]) }
             else { locale.text("Navigation takes priority").to_owned() };
         painter.text(panel.center_bottom()-Vec2::new(0.0,10.0),egui::Align2::CENTER_CENTER,info,egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::TEXT);
         activated
@@ -589,6 +603,23 @@ mod tests {
         assert!((values[0]-50.0).abs()<0.001 && (values[1]-60.0).abs()<0.001);
         let local = sample.numeric_values(TransformMode::Move,Some(frame)).unwrap();
         assert!((local[0]-10.0).abs()<0.001 && local[1].abs()<0.001);
+    }
+
+    #[test]
+    fn copied_samples_participate_in_selection_and_numeric_transforms() {
+        let mut sample = Sample::default();
+        let mut source=sample.operation_source();
+        for _ in 3..crate::viewport_operations::MAX_ITEMS { source.items.push(source.items[0]); }
+        source.selected=1_u64<<31;
+        sample.apply_operation(source);
+        assert!(sample.has_selection());
+        sample.apply_numeric(NumericCommand { index:0,mode:TransformMode::Move,relative:false,values:[60.0,60.0,0.0],reference:None });
+        assert!((sample.items[31].center.x-0.6).abs()<0.001);
+        assert!((sample.items[0].center.x-0.25).abs()<0.001);
+        sample.select_action("Select All",0);
+        assert_eq!(sample.selected.count_ones(),32);
+        sample.select_action("Select Invert",0);
+        assert!(!sample.has_selection());
     }
 
     #[test]

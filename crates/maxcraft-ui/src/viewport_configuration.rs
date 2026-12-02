@@ -16,6 +16,7 @@ pub(crate) struct Preferences {
     pub(crate) selection_tools: crate::main_toolbar::SelectionTools,
     pub(crate) precision: crate::viewport_precision::Record,
     pub(crate) reference: crate::viewport_reference::Settings,
+    pub(crate) operations: crate::viewport_operations::Settings,
 }
 
 impl Default for Preferences {
@@ -27,6 +28,7 @@ impl Default for Preferences {
             selection_tools: Default::default(),
             precision: Default::default(),
             reference: Default::default(),
+            operations: Default::default(),
         }
     }
 }
@@ -50,6 +52,7 @@ impl Preferences {
         records.push(self.selection_tools.encode());
         records.push(self.precision.encode());
         records.push(self.reference.encode());
+        records.push(self.operations.encode());
         records.join("|")
     }
 
@@ -136,8 +139,12 @@ impl Preferences {
             Some(value) => crate::viewport_reference::Settings::decode(value)?,
             None => Default::default(),
         };
+        let operations = match records.next() {
+            Some(value) => crate::viewport_operations::Settings::decode(value)?,
+            None => Default::default(),
+        };
         if records.next().is_some() { return None; }
-        Some(Self { views, cube, expert, selection_tools, precision, reference })
+        Some(Self { views, cube, expert, selection_tools, precision, reference, operations })
     }
 }
 
@@ -485,7 +492,7 @@ mod tests {
     fn precision_preferences_round_trip_and_v11_migration() {
         let defaults = Preferences::default();
         let encoded = defaults.encode();
-        assert_eq!(Preferences::decode(encoded.rsplitn(3,'|').last().unwrap()), Some(defaults));
+        assert_eq!(Preferences::decode(encoded.rsplitn(4,'|').last().unwrap()), Some(defaults));
         let mut p = defaults;
         let grid = crate::viewport_precision::GridSettings { angle: 15.0, ..Default::default() };
         let tools = crate::viewport_precision::SnapTools { position: true, mode: 1, ..Default::default() };
@@ -497,11 +504,22 @@ mod tests {
     fn reference_round_trip_and_v12_migration() {
         let defaults = Preferences::default();
         let encoded = defaults.encode();
-        assert_eq!(Preferences::decode(encoded.rsplit_once('|').unwrap().0),Some(defaults));
+        assert_eq!(Preferences::decode(encoded.rsplitn(3,'|').last().unwrap()),Some(defaults));
         let mut p = defaults;
         p.reference.activate("User Grid 2");
         p.reference.use_pivot = true;
         p.reference.auto_grid = true;
+        assert_eq!(Preferences::decode(&p.encode()),Some(p));
+    }
+
+    #[test]
+    fn operation_preferences_migrate_v13_and_round_trip() {
+        let defaults = Preferences::default();
+        let encoded = defaults.encode();
+        assert_eq!(Preferences::decode(encoded.rsplit_once('|').unwrap().0),Some(defaults));
+        let mut p = defaults;
+        p.operations = crate::viewport_operations::Settings::decode("3,1,1,1,0,0,0,0,2,2,10,5,0,3,2,2,10,10,5,0,0,100,3,10,0").unwrap();
+        assert_ne!(p.operations,defaults.operations);
         assert_eq!(Preferences::decode(&p.encode()),Some(p));
     }
 
