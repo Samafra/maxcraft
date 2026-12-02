@@ -46,7 +46,7 @@ impl Dialog {
 
     fn from_action(key: &str) -> Option<Self> {
         match key {
-            "Grid and Snap Settings" => Some(Self::Grid),
+            "Grid and Snap Settings" | "Edit Working Pivot" | "Configure User Grids" => Some(Self::Grid),
             "Units Setup..." => Some(Self::Units),
             "Time Configuration" => Some(Self::Time),
             "Render Setup" | "Render Setup..." | "Render Elements" => Some(Self::Render),
@@ -86,7 +86,7 @@ impl Dialog {
     }
 }
 
-const SNAP_TABS: &[&str] = &["Snaps", "Options", "Home Grid", "User Grids"];
+const SNAP_TABS: &[&str] = &["Snaps", "Options", "Home Grid", "User Grids", "Working Pivot"];
 const SNAP_TYPES: &[&str] = &["Grid Points", "Grid Lines", "Vertex", "Edge", "Midpoint", "Endpoint", "Face", "Center", "Pivot", "Perpendicular", "Tangent"];
 const DISPLAY_UNITS: &[&str] = &["Generic Units", "Metric", "US Standard"];
 const METRIC: &[&str] = &["Millimeters", "Centimeters", "Meters", "Kilometers"];
@@ -136,6 +136,7 @@ impl Default for TimeSettings {
 #[derive(Clone, Default)]
 struct Settings {
     grid: GridSettings,
+    reference: crate::viewport_reference::Settings,
     units: UnitSettings,
     time: TimeSettings,
     rendering: crate::render_dialogs::RenderDrafts,
@@ -218,6 +219,8 @@ impl Dialogs {
             self.draft.script_editors.new_script();
         }
         match key {
+            "Edit Working Pivot" => self.grid_tab = 4,
+            "Configure User Grids" => self.grid_tab = 3,
             "Render Elements" => self.render_tab = 2,
             "Render Setup" | "Render Setup..." => self.render_tab = 0,
             "Effects..." => self.environment_tab = 1,
@@ -227,6 +230,13 @@ impl Dialogs {
             _ => {}
         }
         true
+    }
+
+    pub(crate) fn reference_settings(&self) -> crate::viewport_reference::Settings { self.saved.reference }
+
+    pub(crate) fn restore_reference_settings(&mut self, value: crate::viewport_reference::Settings) {
+        self.saved.reference = value;
+        self.draft.reference = value;
     }
 
     pub(crate) fn grid_settings(&self) -> GridSettings { self.saved.grid }
@@ -293,11 +303,12 @@ impl Dialogs {
                 integer(ui, locale, "Perspective View Grid Extent", &mut s.extent, 1, 1000);
                 ui.checkbox(&mut s.inhibit, locale.text("Inhibit Grid Subdivision Below Grid Spacing"));
             }
-            _ => {
-                ui.label(locale.text("AutoGrid"));
+            3 => {
+                self.draft.reference.user_ui(ui, locale);
                 ui.radio_value(&mut s.world_space, true, locale.text("World Space"));
                 ui.radio_value(&mut s.world_space, false, locale.text("Object Space"));
             }
+            _ => self.draft.reference.pivot_ui(ui, locale),
         }
     }
 

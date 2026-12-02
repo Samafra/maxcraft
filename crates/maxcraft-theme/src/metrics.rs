@@ -308,3 +308,7 @@ pub const SELECTION_SAMPLE_STROKE: f32 = 1.5;
 
 // Selection preview snap indicator in logical points.
 pub const SNAP_PREVIEW_MARKER: f32 = 5.0;
+
+// Bounded grid and reference preview geometry.
+pub const GRID_MIN_LINE_DISTANCE: f32 = 4.0;
+pub const REFERENCE_AXIS_LENGTH: f32 = 32.0;

@@ -2,6 +2,7 @@
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
+use crate::viewport_reference::Frame;
 
 #[derive(Clone, Copy)]
 pub(crate) struct GridSettings {
@@ -91,34 +92,43 @@ pub(crate) fn quantize(value: f32, step: f32) -> f32 {
     (value/step).round()*step
 }
 
-pub(crate) fn grid_candidates(candidates: &mut Vec<(Pos2,&'static str)>, target: Pos2, area: Rect, grid: GridSettings) {
-    // Local sample coordinate space, unrelated to a real scene grid.
-    let x = area.left()+quantize((target.x-area.left())/area.width()*100.0,grid.spacing as f32)*area.width()/100.0;
-    let y = area.top()+quantize((target.y-area.top())/area.height()*100.0,grid.spacing as f32)*area.height()/100.0;
-    let point = Pos2::new(x,y);
-    if grid.snaps[0] && area.contains(point) { candidates.push((point,"Grid Points")); }
+pub(crate) fn grid_candidates(candidates: &mut Vec<(Pos2,&'static str)>, target: Pos2, area: Rect, grid: GridSettings, reference: (Frame,f32)) {
+    let (frame,spacing) = reference;
+    let local = frame.to_local(Vec2::new((target.x-area.left())/area.width(),(target.y-area.top())/area.height()));
+    let step = spacing/100.0;
+    let x = quantize(local.x,step);
+    let y = quantize(local.y,step);
+    let point = |v| {
+        let p=frame.to_sample(v);
+        area.min+Vec2::new(p.x*area.width(),p.y*area.height())
+    };
+    let p=point(Vec2::new(x,y));
+    if grid.snaps[0] && area.contains(p) { candidates.push((p,"Grid Points")); }
     if grid.snaps[1] {
-        for point in [Pos2::new(x,target.y),Pos2::new(target.x,y)] {
-            if area.contains(point) { candidates.push((point,"Grid Lines")); }
+        for p in [point(Vec2::new(x,local.y)),point(Vec2::new(local.x,y))] {
+            if area.contains(p) { candidates.push((p,"Grid Lines")); }
         }
     }
 }
 
-// Draw at most 101 lines in each direction; dense grids are represented by
-// their snap marker rather than thousands of indistinguishable lines.
-pub(crate) fn paint_grid(painter: &egui::Painter, area: Rect, record: Record) {
+// Bounded rotated grid, clipped to the local sample plane.
+pub(crate) fn paint_grid(painter: &egui::Painter, area: Rect, record: Record, reference: (Frame,f32)) {
     let grid = record.grid();
     if !record.tools().position || !(grid.snaps[0] || grid.snaps[1]) { return; }
-    let spacing = grid.spacing as f32;
-    if !(1.0..=100.0).contains(&spacing) { return; }
-    let count = (100.0/spacing).floor() as usize;
-    let stroke = egui::Stroke::new(theme::GRID_STROKE,theme::GRID);
-    for i in 0..=count {
-        let t = i as f32*spacing/100.0;
-        let x = area.left()+area.width()*t;
-        let y = area.top()+area.height()*t;
-        painter.line_segment([Pos2::new(x,area.top()),Pos2::new(x,area.bottom())],stroke);
-        painter.line_segment([Pos2::new(area.left(),y),Pos2::new(area.right(),y)],stroke);
+    let (frame,spacing) = reference;
+    if !(1.0..=1000.0).contains(&spacing) { return; }
+    let painter=painter.with_clip_rect(area.intersect(painter.clip_rect()));
+    let count=(150.0/spacing).ceil() as i32;
+    let point=|x,y| {
+        let p=frame.to_sample(Vec2::new(x,y));
+        area.min+Vec2::new(p.x*area.width(),p.y*area.height())
+    };
+    for i in -count..=count {
+        let t=i as f32*spacing/100.0;
+        let stroke=if i%grid.major.max(1)==0 { egui::Stroke::new(theme::GRID_MAJOR_STROKE,theme::GRID_MAJOR) }
+            else { egui::Stroke::new(theme::GRID_STROKE,theme::GRID) };
+        painter.line_segment([point(t,-1.5),point(t,1.5)],stroke);
+        painter.line_segment([point(-1.5,t),point(1.5,t)],stroke);
     }
 }
 
@@ -159,6 +169,7 @@ pub(crate) struct NumericCommand {
     pub(crate) mode: TransformMode,
     pub(crate) relative: bool,
     pub(crate) values: [f32;3],
+    pub(crate) reference: Option<Frame>,
 }
 struct Draft {
     index: usize,
@@ -167,13 +178,14 @@ struct Draft {
     absolute: [f32;3],
     offset: [f32;3],
     relative: bool,
+    reference: Option<Frame>,
 }
 #[derive(Default)]
 pub(crate) struct TypeIn { draft: Option<Draft> }
 impl TypeIn {
-    pub(crate) fn open(&mut self,index: usize,mode: TransformMode,values: Option<[f32;3]>) {
+    pub(crate) fn open(&mut self,index: usize,mode: TransformMode,values: Option<[f32;3]>,reference: Option<Frame>) {
         self.draft = Some(Draft { index,mode,has_selection: values.is_some(),absolute: values.unwrap_or([0.0;3]),
-            offset:[0.0;3],relative:false });
+            offset:[0.0;3],relative:false,reference });
     }
     pub(crate) fn is_open(&self) -> bool { self.draft.is_some() }
     pub(crate) fn cancel(&mut self) { self.draft = None; }
@@ -192,6 +204,7 @@ impl TypeIn {
             .show(ctx,|ui| {
                 ui.weak(locale.text("Sample coordinates (0–100), degrees and percentages; no scene geometry."));
                 ui.weak(locale.text("Only projected X/Y position, Z rotation and X/Y scale are supported."));
+                if draft.reference.is_some() { ui.weak(locale.text("Reference coordinates are relative to the active frame.")); }
                 if !draft.has_selection { ui.label(locale.text("Select a sample first")); }
                 ui.add_enabled_ui(draft.has_selection,|ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -200,13 +213,14 @@ impl TypeIn {
                     });
                     let mode = draft.mode;
                     let relative = draft.relative;
+                    let framed = draft.reference.is_some();
                     let values = if relative { &mut draft.offset } else { &mut draft.absolute };
                     for (axis,value) in values.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
                             ui.label(["X","Y","Z"][axis]);
                             ui.add_enabled_ui(mode.axis_enabled(axis),|ui| {
                                 let bounds: std::ops::RangeInclusive<f32> = match (mode,relative) {
-                                    (TransformMode::Move,false) => 8.0..=92.0,
+                                    (TransformMode::Move,false) if !framed => 8.0..=92.0,
                                     (TransformMode::Scale,false) => 25.0..=300.0,
                                     _ => -360.0..=360.0,
                                 };
@@ -228,7 +242,7 @@ impl TypeIn {
             });
         if accept {
             let command = NumericCommand { index:draft.index,mode:draft.mode,relative:draft.relative,
-                values: if draft.relative { draft.offset } else { draft.absolute } };
+                values: if draft.relative { draft.offset } else { draft.absolute }, reference: draft.reference };
             self.cancel();
             Some(command)
         } else {
@@ -252,6 +266,17 @@ mod tests {
         assert!(Record::decode("2048,5000,10000,10,10000,10,7,4,2,0").is_none());
         assert!(Record::decode("1,0,10000,10,10000,10,7,4,2,0").is_none());
         assert!(Record::decode("1,5000,10000,10,10000,10,7,4,3,0").is_none());
+    }
+    #[test]
+    fn rotated_grid_candidates_follow_the_reference_frame() {
+        let area = Rect::from_min_size(Pos2::ZERO,Vec2::new(400.0,200.0));
+        let frame = Frame::from_sample(Vec2::splat(0.5),90_f32.to_radians());
+        let target = Pos2::new(162.0,118.0);
+        let mut candidates = Vec::new();
+        grid_candidates(&mut candidates,target,area,GridSettings::default(),(frame,10.0));
+        assert_eq!(candidates.len(),1);
+        assert!(candidates[0].0.distance(Pos2::new(160.0,120.0))<0.001);
+        assert_eq!(candidates[0].1,"Grid Points");
     }
     #[test]
     fn nearest_respects_radius_and_axis() {

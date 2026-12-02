@@ -2,6 +2,8 @@
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_theme as theme;
 use crate::viewport_navigation::Pose;
+use crate::viewport_precision::GridSettings;
+use crate::viewport_reference::Settings;
 
 fn axes(index: usize) -> [(&'static str, egui::Color32); 2] {
     match index {
@@ -26,56 +28,72 @@ fn project(rect: Rect, x: f32, y: f32, pose: Pose, perspective: bool) -> Pos2 {
     )
 }
 
-fn grid_stroke(i: i32, color: egui::Color32, custom: Option<egui::Color32>) -> Stroke {
+fn grid_stroke(i: i32, color: egui::Color32, custom: Option<egui::Color32>, major: i32) -> Stroke {
     if i == 0 {
         Stroke::new(theme::GRID_AXIS_STROKE, color)
-    } else if i % 5 == 0 {
+    } else if i % major == 0 {
         Stroke::new(theme::GRID_MAJOR_STROKE, custom.unwrap_or(theme::GRID_MAJOR))
     } else {
         Stroke::new(theme::GRID_STROKE, custom.unwrap_or(theme::GRID))
     }
 }
 
-pub(crate) fn draw_grid(painter: &egui::Painter, rect: Rect, index: usize, pose: Pose, custom: Option<egui::Color32>) {
+// Coarsen overly dense lines. Inhibit hides minor subdivisions at low zoom;
+// a further adaptive stride bounds work even at extreme user spacing values.
+fn stride(step: f32, major: i32, inhibit: bool) -> i32 {
+    let minimum = (theme::GRID_MIN_LINE_DISTANCE/step.max(0.000001)).ceil() as i32;
+    if minimum<=1 { return 1; }
+    if inhibit { ((minimum.saturating_add(major-1))/major).max(1).saturating_mul(major) }
+    else { minimum }
+}
+
+pub(crate) fn draw_grid(painter: &egui::Painter, rect: Rect, index: usize, pose: Pose,
+    custom: Option<egui::Color32>, settings: (GridSettings,Settings)) {
+    let (grid,reference) = settings;
+    let (frame,spacing) = reference.view_grid(grid.spacing);
+    let factor = spacing/10.0;
+    let major = grid.major.max(1);
+    let shifted = frame.point(rect)-rect.center();
     if index == 3 || index == 7 {
-        let n = theme::GRID_PREVIEW_EXTENT;
-        let edge = n as f32;
-        for i in -n..=n {
-            let v = i as f32;
-            painter.line_segment(
-                [project(rect, -edge, v, pose, index == 3), project(rect, edge, v, pose, index == 3)],
-                grid_stroke(i, theme::AXIS_X, custom),
-            );
-            painter.line_segment(
-                [project(rect, v, -edge, pose, index == 3), project(rect, v, edge, pose, index == 3)],
-                grid_stroke(i, theme::AXIS_YZ, custom),
-            );
+        let n = grid.extent.clamp(1,1000);
+        let step = rect.width().min(rect.height())*theme::GRID_PREVIEW_SCALE*pose.scale()*factor;
+        let stride = stride(step,major,grid.inhibit).max((n as u32).div_ceil(128) as i32);
+        let edge = n as f32*factor;
+        let project_point = |x,y| {
+            let p = frame.rotate(Vec2::new(x,y));
+            project(rect,p.x,p.y,pose,index==3)+shifted
+        };
+        let mut indices = (0..=n/stride).flat_map(|i| {
+            let v=i*stride;
+            if v==0 { [Some(0),None] } else { [Some(-v),Some(v)] }
+        }).flatten().collect::<Vec<_>>();
+        if n%stride!=0 { indices.extend([-n,n]); }
+        for i in indices {
+            let v=i as f32*factor;
+            painter.line_segment([project_point(-edge,v),project_point(edge,v)],grid_stroke(i,theme::AXIS_X,custom,major));
+            painter.line_segment([project_point(v,-edge),project_point(v,edge)],grid_stroke(i,theme::AXIS_YZ,custom,major));
         }
     } else {
-        let center = rect.center() + pose.offset(rect.width().min(rect.height()));
-        let [(_, horizontal), (_, vertical)] = axes(index);
-        let step = theme::GRID_STEP * pose.scale();
-        // Limit work to visible lines even when the origin is outside the viewport.
-        let first_x = ((rect.left() - center.x) / step).ceil() as i32;
-        let last_x = ((rect.right() - center.x) / step).floor() as i32;
-        let first_y = ((rect.top() - center.y) / step).ceil() as i32;
-        let last_y = ((rect.bottom() - center.y) / step).floor() as i32;
-        for i in first_x..=last_x.min(first_x.saturating_add(2048)) {
-            let x = center.x + i as f32 * step;
-            if x >= rect.left() && x <= rect.right() {
-                painter.line_segment(
-                    [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                    grid_stroke(i, vertical, custom),
-                );
-            }
-        }
-        for i in first_y..=last_y.min(first_y.saturating_add(2048)) {
-            let y = center.y + i as f32 * step;
-            if y >= rect.top() && y <= rect.bottom() {
-                painter.line_segment(
-                    [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-                    grid_stroke(i, horizontal, custom),
-                );
+        let center = rect.center()+pose.offset(rect.width().min(rect.height()))+shifted;
+        let [(_,horizontal),(_,vertical)] = axes(index);
+        let step = (theme::GRID_STEP*pose.scale()*factor).max(0.000001);
+        let stride = stride(step,major,grid.inhibit);
+        // Inverse-rotate viewport corners to obtain visible bounds in the grid frame.
+        let local = [rect.left_top(),rect.right_top(),rect.right_bottom(),rect.left_bottom()].map(|p| frame.inverse(p-center));
+        let min = local.iter().fold(Vec2::splat(f32::INFINITY),|a,b|Vec2::new(a.x.min(b.x),a.y.min(b.y)));
+        let max = local.iter().fold(Vec2::splat(f32::NEG_INFINITY),|a,b|Vec2::new(a.x.max(b.x),a.y.max(b.y)));
+        let point = |x,y| center+frame.rotate(Vec2::new(x,y));
+        for axis in 0..2 {
+            let (lo,hi) = if axis==0 {(min.x,max.x)} else {(min.y,max.y)};
+            let effective = step*stride as f32;
+            let first=(lo/effective).ceil() as i32;
+            let last=(hi/effective).floor() as i32;
+            for k in first..=last.min(first.saturating_add(2048)) {
+                let v=k as f32*effective;
+                let i=k.saturating_mul(stride);
+                let (a,b,color)=if axis==0 {(point(v,min.y),point(v,max.y),vertical)}
+                    else {(point(min.x,v),point(max.x,v),horizontal)};
+                painter.line_segment([a,b],grid_stroke(i,color,custom,major));
             }
         }
     }
@@ -129,6 +147,13 @@ mod tests {
                 assert!(rect.contains(point));
             }
         }
+    }
+
+    #[test]
+    fn dense_grid_stride_is_bounded_and_inhibits_subdivision() {
+        assert_eq!(stride(24.0,10,false),1);
+        assert!(stride(0.01,10,false)>1);
+        assert_eq!(stride(0.01,10,true)%10,0);
     }
 
     #[test]

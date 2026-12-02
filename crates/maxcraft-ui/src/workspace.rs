@@ -104,7 +104,7 @@ impl Workspace {
     }
 
     fn capture_view_preferences(&mut self) {
-        self.docking.set_view_preferences(Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools(), precision: crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools()) });
+        self.docking.set_view_preferences(Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools(), precision: crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools()), reference: self.dialogs.reference_settings() });
     }
 
     fn restore_view_preferences(&mut self) {
@@ -115,6 +115,8 @@ impl Workspace {
         self.toolbar.restore_selection_tools(preferences.selection_tools);
         self.toolbar.restore_snap_tools(preferences.precision.tools());
         self.dialogs.restore_grid_settings(preferences.precision.grid());
+        self.dialogs.restore_reference_settings(preferences.reference);
+        self.create_drafts.auto_grid = preferences.reference.auto_grid;
         self.type_in.cancel();
         self.selection_samples = Default::default();
         self.viewport_configuration.cancel();
@@ -318,7 +320,7 @@ impl Workspace {
         if !crate::menu_ui::enabled(label) { return; }
         if let Some(tab) = Tab::for_action(label) {
             self.viewport_configuration.open(tab, self.active_view, self.docking.viewport(),
-                Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools(), precision: crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools()) });
+                Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools(), precision: crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools()), reference: self.dialogs.reference_settings() });
             self.pending_action = None;
             return;
         }
@@ -366,14 +368,35 @@ impl Workspace {
                 self.navigation_mode = Mode::None;
                 self.region_start = None;
             }
+            "Home Grid" | "User Grid 1" | "User Grid 2" | "AutoGrid" | "Use Working Pivot" | "Show Working Pivot" | "Reset Working Pivot" | "Set Working Pivot from Selection" => {
+                let mut reference = self.dialogs.reference_settings();
+                match label {
+                    "AutoGrid" => reference.auto_grid = !reference.auto_grid,
+                    "Use Working Pivot" => reference.use_pivot = !reference.use_pivot,
+                    "Show Working Pivot" => reference.show_pivot = !reference.show_pivot,
+                    "Reset Working Pivot" => reference.reset_pivot(),
+                    "Set Working Pivot from Selection" => {
+                        let index = self.active_view;
+                        let selected = self.selection_samples[index].selected_frame().filter(|_| self.views[index].selection.sample && self.views[index].display.enabled);
+                        if let Some(frame) = selected { reference.set_pivot(frame); }
+                    }
+                    _ => { reference.activate(label); }
+                }
+                for sample in &mut self.selection_samples { sample.cancel(); }
+                self.dialogs.restore_reference_settings(reference);
+                self.create_drafts.auto_grid = reference.auto_grid;
+                self.pending_action = None;
+            }
             "Transform Type-In" => {
                 let index = self.active_view;
-                let mode = crate::viewport_precision::TransformMode::from_key(self.toolbar.selection_tools().mode_key());
+                let tools = self.toolbar.selection_tools();
+                let mode = crate::viewport_precision::TransformMode::from_key(tools.mode_key());
+                let reference = self.dialogs.reference_settings().coordinate_frame(tools.coordinates);
                 self.selection_samples[index].cancel();
                 let values = if self.views[index].selection.sample && self.views[index].display.enabled {
-                    self.selection_samples[index].numeric_values(mode)
+                    self.selection_samples[index].numeric_values(mode,reference)
                 } else { None };
-                self.type_in.open(index, mode, values);
+                self.type_in.open(index, mode, values, reference);
                 self.pending_action = None;
             }
             "Show Selection Sample" => {
@@ -519,6 +542,10 @@ impl Workspace {
                         "Command Panel" => Some(self.commands),
                         "Track Bar" => Some(self.track),
                         "Show Grids" => Some(self.views[self.active_view].grid),
+                        "Home Grid" | "User Grid 1" | "User Grid 2" => Some(self.dialogs.reference_settings().active_key() == label),
+                        "AutoGrid" => Some(self.dialogs.reference_settings().auto_grid),
+                        "Use Working Pivot" => Some(self.dialogs.reference_settings().use_pivot),
+                        "Show Working Pivot" => Some(self.dialogs.reference_settings().show_pivot),
                         "Show Safe Frames" => Some(self.views[self.active_view].display.safe_frames),
                         "Show Selection Sample" => Some(self.views[self.active_view].selection.sample),
                         "Show Transform Gizmo" => Some(self.views[self.active_view].selection.gizmo),
@@ -606,7 +633,11 @@ impl Workspace {
             ui.push_id((self.category, self.geometry_group), |ui| {
                 egui::CollapsingHeader::new(locale.text("Object Type")).default_open(true).show(ui, |ui| {
                     if self.category == 0 && matches!(self.geometry_group, "Standard Primitives" | "Extended Primitives") {
-                        ui.checkbox(&mut self.create_drafts.auto_grid, locale.text("AutoGrid"));
+                        let mut reference = self.dialogs.reference_settings();
+                        if ui.checkbox(&mut reference.auto_grid, locale.text("AutoGrid")).changed() {
+                            self.dialogs.restore_reference_settings(reference);
+                        }
+                        self.create_drafts.auto_grid = reference.auto_grid;
                     }
                     let button_width = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.0)
                         .clamp(0.0, theme::PRIMITIVE_BUTTON_WIDTH);
@@ -857,6 +888,8 @@ impl Workspace {
         let display = self.views[index].display;
         let screen = if screen_mode { self.views[index].screen_pose } else { Pose::default() };
         let preview_pose = self.views[index].pose.with_screen(screen);
+        let reference = self.dialogs.reference_settings();
+        let grid_settings = self.dialogs.grid_settings();
         display.paint_background(&painter, rect, kind == ViewKind::Perspective);
         if display.uses_image() {
             if let Some(id) = display.image {
@@ -864,7 +897,7 @@ impl Workspace {
             }
         }
         if enabled && self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
-            crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), preview_pose, display.grid_color());
+            crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), preview_pose, display.grid_color(), (grid_settings,reference));
         }
         if enabled && self.views[index].visual.show_sample && !self.views[index].selection.sample {
             crate::viewport_styles::viewport_sample(&painter, rect, locale, self.views[index].shading, self.views[index].visual);
@@ -875,11 +908,14 @@ impl Workspace {
             let settings = &mut self.views[index].selection;
             let precision = crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools());
             let sample = &mut self.selection_samples[index];
-            if sample.show(ui, rect, locale, settings, tools, crate::viewport_selection::Interaction { gizmo: (gizmo_enabled, gizmo_size), interactive: interactive && mode == Mode::None && !self.wheel_open, index, precision }) {
+            if sample.show(ui, rect, locale, settings, tools, crate::viewport_selection::Interaction { gizmo: (gizmo_enabled, gizmo_size), interactive: interactive && mode == Mode::None && !self.wheel_open, index, precision, reference }) {
                 self.active_view = index;
             }
         } else {
             self.selection_samples[index].cancel();
+        }
+        if enabled && !self.views[index].selection.sample && self.active_view == index {
+            reference.paint_pivot(&painter,rect,locale);
         }
         if enabled && display.safe_frames {
             crate::viewport_display::paint_safe_frames(&painter, rect);
@@ -1446,7 +1482,11 @@ impl Workspace {
             self.dispatch(action);
         }
         self.dialogs.show(ctx, locale);
-        let precision = crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools());
+        let reference = self.dialogs.reference_settings();
+        self.create_drafts.auto_grid = reference.auto_grid;
+        let mut grid = self.dialogs.grid_settings();
+        grid.spacing = f64::from(reference.view_grid(grid.spacing).1);
+        let precision = crate::viewport_precision::Record::new(grid, self.toolbar.snap_tools());
         if let Some(command) = self.type_in.show(ctx, locale, precision) {
             if self.views[command.index].selection.sample && self.views[command.index].display.enabled {
                 self.selection_samples[command.index].apply_numeric(command);
@@ -1469,6 +1509,8 @@ impl Workspace {
             self.toolbar.restore_selection_tools(draft.preferences.selection_tools);
             self.toolbar.restore_snap_tools(draft.preferences.precision.tools());
             self.dialogs.restore_grid_settings(draft.preferences.precision.grid());
+            self.dialogs.restore_reference_settings(draft.preferences.reference);
+            self.create_drafts.auto_grid = draft.preferences.reference.auto_grid;
             for sample in &mut self.selection_samples { sample.cancel(); }
             if self.expert_mode { self.docking.cancel_drag(); }
             self.capture_view_preferences();

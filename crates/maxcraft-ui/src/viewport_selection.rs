@@ -1,6 +1,7 @@
 //! Isolated UI selection playground. No scene, geometry engine or real object mutations.
 use crate::main_toolbar::SelectionTools;
 use crate::viewport_precision::{self as precision, Record, TransformMode, NumericCommand};
+use crate::viewport_reference::{Frame, Settings as References};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
@@ -137,7 +138,10 @@ fn region_hit(gesture: &Gesture, item: [Pos2;4], crossing: bool) -> bool {
         _ => polygon_hit(&gesture.points,&item,crossing),
     }
 }
-fn basis(tools: SelectionTools, angle: f32) -> [Vec2;3] {
+fn basis(tools: SelectionTools, angle: f32, reference: References, area: Rect) -> [Vec2;3] {
+    if let Some(frame) = reference.coordinate_frame(tools.coordinates) {
+        return [Vec2::X,Vec2::Y,-Vec2::new(0.7,0.7)].map(|axis|frame.screen_direction(area,axis));
+    }
     // Illustrative 2D reference frames; not real world/parent/grid matrices.
     let rotation = match tools.coordinates { 4|5 => angle, 3 => -0.25, 6|7 => 0.35, 8 => 0.6, _ => 0.0 };
     let (sin,cos) = rotation.sin_cos();
@@ -148,11 +152,12 @@ fn basis(tools: SelectionTools, angle: f32) -> [Vec2;3] {
 fn constrain(delta: Vec2, axis: usize, axes: [Vec2;3]) -> Vec2 {
     if axis<3 { axes[axis]*delta.dot(axes[axis]) } else { delta }
 }
-fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axis: usize, delta: Vec2, area: Rect, record: Record) -> Option<(Pos2, &'static str)> {
+fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axis: usize, delta: Vec2, area: Rect, settings: (Record,References)) -> Option<(Pos2, &'static str)> {
+    let (record,reference) = settings;
     let selected = gesture.selected;
     let first = selected.trailing_zeros() as usize;
     if first>=items.len() { return None; }
-    let axes = basis(tools,gesture.original[first].angle);
+    let axes = basis(tools,gesture.original[first].angle,reference,area);
     let d = constrain(delta,axis,axes);
     let grid = record.grid();
     let snaps = record.tools();
@@ -162,7 +167,9 @@ fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axi
         let origin = gesture.original[first].bounds(area).center();
         let target = origin + d;
         let mut candidates = Vec::new();
-        precision::grid_candidates(&mut candidates, target, area, grid);
+        let item = gesture.original[first];
+        let auto = Frame::from_sample(item.center,if grid.world_space {0.0} else {item.angle});
+        precision::grid_candidates(&mut candidates,target,area,grid,reference.sample_grid(grid.spacing,Some(auto)));
         // 2.5D/3D expose projected features as well as local grid targets.
         if snaps.mode != 0 {
             for (i,item) in gesture.original.iter().enumerate() {
@@ -198,12 +205,13 @@ fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axi
             marker = Some((point,key));
         }
     }
-    let center = match tools.center {
-        2 => Vec2::splat(0.5),
+    let working = reference.working(tools.coordinates);
+    let center = if working { reference.coordinate_frame(tools.coordinates).unwrap_or_default().origin() } else { match tools.center {
+        2 => reference.coordinate_frame(tools.coordinates).map_or(Vec2::splat(0.5),Frame::origin),
         1 => gesture.original.iter().enumerate().filter(|(i,_)| selected & (1<<*i)!=0)
             .fold(Vec2::ZERO,|sum,(_,item)|sum+item.center)/selected.count_ones() as f32,
         _ => gesture.original[first].center,
-    };
+    }};
     for (i,item) in items.iter_mut().enumerate() {
         if selected & (1<<i)==0 { continue; }
         *item = gesture.original[i];
@@ -213,7 +221,7 @@ fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axi
                 let raw = (d.x-d.y)*0.012;
                 let radians = if snaps.angle { precision::quantize(raw.to_degrees(),grid.angle as f32).to_radians() } else { raw };
                 item.angle = (item.angle+radians).rem_euclid(std::f32::consts::TAU);
-                if tools.center!=0 {
+                if working || tools.center!=0 {
                     let relative = item.center-center;
                     let (sin,cos) = radians.sin_cos();
                     item.center = center+Vec2::new(relative.x*cos-relative.y*sin,relative.x*sin+relative.y*cos);
@@ -229,7 +237,7 @@ fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axi
                     _ => Vec2::splat(factor),
                 };
                 item.scale = Vec2::new((item.scale.x*factors.x).clamp(0.25,3.0),(item.scale.y*factors.y).clamp(0.25,3.0));
-                if tools.center!=0 {
+                if working || tools.center!=0 {
                     let offset = item.center-center;
                     item.center = center+Vec2::new(offset.x*factors.x,offset.y*factors.y);
                 }
@@ -241,11 +249,12 @@ fn transform(items: &mut [Item;3], gesture: &Gesture, tools: SelectionTools, axi
     }
     marker
 }
-fn gizmo_origin(items: &[Item;3], selected: u8, area: Rect, center: usize) -> Option<Pos2> {
+fn gizmo_origin(items: &[Item;3], selected: u8, area: Rect, tools: SelectionTools, reference: References) -> Option<Pos2> {
     let first = selected.trailing_zeros() as usize;
     let item = items.get(first)?;
-    Some(match center {
-        2 => area.center(),
+    if reference.working(tools.coordinates) { return reference.coordinate_frame(tools.coordinates).map(|frame|frame.point(area)); }
+    Some(match tools.center {
+        2 => reference.coordinate_frame(tools.coordinates).map_or(area.center(),|frame|frame.point(area)),
         1 => Pos2::ZERO + items.iter().enumerate().filter(|(i,_)|selected&(1<<*i)!=0)
             .fold(Vec2::ZERO,|sum,(_,item)|sum+item.bounds(area).center().to_vec2())/selected.count_ones() as f32,
         _ => item.bounds(area).center(),
@@ -315,14 +324,21 @@ pub(crate) struct Interaction {
     pub(crate) interactive: bool,
     pub(crate) index: usize,
     pub(crate) precision: Record,
+    pub(crate) reference: References,
 }
 
 impl Sample {
-    pub(crate) fn numeric_values(&self, mode: TransformMode) -> Option<[f32;3]> {
+    pub(crate) fn selected_frame(&self) -> Option<Frame> {
         let item = self.items.get(self.selected.trailing_zeros() as usize)?;
+        Some(Frame::from_sample(item.center,item.angle))
+    }
+    pub(crate) fn numeric_values(&self, mode: TransformMode, reference: Option<Frame>) -> Option<[f32;3]> {
+        let item = self.items.get(self.selected.trailing_zeros() as usize)?;
+        let pos = reference.map_or(item.center,|frame|frame.to_local(item.center));
+        let angle = item.angle-reference.map_or(0.0,Frame::radians);
         Some(match mode {
-            TransformMode::Move => [item.center.x*100.0,item.center.y*100.0,0.0],
-            TransformMode::Rotate => [0.0,0.0,item.angle.to_degrees()],
+            TransformMode::Move => [pos.x*100.0,pos.y*100.0,0.0],
+            TransformMode::Rotate => [0.0,0.0,angle.to_degrees().rem_euclid(360.0)],
             TransformMode::Scale => [item.scale.x*100.0,item.scale.y*100.0,100.0],
         })
     }
@@ -336,12 +352,17 @@ impl Sample {
             match command.mode {
                 TransformMode::Move => {
                     let value = Vec2::new(x,y)/100.0;
-                    item.center = if command.relative { item.center+value } else { value };
+                    item.center = match (command.reference,command.relative) {
+                        (Some(frame),true)=>item.center+frame.rotate(value),
+                        (Some(frame),false)=>frame.to_sample(value),
+                        (None,true)=>item.center+value,
+                        (None,false)=>value,
+                    };
                     item.center.x = item.center.x.clamp(0.08,0.92);
                     item.center.y = item.center.y.clamp(0.08,0.92);
                 }
                 TransformMode::Rotate => {
-                    item.angle = (if command.relative { item.angle+z.to_radians() } else { z.to_radians() }).rem_euclid(std::f32::consts::TAU);
+                    item.angle = (if command.relative { item.angle+z.to_radians() } else { z.to_radians()+command.reference.map_or(0.0,Frame::radians) }).rem_euclid(std::f32::consts::TAU);
                 }
                 TransformMode::Scale => {
                     let value = Vec2::new(x,y)/100.0;
@@ -372,7 +393,7 @@ impl Sample {
     // One bounded, non-scene playground per viewport. Navigation always wins.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, viewport: Rect, locale: Locale, settings: &mut Settings,
         tools: SelectionTools, interaction: Interaction) -> bool {
-        let Interaction { gizmo: gizmo_preferences, interactive, index, precision } = interaction;
+        let Interaction { gizmo: gizmo_preferences, interactive, index, precision, reference } = interaction;
         let width = (viewport.width()*0.72).min(theme::SELECTION_SAMPLE_MAX);
         let height = (viewport.height()*0.66).min(theme::SELECTION_SAMPLE_MAX*0.72);
         if width<theme::SELECTION_SAMPLE_MIN || height<theme::SELECTION_SAMPLE_MIN*0.65 { self.cancel(); return false; }
@@ -387,8 +408,8 @@ impl Sample {
         let gizmo = transforming && settings.gizmo && gizmo_preferences.0;
         let length = theme::GIZMO_PREVIEW_LENGTH * (gizmo_preferences.1 as f32/100.0).clamp(0.25,2.0);
         let first = self.selected.trailing_zeros() as usize;
-        let axes = basis(tools,self.items.get(first).map_or(0.0,|item|item.angle));
-        let origin = gizmo_origin(&self.items,self.selected,area,tools.center);
+        let axes = basis(tools,self.items.get(first).map_or(0.0,|item|item.angle),reference,area);
+        let origin = gizmo_origin(&self.items,self.selected,area,tools,reference);
         let hit_handle = |p: Pos2| {
             if !gizmo { return None; }
             gizmo_hit(p,origin?,axes,length,tools)
@@ -443,7 +464,7 @@ impl Sample {
         if interactive && response.dragged_by(egui::PointerButton::Primary) {
             if let (Some(gesture),Some(p)) = (&mut self.gesture,response.interact_pointer_pos()) {
                 let p = Pos2::new(p.x.clamp(area.left(),area.right()),p.y.clamp(area.top(),area.bottom()));
-                if gesture.transform { self.snap_marker = transform(&mut self.items,gesture,tools,settings.axis,p-gesture.start,area,precision); }
+                if gesture.transform { self.snap_marker = transform(&mut self.items,gesture,tools,settings.axis,p-gesture.start,area,(precision,reference)); }
                 else if gesture.points.len()<MAX_POINTS { gesture.points.push(p); }
                 else if let Some(last) = gesture.points.last_mut() { *last = p; }
             }
@@ -465,7 +486,10 @@ impl Sample {
         painter.rect_stroke(panel,0.0,Stroke::new(theme::SELECTION_SAMPLE_STROKE,theme::SEPARATOR),egui::StrokeKind::Inside);
         painter.text(panel.center_top()+Vec2::new(0.0,10.0),egui::Align2::CENTER_CENTER,locale.text("Selection Sample — No Scene Objects"),
             egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::TEXT);
-        precision::paint_grid(&painter,area,precision);
+        let grid = precision.grid();
+        let items = self.gesture.as_ref().map_or(&self.items,|gesture|&gesture.original);
+        let selected = items.get(self.selected.trailing_zeros() as usize).map(|item| Frame::from_sample(item.center,if grid.world_space {0.0} else {item.angle}));
+        precision::paint_grid(&painter,area,precision,reference.sample_grid(grid.spacing,selected));
         let hover = if interactive { response.hover_pos() } else { None };
         for (i,item) in self.items.iter().enumerate() {
             let points = item.points(area);
@@ -477,9 +501,9 @@ impl Sample {
             painter.add(egui::Shape::convex_polygon(points.to_vec(),fill,Stroke::new(theme::SELECTION_SAMPLE_STROKE,edge)));
         }
         if gizmo {
-            if let Some(origin) = gizmo_origin(&self.items,self.selected,area,tools.center) {
+            if let Some(origin) = gizmo_origin(&self.items,self.selected,area,tools,reference) {
                 let first = self.selected.trailing_zeros() as usize;
-                draw_gizmo(&painter,origin,basis(tools,self.items[first].angle),length,tools,settings.axis);
+                draw_gizmo(&painter,origin,basis(tools,self.items[first].angle,reference,area),length,tools,settings.axis);
             }
         }
         if let Some(gesture) = &self.gesture {
@@ -509,6 +533,7 @@ impl Sample {
             painter.line_segment([point-Vec2::new(0.0,radius),point+Vec2::new(0.0,radius)],stroke);
             painter.text(point+Vec2::new(radius,-radius),egui::Align2::LEFT_BOTTOM,locale.text(key),egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::SELECTION_PREVIEW_HIGHLIGHT);
         }
+        reference.paint_pivot(&painter,area,locale);
         let info = if interactive && fence_mode && !self.fence.is_empty() { locale.text("Click to add vertices; double-click to close").to_owned() }
             else if interactive { format!("{}: {} · {} · {}",locale.text("Selected Samples"),self.selected.count_ones(),locale.text(if tools.crossing {"Crossing"} else {"Window"}),AXES[settings.axis]) }
             else { locale.text("Navigation takes priority").to_owned() };
@@ -544,14 +569,26 @@ mod tests {
     fn numeric_absolute_and_relative_values_are_bounded() {
         let mut sample = Sample::default();
         sample.select_action("Select All",1);
-        sample.apply_numeric(NumericCommand { index: 0, mode: TransformMode::Move, relative: false, values: [50.0,60.0,0.0] });
-        let values = sample.numeric_values(TransformMode::Move).unwrap();
+        sample.apply_numeric(NumericCommand { index: 0, mode: TransformMode::Move, relative: false, values: [50.0,60.0,0.0], reference: None });
+        let values = sample.numeric_values(TransformMode::Move,None).unwrap();
         assert!((values[0]-50.0).abs()<0.001 && (values[1]-60.0).abs()<0.001);
-        sample.apply_numeric(NumericCommand { index: 0, mode: TransformMode::Move, relative: true, values: [10.0,0.0,0.0] });
-        assert!((sample.numeric_values(TransformMode::Move).unwrap()[0]-60.0).abs()<0.001);
-        sample.apply_numeric(NumericCommand { index: 0, mode: TransformMode::Scale, relative: false, values: [500.0,1.0,100.0] });
-        assert_eq!(sample.numeric_values(TransformMode::Scale),Some([300.0,25.0,100.0]));
+        sample.apply_numeric(NumericCommand { index: 0, mode: TransformMode::Move, relative: true, values: [10.0,0.0,0.0], reference: None });
+        assert!((sample.numeric_values(TransformMode::Move,None).unwrap()[0]-60.0).abs()<0.001);
+        sample.apply_numeric(NumericCommand { index: 0, mode: TransformMode::Scale, relative: false, values: [500.0,1.0,100.0], reference: None });
+        assert_eq!(sample.numeric_values(TransformMode::Scale,None),Some([300.0,25.0,100.0]));
         assert_eq!(sample.items[2].scale,Vec2::splat(1.0));
+    }
+
+    #[test]
+    fn numeric_move_uses_the_captured_reference_frame() {
+        let mut sample = Sample::default();
+        sample.selected = 1;
+        let frame = Frame::from_sample(Vec2::splat(0.5),90_f32.to_radians());
+        sample.apply_numeric(NumericCommand { index:0,mode:TransformMode::Move,relative:false,values:[10.0,0.0,0.0],reference:Some(frame) });
+        let values = sample.numeric_values(TransformMode::Move,None).unwrap();
+        assert!((values[0]-50.0).abs()<0.001 && (values[1]-60.0).abs()<0.001);
+        let local = sample.numeric_values(TransformMode::Move,Some(frame)).unwrap();
+        assert!((local[0]-10.0).abs()<0.001 && local[1].abs()<0.001);
     }
 
     #[test]

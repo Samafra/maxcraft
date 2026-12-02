@@ -1025,3 +1025,19 @@ Select a sample first	Selecciona primero una figura de prueba
 Sample coordinates (0–100), degrees and percentages; no scene geometry.	Coordenadas de muestra (0–100), grados y porcentajes; sin geometría de escena.
 Only projected X/Y position, Z rotation and X/Y scale are supported.	Solo se admiten posición X/Y, rotación Z y escala X/Y proyectadas.
 Spinner increment	Incremento numérico
+Working Pivot	Pivote de trabajo
+Edit Working Pivot	Editar pivote de trabajo
+Use Working Pivot	Usar pivote de trabajo
+Show Working Pivot	Mostrar pivote de trabajo
+Reset Working Pivot	Restablecer pivote de trabajo
+Set Working Pivot from Selection	Establecer pivote de trabajo desde la selección
+Configure User Grids	Configurar rejillas de usuario
+Active Grid	Rejilla activa
+User Grid 1	Rejilla de usuario 1
+User Grid 2	Rejilla de usuario 2
+Reset User Grid	Restablecer rejilla de usuario
+Origin X	Origen X
+Origin Y	Origen Y
+AutoGrid uses the selected sample as a temporary grid.	La rejilla automática utiliza la muestra seleccionada como rejilla temporal.
+Reference preview only; no scene pivot is changed.	Solo vista previa de referencia; no se modifica ningún pivote de escena.
+Reference coordinates are relative to the active frame.	Las coordenadas de referencia son relativas al sistema activo.
