@@ -232,7 +232,7 @@ impl Draft{
                     "Group..."|"Object Properties"=>{
                         ui.label(locale.text("Name"));
                         ui.text_edit_singleline(&mut self.name);
-                        valid=!clean_name(&self.name).is_empty();
+                        valid = !clean_name(&self.name).is_empty();
                         if self.key=="Object Properties"{
                             let i=self.selected.trailing_zeros() as usize;
                             valid &= !self.objects.nodes.iter().enumerate().any(|(j,n)|j!=i && n.name==clean_name(&self.name));
@@ -267,7 +267,7 @@ impl Draft{
                         let mut remove=None;
                         for (i,(name,mask)) in self.objects.sets.iter().enumerate(){
                             ui.horizontal(|ui|{
-                                if ui.button(name).clicked(){self.selected=*mask;self.name=name.clone();}
+                                if ui.button(name).clicked(){self.selected = *mask;self.name=name.clone();}
                                 if ui.button(locale.text("Delete")).clicked(){remove=Some(i);}
                             });
                         }
