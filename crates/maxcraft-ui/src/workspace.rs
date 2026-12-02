@@ -342,6 +342,7 @@ impl Workspace {
                 if crate::sample_objects::Objects::dialog(label) {
                     let name=self.toolbar.selection_name().to_owned();
                     self.object_dialog=Some(self.selection_samples[index].management_draft(label,index,name));
+                    if label=="Manage Layers" { self.scene=true; self.explorer.show_layers(); }
                 } else { self.selection_samples[index].management_action(label,filter); }
                 self.pending_action=None;
                 self.navigation_mode=Mode::None;
@@ -656,7 +657,8 @@ impl Workspace {
         let filter=self.toolbar.selection_tools().filter;
         let sample=active.then_some(&mut self.selection_samples[index]);
         let enabled=self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open();
-        ui.add_enabled_ui(enabled,|ui|self.explorer.show(ui,locale,&mut self.maximized,sample,filter));
+        let manage=ui.add_enabled_ui(enabled,|ui|self.explorer.show(ui,locale,&mut self.maximized,sample,filter)).inner;
+        if manage {self.dispatch("Manage Layers");}
     }
 
     fn command_panel(&mut self, ui: &mut egui::Ui) {

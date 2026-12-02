@@ -110,13 +110,17 @@ impl Settings {
 pub(crate) struct Source {
     pub(crate) items: Vec<Item>,
     pub(crate) selected: u64,
+    pub(crate) visible: u64,
+    pub(crate) colors: Vec<Option<egui::Color32>>,
+    pub(crate) can_create: bool,
+    pub(crate) new_color: Option<egui::Color32>,
 }
 impl Source {
     fn chosen(&self) -> impl Iterator<Item=Item> + '_ {
         self.items.iter().enumerate().filter(|(i,_)| self.selected & (1_u64<<*i)!=0).map(|(_,item)|*item)
     }
     fn target(&self) -> Option<usize> {
-        (0..self.items.len()).find(|i|self.selected & (1_u64<<*i)==0)
+        (0..self.items.len()).find(|i|self.selected & (1_u64<<*i)==0 && self.visible & (1_u64<<*i)!=0)
     }
 }
 const NO_SELECTION: &str = "Select a sample first";
@@ -136,9 +140,12 @@ fn anchor(item: Item, frame: Frame, mode: usize) -> Vec2 {
     match mode { 0=>min,2=>max,_=>(min+max)*0.5 }
 }
 fn append(result: &mut Source, mut item: Item, kind: CloneKind) -> Result<(), &'static str> {
+    if !result.can_create { return Err("Current layer is hidden or frozen"); }
     if result.items.len()>=MAX_ITEMS { return Err(TOO_MANY); }
     item.clone_kind=kind;
     result.selected |= 1_u64<<result.items.len();
+    result.visible |= 1_u64<<result.items.len();
+    result.colors.push(result.new_color);
     result.items.push(item);
     Ok(())
 }
@@ -147,7 +154,7 @@ fn evaluate(source: &Source, tool: Tool, s: Settings, frame: Frame, target: Opti
     let mut result=source.clone();
     match tool {
         Tool::Align|Tool::QuickAlign => {
-            let target=target.filter(|i|*i<source.items.len() && source.selected & (1_u64<<*i)==0).ok_or(NO_TARGET)?;
+            let target=target.filter(|i|*i<source.items.len() && source.selected & (1_u64<<*i)==0 && source.visible & (1_u64<<*i)!=0).ok_or(NO_TARGET)?;
             let target=source.items[target];
             let quick=tool==Tool::QuickAlign;
             if !quick && s.align_axes==0 && !s.align_angle && !s.align_scale { return Err(NO_CHANGE); }
@@ -166,8 +173,8 @@ fn evaluate(source: &Source, tool: Tool, s: Settings, frame: Frame, target: Opti
                 let angle=item.angle-frame.radians();
                 let offset=s.mirror_offset as f32/100.0;
                 match s.mirror_axis {
-                    0=>{local.x=-local.x+offset;item.angle=frame.radians()+std::f32::consts::PI-angle;}
-                    1=>{local.y=-local.y+offset;item.angle=frame.radians()-angle;}
+                    0=>{local.x = -local.x+offset;item.angle=frame.radians()+std::f32::consts::PI-angle;}
+                    1=>{local.y = -local.y+offset;item.angle=frame.radians()-angle;}
                     _=>{local= -local+Vec2::splat(offset);item.angle=frame.radians()+angle+std::f32::consts::PI;}
                 }
                 item.center=frame.to_sample(local);
@@ -312,7 +319,7 @@ fn controls(ui:&mut egui::Ui,locale:Locale,draft:&mut Draft) {
             egui::ComboBox::from_id_salt("align_sample_target").selected_text(draft.target.map_or_else(||locale.text(NO_TARGET).to_owned(),|i|format!("{} {}",locale.text("Sample"),i+1)))
                 .show_ui(ui,|ui|{
                     for i in 0..draft.source.items.len() {
-                        if draft.source.selected&(1_u64<<i)==0 {ui.selectable_value(&mut draft.target,Some(i),format!("{} {}",locale.text("Sample"),i+1));}
+                        if draft.source.selected&(1_u64<<i)==0 && draft.source.visible&(1_u64<<i)!=0 {ui.selectable_value(&mut draft.target,Some(i),format!("{} {}",locale.text("Sample"),i+1));}
                     }
                 });
             if draft.tool==Tool::Align {
@@ -405,8 +412,9 @@ fn paint_preview(ui:&mut egui::Ui,locale:Locale,source:&Source) {
     let painter=ui.painter_at(area);
     painter.rect_filled(area,0.0,theme::VIEW_PERSPECTIVE);
     for (i,item) in source.items.iter().enumerate(){
+        if source.visible&(1_u64<<i)==0 {continue;}
         let selected=source.selected&(1_u64<<i)!=0;
-        let color=if item.category==2{theme::STYLE_WARM}else{theme::STYLE_BLUE};
+        let color=source.colors.get(i).copied().flatten().unwrap_or(if item.category==2{theme::STYLE_WARM}else{theme::STYLE_BLUE});
         let edge=if selected{theme::SELECTION_PREVIEW_HIGHLIGHT}else{theme::STYLE_WIRE};
         painter.add(egui::Shape::convex_polygon(item.points(area).to_vec(),color.gamma_multiply(0.75),Stroke::new(theme::SELECTION_SAMPLE_STROKE,edge)));
         painter.text(item.bounds(area).center(),egui::Align2::CENTER_CENTER,(i+1).to_string(),
@@ -440,6 +448,13 @@ mod tests {
         assert_eq!(src.items.len(),3);
         assert_eq!(src.selected,1);
     }
+    #[test]
+    fn hidden_layer_targets_and_locked_current_layer_are_rejected(){
+        let mut src=source();src.selected=1;src.visible=5;src.can_create=false;
+        assert!(matches!(evaluate(&src,Tool::Align,Settings::default(),Frame::default(),Some(1)),Err(NO_TARGET)));
+        assert!(matches!(evaluate(&src,Tool::Clone,Settings::default(),Frame::default(),None),Err("Current layer is hidden or frozen")));
+    }
+
     #[test]
     fn arrays_and_mirror_are_bounded() {
         let mut src=source();src.selected=1;

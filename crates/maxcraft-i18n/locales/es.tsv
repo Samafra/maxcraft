@@ -1077,3 +1077,24 @@ Invalid hierarchy target	Destino jerárquico no válido
 Save Selection Set	Guardar conjunto de selección
 End Isolate Selection	Finalizar aislamiento de selección
 Isolate Selection	Aislar selección
+0 (Default)	0 (Predeterminada)
+Create Layer	Crear capa
+Rename Layer	Renombrar capa
+Delete Layer	Eliminar capa
+Current Layer	Capa activa
+Set Current Layer	Establecer capa activa
+Layer Properties	Propiedades de capa
+Layer Name	Nombre de capa
+Parent Layer	Capa superior
+No Parent	Sin capa superior
+Use Layer Color	Usar color de capa
+Hidden by parent layer	Oculta por capa superior
+Frozen by parent layer	Congelada por capa superior
+Hidden by layer	Oculto por capa
+Frozen by layer	Congelado por capa
+Select Layer Objects	Seleccionar objetos de la capa
+Add Selected Objects	Añadir objetos seleccionados
+Default layer cannot be renamed, deleted or reparented.	La capa predeterminada no se puede renombrar, eliminar ni cambiar de capa superior.
+Only empty layers without child layers can be deleted.	Solo se pueden eliminar capas vacías sin capas subordinadas.
+Layer limit reached (16)	Límite de capas alcanzado (16)
+Current layer is hidden or frozen	La capa activa está oculta o congelada

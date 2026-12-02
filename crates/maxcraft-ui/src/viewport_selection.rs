@@ -404,7 +404,9 @@ impl Sample {
     }
 
     pub(crate) fn operation_source(&self) -> crate::viewport_operations::Source {
-        crate::viewport_operations::Source { items: self.items.clone(), selected: self.selected }
+        crate::viewport_operations::Source { items: self.items.clone(), selected: self.selected,
+            visible:self.objects.visible_mask(), colors:(0..self.items.len()).map(|i|self.objects.layer_color(i)).collect(),
+            can_create:self.objects.layer_accepts_copies(), new_color:self.objects.layers.color(self.objects.layers.current) }
     }
 
     pub(crate) fn has_selection(&self) -> bool { self.selected != 0 }
@@ -415,7 +417,7 @@ impl Sample {
         let before=self.snapshot();
         self.items = source.items;
         self.objects.sync(self.items.len());
-        self.selected = source.selected & ((1_u64 << self.items.len()) - 1);
+        self.selected = self.objects.expand(source.selected,self.allowed(0));
         self.record(before);
     }
 
@@ -595,7 +597,7 @@ impl Sample {
             let points = item.points(area);
             let selected = self.selected&(1<<i)!=0;
             let hot = allowed&(1<<i)!=0 && hover.is_some_and(|p|inside_polygon(p,&points));
-            let color = if item.category==2 { theme::STYLE_WARM } else { theme::STYLE_BLUE };
+            let color = self.objects.layer_color(i).unwrap_or(if item.category==2 { theme::STYLE_WARM } else { theme::STYLE_BLUE });
             let edge = if selected || hot { theme::SELECTION_PREVIEW_HIGHLIGHT } else { theme::STYLE_WIRE };
             let fill = if allowed&(1<<i)!=0 { color.gamma_multiply(0.75) } else { color.gamma_multiply(0.30) };
             painter.add(egui::Shape::convex_polygon(points.to_vec(),fill,Stroke::new(theme::SELECTION_SAMPLE_STROKE,edge)));
@@ -708,6 +710,25 @@ mod tests {
         assert_eq!(sample.selected.count_ones(),32);
         sample.select_action("Select Invert",0);
         assert!(!sample.has_selection());
+    }
+
+    #[test]
+    fn layer_metadata_and_new_copies_are_undoable(){
+        let mut sample=Sample::default();
+        let before=sample.snapshot();
+        let layer=sample.objects.layers.create("Copies").unwrap();
+        sample.record(before);
+        let mut source=sample.operation_source();
+        source.items.push(source.items[0]);source.selected=8;
+        sample.apply_operation(source);
+        assert_eq!(sample.objects.nodes[3].layer,layer);
+        sample.management_action("Undo",0);
+        assert_eq!(sample.objects.nodes.len(),3);
+        sample.management_action("Undo",0);
+        assert!(sample.objects.layers.get(layer).is_none());
+        sample.management_action("Redo",0);
+        sample.management_action("Redo",0);
+        assert_eq!(sample.objects.nodes[3].layer,layer);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Empty-scene explorer presentation. Filters are UI preferences, not scene queries.
+//! Scene and layer explorers share the active viewport sample. Empty scenes remain empty.
 use eframe::egui::{self, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
@@ -15,8 +15,9 @@ impl Explorer {
         self.by_layer = true;
     }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, maximized: &mut bool, sample: Option<&mut crate::viewport_selection::Sample>, filter:usize) {
-        ui.heading(locale.text("Scene Explorer"));
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, maximized: &mut bool, sample: Option<&mut crate::viewport_selection::Sample>, filter:usize) -> bool {
+        let mut manage=false;
+        ui.heading(locale.text(if self.by_layer { "Layer Explorer" } else { "Scene Explorer" }));
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
@@ -40,6 +41,9 @@ impl Explorer {
                 }
             }
         });
+        if self.by_layer {
+            manage=ui.add_enabled(sample.is_some(),egui::Button::new(locale.text("Manage Layers"))).clicked();
+        }
         ui.separator();
         ui.columns(2, |columns| {
             columns[0].label(locale.text(if self.by_layer { "Layer" } else { "Name" }));
@@ -61,5 +65,6 @@ impl Explorer {
                 *maximized = true;
             }
         });
+        manage
     }
 }
