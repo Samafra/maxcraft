@@ -149,6 +149,12 @@ impl CreateDrafts {
         let mut keyboard=false;
         let mut create=false;
         ui.push_id(form.key, |ui| {
+            // Keep the preview and creation action ahead of long parameter forms.
+            // Editing a field schedules a repaint, so the preview follows the draft.
+            let sample=Primitive::from_values(form,values);
+            crate::sample_primitives::preview(ui,locale,&sample);
+            create=ui.add_enabled(enabled && sample.valid(),egui::Button::new(locale.text("Create Primitive Sample"))).clicked();
+            if !sample.valid(){ui.weak(locale.text("Enter valid primitive dimensions."));}
             egui::CollapsingHeader::new(locale.text("Creation Method")).default_open(true).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     for (index, key) in form.methods.iter().enumerate() {
@@ -171,10 +177,6 @@ impl CreateDrafts {
                 edit_fields(ui,locale,&mut values.fields);
                 ui.weak(locale.text("Creation settings only"));
             });
-            let sample=Primitive::from_values(form,values);
-            crate::sample_primitives::preview(ui,locale,&sample);
-            create=ui.add_enabled(enabled && sample.valid(),egui::Button::new(locale.text("Create Primitive Sample"))).clicked();
-            if !sample.valid(){ui.weak(locale.text("Enter valid primitive dimensions."));}
         });
         if keyboard || create{
             let mut sample=Primitive::from_values(form,values);
@@ -290,11 +292,12 @@ impl Primitive{
         ui.horizontal_wrapped(|ui|{
             for (i,key) in form.methods.iter().enumerate(){ui.radio_value(&mut values.method,i,locale.text(key));}
         });
+        // Keep the diagram visible before the editable fields in Modify as well.
+        crate::sample_primitives::preview(ui,locale,self);
         edit_fields(ui,locale,&mut values.fields);
         let mut next=Self::from_values(form,&values);next.keyboard=self.keyboard;
         *self=next;
         if !self.valid(){ui.weak(locale.text("Enter valid primitive dimensions."));}
-        crate::sample_primitives::preview(ui,locale,self);
     }
     #[cfg(test)]
     pub(crate) fn all_examples()->Vec<Self>{
