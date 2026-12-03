@@ -26,6 +26,7 @@ struct Modifier {
     axis:usize,
     flag:bool,
     level:usize,
+    topology:crate::sample_topology::Topology,
 }
 impl Modifier {
     fn new(kind:Kind)->Self {
@@ -33,7 +34,7 @@ impl Modifier {
             Kind::TurboSmooth=>[1,0,0],Kind::Extrude=>[10,1,0],Kind::Shell=>[0,10,1],
             Kind::Noise=>[10,20,0],Kind::Smooth=>[30,0,0],_=>[0;3],
         };
-        Self {kind,name:String::new(),enabled:true,values,axis:2,flag:false,level:0}
+        Self {kind,name:String::new(),enabled:true,values,axis:2,flag:false,level:0,topology:Default::default()}
     }
     fn label(&self,locale:Locale)->String {
         if self.name.is_empty(){locale.text(self.kind.key()).to_owned()}else{self.name.clone()}
@@ -87,7 +88,7 @@ impl Modifier {
                         });
                     }
                 });
-                ui.weak(locale.text("Sub-object editing requires the geometry engine."));
+                self.topology.show(ui,locale,self.level,self.kind==Kind::EditPoly);
             }
         }
     }
@@ -223,7 +224,8 @@ impl Editor {
                     if let Some(entry)=self.clipboard.clone().filter(|_|paste){draft.stack.add(entry);self.selected=Some(draft.stack.len()-1);}
                     if ui.add_enabled(kind!=crate::viewport_operations::CloneKind::Copy && !draft.unique,egui::Button::new(locale.text("Make Unique"))).clicked(){draft.unique=true;}
                 });
-                if let Some(modifier)=self.selected.and_then(|i|draft.stack.entries.get_mut(i)){
+                if let Some((i,modifier))=self.selected.and_then(|i|draft.stack.entries.get_mut(i).map(|modifier|(i,modifier))){
+                    ui.push_id(("modifier_parameters",i),|ui|{
                         ui.separator();ui.strong(format!("{} — {}",locale.text("Parameters"),locale.text(modifier.kind.key())));
                         ui.label(locale.text("Rename Modifier"));
                         ui.add(egui::TextEdit::singleline(&mut modifier.name).char_limit(64).hint_text(locale.text(modifier.kind.key())));
@@ -232,6 +234,7 @@ impl Editor {
                             let name=modifier.name.clone();let enabled=modifier.enabled;
                             *modifier=Modifier::new(modifier.kind);modifier.name=name;modifier.enabled=enabled;
                         }
+                    });
                 }
             });
             ui.separator();
@@ -330,6 +333,17 @@ mod tests{
         assert_ne!(schematic(p,&stack,1),p);
         stack.entries[0].enabled=false;
         assert_eq!(schematic(p,&stack,1),p);
+    }
+    #[test]
+    fn copied_edit_modifier_retains_independent_topology_state(){
+        let mut original=Modifier::new(Kind::EditPoly);
+        original.topology=crate::sample_topology::Topology::example();
+        original.level=1;
+        let mut copy=original.clone();
+        assert_eq!(copy,original);
+        copy.topology=Default::default();
+        assert_ne!(copy,original);
+        assert_eq!(original.topology,crate::sample_topology::Topology::example());
     }
     #[test]
     fn modifier_catalog_is_localized(){

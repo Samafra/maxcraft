@@ -84,3 +84,7 @@ pub const STYLE_AO: Color32 = Color32::from_black_alpha(75);
 // Original selection preview palette.
 pub const SELECTION_PREVIEW_FILL: Color32 = Color32::from_rgba_premultiplied(25, 45, 59, 90);
 pub const SELECTION_PREVIEW_HIGHLIGHT: Color32 = Color32::from_rgb(243, 217, 115);
+
+// Original topology sample and soft-selection ramp.
+pub const TOPOLOGY_SOFT_NEAR: Color32 = Color32::from_rgb(240, 76, 43);
+pub const TOPOLOGY_SOFT_FAR: Color32 = Color32::from_rgb(65, 124, 230);

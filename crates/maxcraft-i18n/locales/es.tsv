@@ -1133,3 +1133,33 @@ Paste Modifier	Pegar modificador
 Rename Modifier	Renombrar modificador
 Illustrative modifier preview	Vista previa ilustrativa del modificador
 Apply	Aplicar
+Grow	Ampliar
+Shrink	Reducir
+Ring	Anillo
+Soft Selection	Selección suave
+Falloff	Atenuación
+Pinch	Pinzamiento
+Bubble	Burbuja
+Edit Vertices	Editar vértices
+Edit Edges	Editar aristas
+Edit Borders	Editar bordes
+Edit Polygons	Editar polígonos
+Edit Elements	Editar elementos
+Inset	Insertar contorno
+Outline	Contorno
+Weld	Soldar
+Target Weld	Soldar a destino
+Bridge	Puente
+Cut	Cortar
+Outline Amount	Cantidad de contorno
+Slide	Deslizamiento
+Interactive topology sample — no mesh evaluation	Muestra interactiva de topología — sin evaluación de malla
+Choose a sub-object level	Elige un nivel de subobjeto
+Selected Components	Componentes seleccionados
+Tool settings only; topology is unchanged.	Solo configuración de herramientas; la topología no cambia.
+Save Tool Settings	Guardar configuración de herramienta
+Cancel Tool	Cancelar herramienta
+Select required components first	Selecciona primero los componentes necesarios
+Saved Tool Settings	Configuración de herramienta guardada
+Clear Tool Settings	Borrar configuración de herramienta
+Right quad: back-facing sample	Cuadrilátero derecho: muestra de cara posterior

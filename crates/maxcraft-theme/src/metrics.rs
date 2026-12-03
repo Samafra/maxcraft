@@ -292,6 +292,12 @@ pub const MODIFIER_SCROLL_HEIGHT: f32 = 360.0;
 pub const MODIFIER_PREVIEW_WIDTH: f32 = 240.0;
 pub const MODIFIER_PREVIEW_HEIGHT: f32 = 132.0;
 
+// Topology diagram metrics, in logical points.
+pub const TOPOLOGY_HEIGHT: f32 = 160.0;
+pub const TOPOLOGY_HIT_RADIUS: f32 = 8.0;
+pub const TOPOLOGY_VERTEX_RADIUS: f32 = 3.2;
+pub const TOPOLOGY_SELECTED_STROKE: f32 = 2.5;
+
 #[cfg(test)]
 mod tests {
     use super::*;
