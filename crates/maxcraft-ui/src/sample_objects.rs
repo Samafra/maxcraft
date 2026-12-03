@@ -14,6 +14,7 @@ pub(crate) struct Node {
     parent: Option<usize>,
     group: Option<usize>,
     pub(crate) layer: usize,
+    pub(crate) modifiers: crate::sample_modifiers::Stack,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Group { name: String, open: bool }

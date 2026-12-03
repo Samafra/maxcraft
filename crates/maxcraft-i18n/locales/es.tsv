@@ -1098,3 +1098,38 @@ Default layer cannot be renamed, deleted or reparented.	La capa predeterminada n
 Only empty layers without child layers can be deleted.	Solo se pueden eliminar capas vacías sin capas subordinadas.
 Layer limit reached (16)	Límite de capas alcanzado (16)
 Current layer is hidden or frozen	La capa activa está oculta o congelada
+Normal	Normal
+Direction	Dirección
+Amount (%)	Cantidad (%)
+Curve (%)	Curva (%)
+Limit Effect	Limitar efecto
+Effect Limit (%)	Límite del efecto (%)
+Iterations	Iteraciones
+Isoline Display	Mostrar isolíneas
+Amount	Cantidad
+Cap End	Tapar extremo
+Inner Amount	Cantidad interior
+Outer Amount	Cantidad exterior
+Strength	Intensidad
+Seed	Semilla
+Fractal	Fractal
+Threshold	Umbral
+Auto Smooth	Suavizado automático
+Flip Normals	Invertir normales
+Sub-Object Levels	Niveles de subobjeto
+Sub-object editing requires the geometry engine.	La edición de subobjetos requiere el motor geométrico.
+Object	Objeto
+Axis	Eje
+Sample modifier stack — no mesh evaluation	Pila de modificadores de muestra — sin evaluación de malla
+Object is hidden or frozen	El objeto está oculto o congelado
+Search Modifiers	Buscar modificadores
+Add Modifier	Añadir modificador
+Favorite Modifiers	Modificadores favoritos
+Modifier limit reached (16)	Límite de modificadores alcanzado (16)
+Enable Modifier	Activar modificador
+Base Sample	Figura base
+Copy Modifier	Copiar modificador
+Paste Modifier	Pegar modificador
+Rename Modifier	Renombrar modificador
+Illustrative modifier preview	Vista previa ilustrativa del modificador
+Apply	Aplicar

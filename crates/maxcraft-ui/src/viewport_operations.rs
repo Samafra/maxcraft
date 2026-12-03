@@ -114,10 +114,11 @@ pub(crate) struct Source {
     pub(crate) colors: Vec<Option<egui::Color32>>,
     pub(crate) can_create: bool,
     pub(crate) new_color: Option<egui::Color32>,
+    pub(crate) stacks: Vec<crate::sample_modifiers::Stack>,
 }
 impl Source {
-    fn chosen(&self) -> impl Iterator<Item=Item> + '_ {
-        self.items.iter().enumerate().filter(|(i,_)| self.selected & (1_u64<<*i)!=0).map(|(_,item)|*item)
+    fn chosen(&self) -> impl Iterator<Item=(usize,Item)> + '_ {
+        self.items.iter().enumerate().filter(|(i,_)| self.selected & (1_u64<<*i)!=0).map(|(i,item)|(i,*item))
     }
     fn target(&self) -> Option<usize> {
         (0..self.items.len()).find(|i|self.selected & (1_u64<<*i)==0 && self.visible & (1_u64<<*i)!=0)
@@ -139,7 +140,7 @@ fn anchor(item: Item, frame: Frame, mode: usize) -> Vec2 {
     let max=local.iter().fold(Vec2::splat(f32::NEG_INFINITY),|a,b|Vec2::new(a.x.max(b.x),a.y.max(b.y)));
     match mode { 0=>min,2=>max,_=>(min+max)*0.5 }
 }
-fn append(result: &mut Source, mut item: Item, kind: CloneKind) -> Result<(), &'static str> {
+fn append(result: &mut Source, mut item: Item, kind: CloneKind, stack:crate::sample_modifiers::Stack) -> Result<(), &'static str> {
     if !result.can_create { return Err("Current layer is hidden or frozen"); }
     if result.items.len()>=MAX_ITEMS { return Err(TOO_MANY); }
     item.clone_kind=kind;
@@ -147,6 +148,7 @@ fn append(result: &mut Source, mut item: Item, kind: CloneKind) -> Result<(), &'
     result.visible |= 1_u64<<result.items.len();
     result.colors.push(result.new_color);
     result.items.push(item);
+    result.stacks.push(stack);
     Ok(())
 }
 fn evaluate(source: &Source, tool: Tool, s: Settings, frame: Frame, target: Option<usize>) -> Result<Source,&'static str> {
@@ -182,7 +184,7 @@ fn evaluate(source: &Source, tool: Tool, s: Settings, frame: Frame, target: Opti
             };
             if s.mirror_clone {
                 result.selected=0;
-                for item in source.chosen() { append(&mut result,mirror(item),s.kind)?; }
+                for (i,item) in source.chosen() { append(&mut result,mirror(item),s.kind,source.stacks.get(i).cloned().unwrap_or_default())?; }
             } else {
                 for (i,item) in result.items.iter_mut().enumerate() {
                     if source.selected & (1_u64<<i)!=0 { *item=mirror(*item); }
@@ -198,9 +200,9 @@ fn evaluate(source: &Source, tool: Tool, s: Settings, frame: Frame, target: Opti
                 (s.spacing_count,if s.spacing_axis==0 {Vec2::new(d,0.0)}else{Vec2::new(0.0,d)})
             };
             for n in 1..=count {
-                for mut item in source.chosen() {
+                for (i,mut item) in source.chosen() {
                     item.center+=frame.rotate(delta*n as f32);
-                    append(&mut result,item,s.kind)?;
+                    append(&mut result,item,s.kind,source.stacks.get(i).cloned().unwrap_or_default())?;
                 }
             }
         }
@@ -219,12 +221,12 @@ fn evaluate(source: &Source, tool: Tool, s: Settings, frame: Frame, target: Opti
                         // Third dimension has only an illustrative diagonal projection.
                         let delta=Vec2::new(a*s.steps[0] as f32+c*s.steps[2] as f32,b*s.steps[1] as f32-c*s.steps[2] as f32)/100.0;
                         let n=a+b+c;
-                        for mut item in source.chosen() {
+                        for (i,mut item) in source.chosen() {
                             item.center+=frame.rotate(delta);
                             item.angle+=(s.rotation as f32*n).to_radians();
                             let ratio=(s.scale as f32/100.0).powf(n);
                             item.scale*=ratio;
-                            append(&mut result,item,s.kind)?;
+                            append(&mut result,item,s.kind,source.stacks.get(i).cloned().unwrap_or_default())?;
                         }
                     }
                 }
@@ -420,7 +422,7 @@ fn paint_preview(ui:&mut egui::Ui,locale:Locale,source:&Source) {
         painter.text(item.bounds(area).center(),egui::Align2::CENTER_CENTER,(i+1).to_string(),
             egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::TEXT);
     }
-    if let Some(item)=source.chosen().next(){
+    if let Some((_,item))=source.chosen().next(){
         ui.weak(format!("{}: {}",locale.text("Clone Options"),locale.text(item.clone_kind.label())));
     }
 }
@@ -429,6 +431,14 @@ fn paint_preview(ui:&mut egui::Ui,locale:Locale,source:&Source) {
 mod tests {
     use super::*;
     fn source()->Source {crate::viewport_selection::Sample::default().operation_source()}
+    #[test]
+    fn copies_inherit_independent_modifier_metadata(){
+        let mut src=source();src.selected=1;
+        src.stacks[0]=crate::sample_modifiers::Stack::example();
+        let result=evaluate(&src,Tool::Clone,Settings::default(),Frame::default(),None).unwrap();
+        assert_eq!(result.stacks.len(),result.items.len());
+        assert_eq!(result.stacks[3],src.stacks[0]);
+    }
     #[test]
     fn settings_round_trip_and_reject_invalid() {
         let s=Settings{dimensions:2,kind:CloneKind::Reference,..Default::default()};

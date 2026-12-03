@@ -22,6 +22,7 @@ mod viewport_controls;
 mod viewport_selection;
 mod sample_objects;
 mod sample_layers;
+mod sample_modifiers;
 mod viewport_operations;
 mod viewport_precision;
 mod viewport_reference;

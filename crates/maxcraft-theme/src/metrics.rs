@@ -320,3 +320,8 @@ pub const OPERATIONS_SCROLL_HEIGHT: f32 = 460.0;
 
 // Bounded sample hierarchy indentation.
 pub const SAMPLE_HIERARCHY_INDENT: f32 = 8.0;
+
+// Bounded schematic preview and modifier panel scrolling.
+pub const MODIFIER_SCROLL_HEIGHT: f32 = 360.0;
+pub const MODIFIER_PREVIEW_WIDTH: f32 = 240.0;
+pub const MODIFIER_PREVIEW_HEIGHT: f32 = 132.0;

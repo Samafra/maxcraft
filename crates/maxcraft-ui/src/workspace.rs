@@ -727,8 +727,13 @@ impl Workspace {
                 self.create_drafts.show(ui, locale, self.primitive, self.category, self.geometry_group);
             });
         } else {
-            self.other_panels.show(ui, locale, self.panel);
             let index=self.active_view;
+            if self.panel==1 && self.views[index].selection.sample && self.views[index].display.enabled {
+                let editable=self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open() && !self.dialogs.is_open() && !self.viewport_configuration.is_open();
+                ui.push_id(("sample_modify",index),|ui|self.selection_samples[index].modify_panel(ui,locale,editable));
+                return;
+            }
+            self.other_panels.show(ui, locale, self.panel);
             if self.views[index].selection.sample && self.views[index].display.enabled && matches!(self.panel,2|4){
                 ui.separator();
                 ui.label(locale.text("Sample operations only; no scene objects."));

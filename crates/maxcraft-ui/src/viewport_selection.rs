@@ -82,6 +82,7 @@ struct ObjectSnapshot {
 pub(crate) struct Sample {
     items: Vec<Item>,
     objects: crate::sample_objects::Objects,
+    modifier_editor: crate::sample_modifiers::Editor,
     undo: Vec<ObjectSnapshot>,
     redo: Vec<ObjectSnapshot>,
     selected: u64,
@@ -96,7 +97,7 @@ impl Default for Sample {
         let item = |x,y,category| Item { center: Vec2::new(x,y), angle: 0.0, scale: Vec2::splat(1.0), category, clone_kind: Default::default() };
         let mut objects=crate::sample_objects::Objects::default();
         objects.sync(3);
-        Self { objects, undo: Vec::new(), redo: Vec::new(), items: vec![item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None, fence: Vec::new(), fence_area: None, snap_marker: None }
+        Self { objects, modifier_editor: Default::default(), undo: Vec::new(), redo: Vec::new(), items: vec![item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None, fence: Vec::new(), fence_area: None, snap_marker: None }
     }
 }
 
@@ -403,10 +404,34 @@ impl Sample {
         if self.objects!=before.objects {self.record(before);}
     }
 
+    pub(crate) fn modify_panel(&mut self,ui:&mut egui::Ui,locale:Locale,editable:bool){
+        let selection=self.items.get(self.selected.trailing_zeros() as usize).map(|_|self.selected.trailing_zeros() as usize);
+        let Some(target)=self.modifier_editor.target(selection,self.items.len()) else {
+            self.modifier_editor.clear_target();
+            ui.label(locale.text("No object selected"));
+            ui.add_enabled(false,egui::Button::new(locale.text("Modifier List")));
+            return;
+        };
+        let enabled=editable && self.objects.selectable(target);
+        if let Some(change)=self.modifier_editor.show(ui,locale,target,&self.objects.nodes[target],self.items[target].clone_kind,enabled){
+            self.accept_modifier_change(change);
+        }
+    }
+
+    fn accept_modifier_change(&mut self,change:crate::sample_modifiers::Change){
+        if change.target>=self.items.len() || !self.objects.selectable(change.target){return;}
+        self.cancel();
+        let before=self.snapshot();
+        self.objects.nodes[change.target].modifiers=change.stack;
+        if change.unique{self.items[change.target].clone_kind=crate::viewport_operations::CloneKind::Copy;}
+        self.record(before);
+    }
+
     pub(crate) fn operation_source(&self) -> crate::viewport_operations::Source {
         crate::viewport_operations::Source { items: self.items.clone(), selected: self.selected,
             visible:self.objects.visible_mask(), colors:(0..self.items.len()).map(|i|self.objects.layer_color(i)).collect(),
-            can_create:self.objects.layer_accepts_copies(), new_color:self.objects.layers.color(self.objects.layers.current) }
+            can_create:self.objects.layer_accepts_copies(), new_color:self.objects.layers.color(self.objects.layers.current),
+            stacks:self.objects.nodes.iter().map(|n|n.modifiers.clone()).collect() }
     }
 
     pub(crate) fn has_selection(&self) -> bool { self.selected != 0 }
@@ -416,7 +441,11 @@ impl Sample {
         if source.items.len() > crate::viewport_operations::MAX_ITEMS { return; }
         let before=self.snapshot();
         self.items = source.items;
+        let previous_count=self.objects.nodes.len();
         self.objects.sync(self.items.len());
+        for (i,node) in self.objects.nodes.iter_mut().enumerate().skip(previous_count){
+            if let Some(stack)=source.stacks.get(i){node.modifiers=stack.clone();}
+        }
         self.selected = self.objects.expand(source.selected,self.allowed(0));
         self.record(before);
     }
@@ -710,6 +739,22 @@ mod tests {
         assert_eq!(sample.selected.count_ones(),32);
         sample.select_action("Select Invert",0);
         assert!(!sample.has_selection());
+    }
+
+    #[test]
+    fn modifier_changes_and_unique_label_are_undoable(){
+        let mut sample=Sample::default();
+        sample.items[0].clone_kind=crate::viewport_operations::CloneKind::Instance;
+        let stack=crate::sample_modifiers::Stack::example();
+        sample.accept_modifier_change(crate::sample_modifiers::Change{target:0,stack:stack.clone(),unique:true});
+        assert_eq!(sample.objects.nodes[0].modifiers,stack);
+        assert_eq!(sample.items[0].clone_kind,crate::viewport_operations::CloneKind::Copy);
+        sample.management_action("Undo",0);
+        assert_eq!(sample.items[0].clone_kind,crate::viewport_operations::CloneKind::Instance);
+        assert_eq!(sample.objects.nodes[0].modifiers,Default::default());
+        sample.management_action("Redo",0);
+        assert_eq!(sample.items[0].clone_kind,crate::viewport_operations::CloneKind::Copy);
+        assert_eq!(sample.objects.nodes[0].modifiers,stack);
     }
 
     #[test]
