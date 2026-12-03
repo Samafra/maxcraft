@@ -1201,3 +1201,30 @@ Points	Puntas
 Turns	Vueltas
 Create Spline Sample	Crear spline de muestra
 Enable a sample with room on a visible unfrozen layer.	Activa una muestra con espacio disponible en una capa visible y descongelada.
+Base Type	Tipo de base
+Tetra	Tetraedro
+Octa	Octaedro
+Icosa	Icosaedro
+Base	Base
+Depth	Profundidad
+Depth Segs	Segmentos de profundidad
+Family	Familia
+Cube/Octa	Cubo/octaedro
+Dodec/Icosa	Dodecaedro/icosaedro
+Star 1	Estrella 1
+Star 2	Estrella 2
+P	P
+Q	Q
+Fillet Segs	Segmentos de redondeo
+Cap Height	Altura de tapa
+Waves	Ondas
+Amplitude	Amplitud
+Cycles	Ciclos
+Side 1	Lado 1
+Side 2	Lado 2
+Side 3	Lado 3
+Create Primitive Sample	Crear primitiva de muestra
+Enter valid primitive dimensions.	Introduce dimensiones válidas para la primitiva.
+Sample coordinates only	Solo coordenadas de muestra
+Primitive base sample — no mesh evaluation	Primitiva base de muestra — sin evaluación de malla
+Illustrative primitive preview	Vista previa ilustrativa de primitiva

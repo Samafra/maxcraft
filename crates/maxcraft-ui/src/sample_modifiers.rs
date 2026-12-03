@@ -105,7 +105,7 @@ impl Modifier {
 }
 /// Stored in node metadata, never serialized as real scene geometry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Stack { entries:Vec<Modifier> }
+pub(crate) struct Stack { entries:Vec<Modifier>, primitive:Option<crate::create_panel::Primitive> }
 impl Stack {
     fn add(&mut self,entry:Modifier)->bool{
         if self.entries.len()>=MAX_MODIFIERS{return false;}
@@ -116,8 +116,12 @@ impl Stack {
     pub(crate) fn from_spline(spline:crate::sample_splines::Spline)->Self{
         let mut modifier=Modifier::new(Kind::EditSpline);
         modifier.spline=Some(spline);
-        Self{entries:vec![modifier]}
+        Self{entries:vec![modifier],primitive:None}
     }
+    pub(crate) fn from_primitive(primitive:crate::create_panel::Primitive)->Self{
+        Self{entries:Vec::new(),primitive:Some(primitive)}
+    }
+    fn valid(&self)->bool{self.primitive.as_ref().is_none_or(crate::create_panel::Primitive::valid)}
     #[cfg(test)]
     pub(crate) fn example()->Self{
         let mut stack=Self::default();
@@ -277,7 +281,8 @@ impl Editor {
                         });
                     });
                 }
-                if ui.selectable_label(self.selected.is_none(),locale.text("Base Sample")).clicked(){self.selected=None;}
+                let base_key=draft.stack.primitive.as_ref().map_or("Base Sample",crate::create_panel::Primitive::key);
+                if ui.selectable_label(self.selected.is_none(),locale.text(base_key)).clicked(){self.selected=None;}
                 ui.horizontal_wrapped(|ui|{
                     if let Some(i)=self.selected.filter(|i|*i<draft.stack.len()){
                         if ui.add_enabled(i+1<draft.stack.len(),egui::Button::new(locale.text("Move Up"))).clicked(){self.selected=draft.stack.move_entry(i,true);}
@@ -291,6 +296,10 @@ impl Editor {
                     if let Some(entry)=self.clipboard.clone().filter(|_|paste){draft.stack.add(entry);self.selected=Some(draft.stack.len()-1);}
                     if ui.add_enabled(kind!=crate::viewport_operations::CloneKind::Copy && !draft.unique,egui::Button::new(locale.text("Make Unique"))).clicked(){draft.unique=true;}
                 });
+                if let Some(primitive)=draft.stack.primitive.as_mut().filter(|_|self.selected.is_none()){
+                    ui.separator();ui.strong(locale.text("Parameters"));
+                    ui.push_id("primitive_base",|ui|primitive.show(ui,locale));
+                }
                 if let Some((i,modifier))=self.selected.and_then(|i|draft.stack.entries.get_mut(i).map(|modifier|(i,modifier))){
                     ui.push_id(("modifier_parameters",i),|ui|{
                         ui.separator();ui.strong(format!("{} — {}",locale.text("Parameters"),locale.text(modifier.kind.key())));
@@ -308,13 +317,13 @@ impl Editor {
             });
             ui.separator();
             // Spline entries provide their own interactive diagram in Parameters.
-            if self.selected.and_then(|i|draft.stack.entries.get(i)).is_none_or(|m|m.kind!=Kind::EditSpline){
+            if !(self.selected.is_none() && draft.stack.primitive.is_some()) && self.selected.and_then(|i|draft.stack.entries.get(i)).is_none_or(|m|m.kind!=Kind::EditSpline){
                 preview(ui,locale,&draft.stack,if self.end_result{draft.stack.len()}else{self.selected.map_or(0,|i|i+1)});
             }
         });
         let changed=draft.stack!=draft.baseline || draft.unique;
         let (accept,cancel)=ui.horizontal_wrapped(|ui|{
-            let accept=ui.add_enabled(editable && changed,egui::Button::new(locale.text("Apply"))).clicked();
+            let accept=ui.add_enabled(editable && changed && draft.stack.valid(),egui::Button::new(locale.text("Apply"))).clicked();
             let cancel=ui.add_enabled(changed,egui::Button::new(locale.text("Cancel"))).clicked();
             (accept,cancel)
         }).inner;

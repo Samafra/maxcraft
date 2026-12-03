@@ -467,6 +467,20 @@ impl Sample {
         true
     }
 
+    pub(crate) fn create_primitive(&mut self,primitive:crate::create_panel::Primitive,filter:usize)->bool{
+        if !self.can_create_spline() || !primitive.valid(){return false;}
+        self.cancel();
+        let before=self.snapshot();
+        let index=self.items.len();
+        let center=primitive.keyboard_center().unwrap_or_else(||Vec2::new(0.18+(index%5) as f32*0.16,0.18+((index/5)%5) as f32*0.16));
+        self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category:1,clone_kind:Default::default()});
+        self.objects.sync(self.items.len());
+        self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_primitive(primitive);
+        self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
+        self.record(before);
+        true
+    }
+
     pub(crate) fn operation_source(&self) -> crate::viewport_operations::Source {
         crate::viewport_operations::Source { items: self.items.clone(), selected: self.selected,
             visible:self.objects.visible_mask(), colors:(0..self.items.len()).map(|i|self.objects.layer_color(i)).collect(),
@@ -778,6 +792,21 @@ mod tests {
         assert_eq!(sample.selected.count_ones(),32);
         sample.select_action("Select Invert",0);
         assert!(!sample.has_selection());
+    }
+
+    #[test]
+    fn primitive_creation_participates_in_sample_history(){
+        let mut sample=Sample::default();
+        assert!(sample.create_primitive(crate::create_panel::Primitive::example(),0));
+        assert_eq!(sample.items.len(),4);
+        assert_eq!(sample.items[3].category,1);
+        assert_eq!(sample.selected,8);
+        let stack=sample.objects.nodes[3].modifiers.clone();
+        assert_ne!(stack,Default::default());
+        sample.management_action("Undo",0);
+        assert_eq!(sample.items.len(),3);
+        sample.management_action("Redo",0);
+        assert_eq!(sample.objects.nodes[3].modifiers,stack);
     }
 
     #[test]
