@@ -20,7 +20,9 @@ fn profile(lines:&mut Lines,rings:&[(f32,f32)],sides:usize){
     let rows:Vec<_>=rings.iter().map(|(y,r)|ring(0.0,*y,*r,*r*0.30,sides)).collect();
     for row in &rows{lines.push(row.clone());}
     for pair in rows.windows(2){
-        for i in 0..sides{line(lines,pair[0][i],pair[1][i]);}
+        for (&a, &b) in pair[0].iter().zip(&pair[1]).take(sides) {
+            line(lines, a, b);
+        }
     }
 }
 fn box_outline(lines:&mut Lines,polygon:&[Vec2],height:f32){
