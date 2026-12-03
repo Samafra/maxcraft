@@ -714,8 +714,7 @@ mod tests {
 
     #[test]
     fn numeric_move_uses_the_captured_reference_frame() {
-        let mut sample = Sample::default();
-        sample.selected = 1;
+        let mut sample = Sample { selected: 1, ..Default::default() };
         let frame = Frame::from_sample(Vec2::splat(0.5),90_f32.to_radians());
         sample.apply_numeric(NumericCommand { index:0,mode:TransformMode::Move,relative:false,values:[10.0,0.0,0.0],reference:Some(frame) });
         let values = sample.numeric_values(TransformMode::Move,None).unwrap();

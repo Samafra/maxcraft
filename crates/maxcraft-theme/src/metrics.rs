@@ -235,40 +235,6 @@ pub(crate) fn apply(ctx: &Context) {
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn spacing_matches_pinned_egui_baseline() {
-        assert_eq!(spacing(), Spacing::default());
-    }
-
-    #[test]
-    fn applying_metrics_preserves_other_style_settings() {
-        let ctx = Context::default();
-        let before = ctx.style();
-        apply(&ctx);
-        let after = ctx.style();
-
-        assert_eq!(after.spacing, before.spacing);
-        assert_eq!(after.text_styles, before.text_styles);
-        assert_eq!(after.visuals, before.visuals);
-        assert_eq!(after.interaction, before.interaction);
-    }
-
-    #[test]
-    fn explicit_metrics_restore_changed_spacing() {
-        let ctx = Context::default();
-        ctx.style_mut(|style| {
-            style.spacing.item_spacing = Vec2::new(20.0, 20.0);
-            style.spacing.window_margin = Margin::same(20);
-        });
-        apply(&ctx);
-        assert_eq!(ctx.style().spacing, spacing());
-    }
-}
-
 // Provisional viewport splitter metrics, in logical points.
 pub const VIEW_SPLITTER_WIDTH: f32 = 6.0;
 pub const VIEW_MIN_SIZE: f32 = 80.0;
@@ -325,3 +291,37 @@ pub const SAMPLE_HIERARCHY_INDENT: f32 = 8.0;
 pub const MODIFIER_SCROLL_HEIGHT: f32 = 360.0;
 pub const MODIFIER_PREVIEW_WIDTH: f32 = 240.0;
 pub const MODIFIER_PREVIEW_HEIGHT: f32 = 132.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spacing_matches_pinned_egui_baseline() {
+        assert_eq!(spacing(), Spacing::default());
+    }
+
+    #[test]
+    fn applying_metrics_preserves_other_style_settings() {
+        let ctx = Context::default();
+        let before = ctx.style();
+        apply(&ctx);
+        let after = ctx.style();
+
+        assert_eq!(after.spacing, before.spacing);
+        assert_eq!(after.text_styles, before.text_styles);
+        assert_eq!(after.visuals, before.visuals);
+        assert_eq!(after.interaction, before.interaction);
+    }
+
+    #[test]
+    fn explicit_metrics_restore_changed_spacing() {
+        let ctx = Context::default();
+        ctx.style_mut(|style| {
+            style.spacing.item_spacing = Vec2::new(20.0, 20.0);
+            style.spacing.window_margin = Margin::same(20);
+        });
+        apply(&ctx);
+        assert_eq!(ctx.style().spacing, spacing());
+    }
+}
