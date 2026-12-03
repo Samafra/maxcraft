@@ -152,13 +152,70 @@ impl Editor {
     pub(crate) fn clear_target(&mut self){
         self.pinned=None;self.draft=None;self.selected=None;
     }
-    pub(crate) fn show(&mut self,ui:&mut egui::Ui,locale:Locale,target:usize,node:&crate::sample_objects::Node,kind:crate::viewport_operations::CloneKind,editable:bool)->Option<Change>{
+    // Resolve the shared draft even when Modify is hidden or the ribbon is minimized.
+    pub(crate) fn prepare(&mut self,target:usize,node:&crate::sample_objects::Node,kind:crate::viewport_operations::CloneKind){
         // Selection changes or undo/redo invalidate stale drafts. No implicit commit.
         let replace=self.draft.as_ref().is_none_or(|d|d.target!=target || d.baseline!=node.modifiers || d.baseline_kind!=kind);
         if replace{
             self.draft=Some(Draft{target,baseline:node.modifiers.clone(),stack:node.modifiers.clone(),baseline_kind:kind,unique:false});
             self.selected=None;self.end_result=true;
         }
+    }
+
+    fn edit_level(key:&str)->Option<usize>{
+        ["Object","Vertex","Edge","Border","Polygon","Element"].iter().position(|name|*name==key)
+    }
+
+    fn selected_edit(&self)->Option<&Modifier>{
+        self.draft.as_ref()?.stack.entries.get(self.selected?).filter(|m|matches!(m.kind,Kind::EditMesh|Kind::EditPoly))
+    }
+
+    pub(crate) fn ribbon_context(&self,target:usize,editable:bool)->crate::ribbon::Context{
+        let mut context=crate::ribbon::Context{present:true,..Default::default()};
+        if !editable{return context;}
+        let Some(draft)=self.draft.as_ref() else{return context;};
+        context.enabled.extend(["Pin Stack","Show End Result"]);
+        if self.pinned==Some(target){context.active.push("Pin Stack");}
+        if self.end_result{context.active.push("Show End Result");}
+        if draft.stack.len()<MAX_MODIFIERS{context.enabled.push("Apply Edit Poly Mod");}
+        if draft.stack.entries.iter().any(|m|matches!(m.kind,Kind::EditMesh|Kind::EditPoly)){context.enabled.push("Select Edit Modifier");}
+        if let Some(m)=self.selected_edit(){
+            let poly=m.kind==Kind::EditPoly;
+            for key in ["Object","Vertex","Edge","Border","Polygon","Element"]{
+                let level=Self::edit_level(key).unwrap_or(0);
+                if poly || level!=3{context.enabled.push(key);}
+                if level==m.level{context.active.push(key);}
+            }
+            for &key in crate::ribbon::TOPOLOGY_TOOLS{
+                if m.topology.ribbon_enabled(key,m.level,poly){context.enabled.push(key);}
+                if m.topology.ribbon_active(key,m.level,poly){context.active.push(key);}
+            }
+        }
+        context
+    }
+
+    pub(crate) fn ribbon_action(&mut self,key:&str,target:usize,editable:bool)->bool{
+        if !self.ribbon_context(target,editable).enabled.contains(&key){return false;}
+        let Some(draft)=self.draft.as_mut() else{return false;};
+        match key {
+            "Pin Stack"=>self.pinned=if self.pinned==Some(target){None}else{Some(target)},
+            "Show End Result"=>self.end_result = !self.end_result,
+            "Apply Edit Poly Mod"=>{
+                draft.stack.add(Modifier::new(Kind::EditPoly));
+                self.selected=Some(draft.stack.len()-1);
+            }
+            "Select Edit Modifier"=>self.selected=draft.stack.entries.iter().rposition(|m|matches!(m.kind,Kind::EditMesh|Kind::EditPoly)),
+            _=>{
+                let Some(m)=self.selected.and_then(|i|draft.stack.entries.get_mut(i)) else{return false;};
+                if let Some(level)=Self::edit_level(key){m.level=level;}
+                else{return m.topology.ribbon_action(key,m.level,m.kind==Kind::EditPoly);}
+            }
+        }
+        true
+    }
+
+    pub(crate) fn show(&mut self,ui:&mut egui::Ui,locale:Locale,target:usize,node:&crate::sample_objects::Node,kind:crate::viewport_operations::CloneKind,editable:bool)->Option<Change>{
+        self.prepare(target,node,kind);
         let draft=self.draft.as_mut()?;
         ui.strong(&node.name);
         ui.weak(locale.text("Sample modifier stack — no mesh evaluation"));
@@ -344,6 +401,24 @@ mod tests{
         copy.topology=Default::default();
         assert_ne!(copy,original);
         assert_eq!(original.topology,crate::sample_topology::Topology::example());
+    }
+    #[test]
+    fn ribbon_shares_editor_draft_and_context(){
+        let node=crate::sample_objects::Node::default();
+        let mut editor=Editor::default();
+        editor.prepare(0,&node,crate::viewport_operations::CloneKind::Copy);
+        assert!(!editor.ribbon_action("Vertex",0,true));
+        assert!(editor.ribbon_action("Apply Edit Poly Mod",0,true));
+        assert!(editor.ribbon_action("Vertex",0,true));
+        assert!(editor.ribbon_action("Select All",0,true));
+        assert!(editor.ribbon_context(0,true).active.contains(&"Vertex"));
+        assert!(!editor.ribbon_action("Extrude",0,true));
+        assert!(!editor.ribbon_action("Polygon",0,false));
+        editor.prepare(0,&node,crate::viewport_operations::CloneKind::Copy);
+        assert!(editor.ribbon_context(0,true).active.contains(&"Vertex"));
+        assert_eq!(editor.draft.as_ref().unwrap().stack.len(),1);
+        assert!(editor.ribbon_action("Pin Stack",0,true));
+        assert_eq!(editor.target(Some(1),2),Some(0));
     }
     #[test]
     fn modifier_catalog_is_localized(){

@@ -1426,8 +1426,19 @@ impl Workspace {
             }
             if self.ribbon {
                 ui.separator();
-                if let Some(action) = self.ribbon_ui.show(ui, locale) {
-                    self.dispatch(action);
+                let index=self.active_view;
+                let sample_active=self.views[index].selection.sample && self.views[index].display.enabled;
+                let editable=self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open() && !self.dialogs.is_open()
+                    && !self.viewport_configuration.is_open() && !self.profile_manager_open;
+                let context=if sample_active{self.selection_samples[index].ribbon_context(editable)}else{Default::default()};
+                if let Some(action) = self.ribbon_ui.show(ui, locale,&context) {
+                    if sample_active && context.enabled.contains(&action){
+                        if self.selection_samples[index].ribbon_action(action,editable){
+                            self.commands=true;
+                            self.panel=1;
+                            self.navigation_mode=Mode::None;
+                        }
+                    }else{self.dispatch(action);}
                 }
             }
         });

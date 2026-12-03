@@ -404,6 +404,27 @@ impl Sample {
         if self.objects!=before.objects {self.record(before);}
     }
 
+    // Both ribbon and panel resolve the same target, including a pinned stack.
+    fn prepare_ribbon_target(&mut self)->Option<usize>{
+        let selection=self.items.get(self.selected.trailing_zeros() as usize).map(|_|self.selected.trailing_zeros() as usize);
+        let Some(target)=self.modifier_editor.target(selection,self.items.len()) else{
+            self.modifier_editor.clear_target();
+            return None;
+        };
+        self.modifier_editor.prepare(target,&self.objects.nodes[target],self.items[target].clone_kind);
+        Some(target)
+    }
+
+    pub(crate) fn ribbon_context(&mut self,editable:bool)->crate::ribbon::Context{
+        let Some(target)=self.prepare_ribbon_target() else{return Default::default();};
+        self.modifier_editor.ribbon_context(target,editable && self.objects.selectable(target))
+    }
+
+    pub(crate) fn ribbon_action(&mut self,key:&str,editable:bool)->bool{
+        let Some(target)=self.prepare_ribbon_target() else{return false;};
+        self.modifier_editor.ribbon_action(key,target,editable && self.objects.selectable(target))
+    }
+
     pub(crate) fn modify_panel(&mut self,ui:&mut egui::Ui,locale:Locale,editable:bool){
         let selection=self.items.get(self.selected.trailing_zeros() as usize).map(|_|self.selected.trailing_zeros() as usize);
         let Some(target)=self.modifier_editor.target(selection,self.items.len()) else {

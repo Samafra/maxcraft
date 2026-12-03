@@ -161,6 +161,60 @@ impl Topology{
         self.tool.is_some_and(|tool|tool.available(level,poly)&&self.selected[level].count_ones()>=tool.minimum()
             && (tool!=Tool::TargetWeld||self.selected[level].count_ones()==2))
     }
+    // Shared ribbon operations act on the same draft topology.
+    pub(crate) fn ribbon_enabled(&self,key:&str,level:usize,poly:bool)->bool {
+        if level==0 || level>=LEVELS.len(){return false;}
+        match key {
+            "Select All"|"Select None"|"Select Invert"|"Ignore Backfacing"|"Use Soft Selection"=>true,
+            "Grow"|"Shrink"=>matches!(level,1|2|4),
+            "Ring"|"Loop"=>level==2,
+            "Save Tool Settings"=>self.valid_recipe(level,poly),
+            "Cancel Tool"=>self.tool.is_some_and(|tool|tool.available(level,poly)),
+            "Clear Tool Settings"=>self.recipe.is_some(),
+            _=>TOOLS.iter().any(|tool|tool.key()==key && tool.available(level,poly)),
+        }
+    }
+
+    pub(crate) fn ribbon_active(&self,key:&str,level:usize,poly:bool)->bool {
+        match key {
+            "Ignore Backfacing"=>self.ignore_back,
+            "Use Soft Selection"=>self.soft,
+            _=>self.tool.is_some_and(|tool|tool.key()==key && tool.available(level,poly)),
+        }
+    }
+
+    pub(crate) fn ribbon_action(&mut self,key:&str,level:usize,poly:bool)->bool {
+        if !self.ribbon_enabled(key,level,poly){return false;}
+        let allowed=self.allowed(level);
+        match key {
+            "Select All"=>self.selected[level]=allowed,
+            "Select None"=>self.selected[level]=0,
+            "Select Invert"=>self.selected[level] = !self.selected[level]&allowed,
+            "Grow"=>self.selected[level]=grow(level,self.selected[level],allowed),
+            "Shrink"=>self.selected[level]=shrink(level,self.selected[level],allowed),
+            "Ring"=>self.selected[level]=sequence(self.selected[level],true)&allowed,
+            "Loop"=>self.selected[level]=sequence(self.selected[level],false)&allowed,
+            "Ignore Backfacing"=>{
+                self.ignore_back = !self.ignore_back;
+                for i in 1..LEVELS.len(){self.selected[i]&=self.allowed(i);}
+            }
+            "Use Soft Selection"=>self.soft = !self.soft,
+            "Save Tool Settings"=>{
+                if let Some(tool)=self.tool{
+                    self.recipe=Some(Recipe{tool,level,selection:self.selected[level],values:self.values});
+                }
+            }
+            "Cancel Tool"=>{self.tool=None;self.values=[0;3];}
+            "Clear Tool Settings"=>self.recipe=None,
+            _=>{
+                if let Some(tool)=TOOLS.iter().copied().find(|tool|tool.key()==key){
+                    if self.tool!=Some(tool){self.tool=Some(tool);self.values=tool.defaults();}
+                }
+            }
+        }
+        true
+    }
+
     pub(crate) fn show(&mut self,ui:&mut egui::Ui,locale:Locale,level:usize,poly:bool){
         ui.weak(locale.text("Interactive topology sample — no mesh evaluation"));
         if level==0{ui.weak(locale.text("Choose a sub-object level"));return;}
@@ -322,6 +376,25 @@ mod tests{
         let center=point(area,0)+(point(area,5)-point(area,0))*0.5;
         assert_eq!(pick(area,center,4,mask(FACES)),Some(0));
         assert_eq!(pick(area,center,5,3),Some(0));
+    }
+    #[test]
+    fn ribbon_routes_selection_and_tool_settings(){
+        let mut state=Topology::default();
+        assert!(!state.ribbon_action("Ring",1,true));
+        assert!(state.ribbon_action("Select All",1,true));
+        assert_eq!(state.selected[1].count_ones(),20);
+        assert!(state.ribbon_action("Ignore Backfacing",1,true));
+        assert_eq!(state.selected[1].count_ones(),16);
+        assert!(state.ribbon_active("Ignore Backfacing",1,true));
+        assert!(state.ribbon_action("Extrude",4,true));
+        assert!(!state.ribbon_enabled("Save Tool Settings",4,true));
+        state.ribbon_action("Select All",4,true);
+        state.values[0]=23;
+        state.ribbon_action("Extrude",4,true);
+        assert_eq!(state.values[0],23);
+        assert!(state.ribbon_action("Save Tool Settings",4,true));
+        assert_eq!(state.recipe.as_ref().unwrap().values[0],23);
+        assert!(!state.ribbon_enabled("Bevel",4,false));
     }
     #[test]
     fn tool_catalog_localized(){
