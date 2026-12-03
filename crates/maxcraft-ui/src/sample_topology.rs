@@ -152,8 +152,8 @@ impl Topology{
         if selected&bit(vertex)!=0{return 1.0;}
         if !self.soft || selected==0 || (self.ignore_back&&vertex>=16){return 0.0;}
         let p=position(vertex);
-        let distance=(0..VERTICES).filter(|i|selected&bit(*i)!=0).map(|i|p.distance(position(i))).fold(f32::INFINITY,f32::min);
-        let t=(1.0-distance/(self.falloff as f32/100.0)).clamp(0.0,1.0);
+        let distance: f32 = (0..VERTICES).filter(|i|selected&bit(*i)!=0).map(|i|(p-position(i)).length()).fold(f32::INFINITY,f32::min);
+        let t = (1.0_f32-distance/(self.falloff as f32/100.0)).clamp(0.0,1.0);
         if t==0.0{return 0.0;}
         (t.powf(2_f32.powf(self.pinch as f32/100.0))+(self.bubble as f32/100.0)*t*(1.0-t)).clamp(0.0,1.0)
     }
