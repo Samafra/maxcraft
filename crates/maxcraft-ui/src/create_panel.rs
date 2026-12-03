@@ -21,7 +21,7 @@ pub(crate) fn object_types(category: usize, group: &str) -> &'static [&'static s
     match (category, group) {
         (0, "Standard Primitives") => menus::PRIMITIVES,
         (0, "Extended Primitives") => &["Hedra", "Torus Knot", "Chamfer Box", "Chamfer Cylinder", "Oil Tank", "Capsule", "Spindle", "L-Ext", "Gengon", "C-Ext", "RingWave", "Hose", "Prism"],
-        (0, "Compound Objects") => &["Morph", "Scatter", "Conform", "Connect", "ShapeMerge", "Boolean", "Terrain", "Loft", "Mesher", "BlobMesh", "ProBoolean", "ProCutter"],
+        (0, "Compound Objects") => &crate::sample_compounds::KINDS,
         (0, "Particle Systems") => &["Spray", "Snow", "Super Spray", "Blizzard", "PArray", "PCloud"],
         (0, "Patch Grids") => &["Quad Patch", "Tri Patch"],
         (0, "NURBS Surfaces") => &["Point Surf", "CV Surf"],
@@ -119,6 +119,7 @@ pub(crate) struct CreateDrafts {
     values: std::collections::BTreeMap<&'static str, Values>,
     pub(crate) auto_grid: bool,
     pub(crate) splines: crate::sample_splines::Creation,
+    pub(crate) compounds: crate::sample_compounds::Creation,
 }
 
 impl CreateDrafts {

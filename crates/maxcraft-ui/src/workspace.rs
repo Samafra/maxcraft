@@ -737,6 +737,17 @@ impl Workspace {
                         self.navigation_mode=Mode::None;
                     }
                     if !enabled{ui.weak(locale.text("Enable a sample with room on a visible unfrozen layer."));}
+                }else if let Some(key)=self.primitive.filter(|key|self.category==0 && self.geometry_group=="Compound Objects" && crate::sample_compounds::KINDS.contains(key)){
+                    let index=self.active_view;
+                    let active=self.views[index].selection.sample && self.views[index].display.enabled;
+                    let enabled=active && self.selection_samples[index].can_create_spline()
+                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open()
+                        && !self.dialogs.is_open() && !self.viewport_configuration.is_open() && !self.profile_manager_open;
+                    let candidates=if active{self.selection_samples[index].compound_operands()}else{Vec::new()};
+                    let created=self.create_drafts.compounds.show(ui,locale,key,index,&candidates,enabled)
+                        .is_some_and(|compound|self.selection_samples[index].create_compound(compound,self.toolbar.selection_tools().filter));
+                    if created{self.pending_action=None;self.navigation_mode=Mode::None;}
+                    if !enabled{ui.weak(locale.text("Enable a sample with room on a visible unfrozen layer."));}
                 }else{
                     let index=self.active_view;
                     let enabled=self.views[index].selection.sample && self.views[index].display.enabled

@@ -481,6 +481,25 @@ impl Sample {
         true
     }
 
+    pub(crate) fn compound_operands(&self)->Vec<crate::sample_compounds::Operand>{
+        self.items.iter().enumerate().filter(|(i,item)|self.objects.selectable(*i) && matches!(item.category,1|2))
+            .map(|(i,item)|crate::sample_compounds::Operand{slot:i,name:self.objects.nodes[i].name.clone(),category:item.category}).collect()
+    }
+
+    pub(crate) fn create_compound(&mut self,compound:crate::sample_compounds::Compound,filter:usize)->bool{
+        if !self.can_create_spline() || !compound.matches_candidates(&self.compound_operands()){return false;}
+        self.cancel();
+        let before=self.snapshot();
+        let index=self.items.len();
+        let center=Vec2::new(0.18+(index%5) as f32*0.16,0.18+((index/5)%5) as f32*0.16);
+        self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category:1,clone_kind:Default::default()});
+        self.objects.sync(self.items.len());
+        self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_compound(compound);
+        self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
+        self.record(before);
+        true
+    }
+
     pub(crate) fn operation_source(&self) -> crate::viewport_operations::Source {
         crate::viewport_operations::Source { items: self.items.clone(), selected: self.selected,
             visible:self.objects.visible_mask(), colors:(0..self.items.len()).map(|i|self.objects.layer_color(i)).collect(),
@@ -792,6 +811,23 @@ mod tests {
         assert_eq!(sample.selected.count_ones(),32);
         sample.select_action("Select Invert",0);
         assert!(!sample.has_selection());
+    }
+
+    #[test]
+    fn compound_creation_preserves_operands_and_history(){
+        let mut sample=Sample::default();
+        let original=sample.objects.clone();
+        let candidates=sample.compound_operands();
+        assert_eq!(candidates.len(),3);
+        assert!(sample.create_compound(crate::sample_compounds::Compound::example(),0));
+        assert_eq!(sample.items.len(),4);
+        assert_eq!(&sample.objects.nodes[..3],&original.nodes[..]);
+        let stack=sample.objects.nodes[3].modifiers.clone();
+        sample.management_action("Undo",0);
+        assert_eq!(sample.items.len(),3);
+        assert_eq!(sample.objects,original);
+        sample.management_action("Redo",0);
+        assert_eq!(sample.objects.nodes[3].modifiers,stack);
     }
 
     #[test]

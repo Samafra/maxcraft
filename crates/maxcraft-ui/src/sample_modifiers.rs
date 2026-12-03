@@ -105,7 +105,7 @@ impl Modifier {
 }
 /// Stored in node metadata, never serialized as real scene geometry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Stack { entries:Vec<Modifier>, primitive:Option<crate::create_panel::Primitive> }
+pub(crate) struct Stack { entries:Vec<Modifier>, primitive:Option<crate::create_panel::Primitive>, compound:Option<crate::sample_compounds::Compound> }
 impl Stack {
     fn add(&mut self,entry:Modifier)->bool{
         if self.entries.len()>=MAX_MODIFIERS{return false;}
@@ -116,12 +116,22 @@ impl Stack {
     pub(crate) fn from_spline(spline:crate::sample_splines::Spline)->Self{
         let mut modifier=Modifier::new(Kind::EditSpline);
         modifier.spline=Some(spline);
-        Self{entries:vec![modifier],primitive:None}
+        Self{entries:vec![modifier],primitive:None,compound:None}
     }
     pub(crate) fn from_primitive(primitive:crate::create_panel::Primitive)->Self{
-        Self{entries:Vec::new(),primitive:Some(primitive)}
+        Self{entries:Vec::new(),primitive:Some(primitive),compound:None}
     }
-    fn valid(&self)->bool{self.primitive.as_ref().is_none_or(crate::create_panel::Primitive::valid)}
+    pub(crate) fn from_compound(compound:crate::sample_compounds::Compound)->Self{
+        Self{entries:Vec::new(),primitive:None,compound:Some(compound)}
+    }
+    fn base_key(&self)->&'static str{
+        self.primitive.as_ref().map(crate::create_panel::Primitive::key)
+            .or_else(||self.compound.as_ref().map(crate::sample_compounds::Compound::key)).unwrap_or("Base Sample")
+    }
+    fn valid(&self)->bool{
+        self.primitive.as_ref().is_none_or(crate::create_panel::Primitive::valid)
+            && self.compound.as_ref().is_none_or(crate::sample_compounds::Compound::valid)
+    }
     #[cfg(test)]
     pub(crate) fn example()->Self{
         let mut stack=Self::default();
@@ -281,7 +291,7 @@ impl Editor {
                         });
                     });
                 }
-                let base_key=draft.stack.primitive.as_ref().map_or("Base Sample",crate::create_panel::Primitive::key);
+                let base_key=draft.stack.base_key();
                 if ui.selectable_label(self.selected.is_none(),locale.text(base_key)).clicked(){self.selected=None;}
                 ui.horizontal_wrapped(|ui|{
                     if let Some(i)=self.selected.filter(|i|*i<draft.stack.len()){
@@ -300,6 +310,10 @@ impl Editor {
                     ui.separator();ui.strong(locale.text("Parameters"));
                     ui.push_id("primitive_base",|ui|primitive.show(ui,locale));
                 }
+                if let Some(compound)=draft.stack.compound.as_mut().filter(|_|self.selected.is_none()){
+                    ui.separator();
+                    ui.push_id("compound_base",|ui|compound.show(ui,locale));
+                }
                 if let Some((i,modifier))=self.selected.and_then(|i|draft.stack.entries.get_mut(i).map(|modifier|(i,modifier))){
                     ui.push_id(("modifier_parameters",i),|ui|{
                         ui.separator();ui.strong(format!("{} — {}",locale.text("Parameters"),locale.text(modifier.kind.key())));
@@ -317,7 +331,7 @@ impl Editor {
             });
             ui.separator();
             // Spline entries provide their own interactive diagram in Parameters.
-            if !(self.selected.is_none() && draft.stack.primitive.is_some()) && self.selected.and_then(|i|draft.stack.entries.get(i)).is_none_or(|m|m.kind!=Kind::EditSpline){
+            if !(self.selected.is_none() && (draft.stack.primitive.is_some() || draft.stack.compound.is_some())) && self.selected.and_then(|i|draft.stack.entries.get(i)).is_none_or(|m|m.kind!=Kind::EditSpline){
                 preview(ui,locale,&draft.stack,if self.end_result{draft.stack.len()}else{self.selected.map_or(0,|i|i+1)});
             }
         });

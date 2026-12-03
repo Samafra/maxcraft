@@ -1228,3 +1228,33 @@ Enter valid primitive dimensions.	Introduce dimensiones válidas para la primiti
 Sample coordinates only	Solo coordenadas de muestra
 Primitive base sample — no mesh evaluation	Primitiva base de muestra — sin evaluación de malla
 Illustrative primitive preview	Vista previa ilustrativa de primitiva
+Union	Unión
+Intersection	Intersección
+Subtraction (A-B)	Sustracción (A-B)
+Subtraction (B-A)	Sustracción (B-A)
+Operand A	Operando A
+Operand B	Operando B
+Operands	Operandos
+Pick Operand	Elegir operando
+Remove Operand	Quitar operando
+Clear Operands	Borrar operandos
+Operand Mode	Modo de operando
+Captured sample operands; no live geometry links.	Operandos de muestra capturados; sin vínculos geométricos activos.
+Compound base sample — no mesh evaluation	Objeto compuesto base de muestra — sin evaluación de malla
+Select compatible sample operands.	Selecciona operandos de muestra compatibles.
+Compound creation sample — original operands are preserved.	Creación de objeto compuesto de muestra — se conservan los operandos originales.
+Create Compound Sample	Crear objeto compuesto de muestra
+Illustrative compound preview	Vista previa ilustrativa de objeto compuesto
+Shape	Forma
+Path	Trayectoria
+Source	Origen
+Contour	Contorno
+Weight (%)	Peso (%)
+Normalize Weights	Normalizar pesos
+Duplicates	Duplicados
+Hide Target	Ocultar destino
+Path Steps	Pasos de trayectoria
+Time Offset	Desplazamiento temporal
+Tension	Tensión
+Keep Cutters	Conservar cortadores
+Size	Tamaño
