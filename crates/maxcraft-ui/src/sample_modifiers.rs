@@ -15,7 +15,6 @@ impl Kind {
             Self::Extrude=>"Extrude",Self::Shell=>"Shell",Self::Noise=>"Noise",Self::Smooth=>"Smooth",Self::Normal=>"Normal",
             Self::EditMesh=>"Edit Mesh",Self::EditPoly=>"Edit Poly" }
     }
-    fn editable(self)->bool { matches!(self,Self::EditMesh|Self::EditPoly) }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Modifier {
