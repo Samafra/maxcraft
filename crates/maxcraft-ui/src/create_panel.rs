@@ -102,6 +102,7 @@ struct Values {
 pub(crate) struct CreateDrafts {
     values: std::collections::BTreeMap<&'static str, Values>,
     pub(crate) auto_grid: bool,
+    pub(crate) splines: crate::sample_splines::Creation,
 }
 
 impl CreateDrafts {

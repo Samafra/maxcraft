@@ -7,13 +7,13 @@ use crate::settings_dialogs::integer;
 
 pub(crate) const MAX_MODIFIERS: usize = 16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind { Bend, Taper, Twist, TurboSmooth, Extrude, Shell, Noise, Smooth, Normal, EditMesh, EditPoly }
-const KINDS: [Kind;11] = [Kind::Bend,Kind::Taper,Kind::Twist,Kind::TurboSmooth,Kind::Extrude,Kind::Shell,Kind::Noise,Kind::Smooth,Kind::Normal,Kind::EditMesh,Kind::EditPoly];
+enum Kind { Bend, Taper, Twist, TurboSmooth, Extrude, Shell, Noise, Smooth, Normal, EditMesh, EditPoly, EditSpline }
+const KINDS: [Kind;12] = [Kind::Bend,Kind::Taper,Kind::Twist,Kind::TurboSmooth,Kind::Extrude,Kind::Shell,Kind::Noise,Kind::Smooth,Kind::Normal,Kind::EditMesh,Kind::EditPoly,Kind::EditSpline];
 impl Kind {
     fn key(self)->&'static str {
         match self { Self::Bend=>"Bend",Self::Taper=>"Taper",Self::Twist=>"Twist",Self::TurboSmooth=>"TurboSmooth",
             Self::Extrude=>"Extrude",Self::Shell=>"Shell",Self::Noise=>"Noise",Self::Smooth=>"Smooth",Self::Normal=>"Normal",
-            Self::EditMesh=>"Edit Mesh",Self::EditPoly=>"Edit Poly" }
+            Self::EditMesh=>"Edit Mesh",Self::EditPoly=>"Edit Poly",Self::EditSpline=>"Edit Spline" }
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +27,7 @@ struct Modifier {
     flag:bool,
     level:usize,
     topology:crate::sample_topology::Topology,
+    spline:Option<crate::sample_splines::Spline>,
 }
 impl Modifier {
     fn new(kind:Kind)->Self {
@@ -34,7 +35,7 @@ impl Modifier {
             Kind::TurboSmooth=>[1,0,0],Kind::Extrude=>[10,1,0],Kind::Shell=>[0,10,1],
             Kind::Noise=>[10,20,0],Kind::Smooth=>[30,0,0],_=>[0;3],
         };
-        Self {kind,name:String::new(),enabled:true,values,axis:2,flag:false,level:0,topology:Default::default()}
+        Self {kind,name:String::new(),enabled:true,values,axis:2,flag:false,level:0,topology:Default::default(),spline:(kind==Kind::EditSpline).then(crate::sample_splines::Spline::default)}
     }
     fn label(&self,locale:Locale)->String {
         if self.name.is_empty(){locale.text(self.kind.key()).to_owned()}else{self.name.clone()}
@@ -79,6 +80,9 @@ impl Modifier {
                 ui.checkbox(&mut self.flag,locale.text("Auto Smooth"));
             }
             Kind::Normal=>{ui.checkbox(&mut self.flag,locale.text("Flip Normals"));}
+            Kind::EditSpline=>{
+                if let Some(spline)=&mut self.spline{spline.show(ui,locale);}
+            }
             Kind::EditMesh|Kind::EditPoly=>{
                 ui.label(locale.text("Sub-Object Levels"));
                 ui.horizontal_wrapped(|ui|{
@@ -108,6 +112,12 @@ impl Stack {
         self.entries.push(entry);true
     }
     fn len(&self)->usize{self.entries.len()}
+    // Created spline samples start with an editable spline entry, not a real base object.
+    pub(crate) fn from_spline(spline:crate::sample_splines::Spline)->Self{
+        let mut modifier=Modifier::new(Kind::EditSpline);
+        modifier.spline=Some(spline);
+        Self{entries:vec![modifier]}
+    }
     #[cfg(test)]
     pub(crate) fn example()->Self{
         let mut stack=Self::default();
@@ -289,13 +299,18 @@ impl Editor {
                         modifier.parameters(ui,locale);
                         if ui.button(locale.text("Reset")).clicked(){
                             let name=modifier.name.clone();let enabled=modifier.enabled;
+                            let spline=modifier.spline.as_ref().map(crate::sample_splines::Spline::reset);
                             *modifier=Modifier::new(modifier.kind);modifier.name=name;modifier.enabled=enabled;
+                            if spline.is_some(){modifier.spline=spline;}
                         }
                     });
                 }
             });
             ui.separator();
-            preview(ui,locale,&draft.stack,if self.end_result{draft.stack.len()}else{self.selected.map_or(0,|i|i+1)});
+            // Spline entries provide their own interactive diagram in Parameters.
+            if self.selected.and_then(|i|draft.stack.entries.get(i)).is_none_or(|m|m.kind!=Kind::EditSpline){
+                preview(ui,locale,&draft.stack,if self.end_result{draft.stack.len()}else{self.selected.map_or(0,|i|i+1)});
+            }
         });
         let changed=draft.stack!=draft.baseline || draft.unique;
         let (accept,cancel)=ui.horizontal_wrapped(|ui|{

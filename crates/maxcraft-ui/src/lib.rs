@@ -24,6 +24,7 @@ mod sample_objects;
 mod sample_layers;
 mod sample_modifiers;
 mod sample_topology;
+mod sample_splines;
 mod viewport_operations;
 mod viewport_precision;
 mod viewport_reference;

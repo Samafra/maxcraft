@@ -724,7 +724,20 @@ impl Workspace {
                     let _ = self.name_and_color(ui);
                     ui.label(locale.text("No object selected"));
                 });
-                self.create_drafts.show(ui, locale, self.primitive, self.category, self.geometry_group);
+                if let Some(kind)=self.primitive.filter(|_|self.category==1 && self.geometry_group=="Splines").and_then(crate::sample_splines::Kind::for_key){
+                    let index=self.active_view;
+                    let enabled=self.views[index].selection.sample && self.views[index].display.enabled
+                        && self.selection_samples[index].can_create_spline()
+                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open()
+                        && !self.dialogs.is_open() && !self.viewport_configuration.is_open() && !self.profile_manager_open;
+                    let created=self.create_drafts.splines.show(ui,locale,kind,enabled)
+                        .is_some_and(|spline|self.selection_samples[index].create_spline(spline,self.toolbar.selection_tools().filter));
+                    if created{
+                        self.pending_action=None;
+                        self.navigation_mode=Mode::None;
+                    }
+                    if !enabled{ui.weak(locale.text("Enable a sample with room on a visible unfrozen layer."));}
+                }else{self.create_drafts.show(ui, locale, self.primitive, self.category, self.geometry_group);}
             });
         } else {
             let index=self.active_view;

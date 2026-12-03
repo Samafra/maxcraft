@@ -448,6 +448,25 @@ impl Sample {
         self.record(before);
     }
 
+    pub(crate) fn can_create_spline(&self)->bool{
+        self.items.len()<crate::viewport_operations::MAX_ITEMS && self.objects.layer_accepts_copies()
+    }
+
+    pub(crate) fn create_spline(&mut self,spline:crate::sample_splines::Spline,filter:usize)->bool{
+        if !self.can_create_spline(){return false;}
+        self.cancel();
+        let before=self.snapshot();
+        let index=self.items.len();
+        // Bounded marker placement; not a scene geometry operation.
+        let center=Vec2::new(0.18+(index%5) as f32*0.16,0.18+((index/5)%5) as f32*0.16);
+        self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category:2,clone_kind:Default::default()});
+        self.objects.sync(self.items.len());
+        self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_spline(spline);
+        self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
+        self.record(before);
+        true
+    }
+
     pub(crate) fn operation_source(&self) -> crate::viewport_operations::Source {
         crate::viewport_operations::Source { items: self.items.clone(), selected: self.selected,
             visible:self.objects.visible_mask(), colors:(0..self.items.len()).map(|i|self.objects.layer_color(i)).collect(),
@@ -761,6 +780,20 @@ mod tests {
         assert!(!sample.has_selection());
     }
 
+    #[test]
+    fn spline_creation_participates_in_sample_history(){
+        let mut sample=Sample::default();
+        assert!(sample.create_spline(Default::default(),0));
+        assert_eq!(sample.items.len(),4);
+        assert_eq!(sample.items[3].category,2);
+        assert_eq!(sample.selected,8);
+        assert_ne!(sample.objects.nodes[3].modifiers,Default::default());
+        sample.management_action("Undo",0);
+        assert_eq!(sample.items.len(),3);
+        sample.management_action("Redo",0);
+        assert_eq!(sample.items.len(),4);
+        assert_ne!(sample.objects.nodes[3].modifiers,Default::default());
+    }
     #[test]
     fn modifier_changes_and_unique_label_are_undoable(){
         let mut sample=Sample::default();

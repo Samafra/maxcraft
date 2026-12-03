@@ -1169,3 +1169,35 @@ Paint Deformation	Pintar deformación
 Push/Pull	Empujar/tirar
 Shift	Desplazar
 Select Edit Modifier	Seleccionar modificador de edición
+Corner	Esquina
+Bezier	Bézier
+Bezier Corner	Esquina Bézier
+Segment	Segmento
+Spline	Spline
+Refine	Refinar
+Insert	Insertar
+Break	Romper
+Fillet	Redondear
+Reverse	Invertir dirección
+Interpolation	Interpolación
+Steps	Pasos
+Adaptive	Adaptativo
+Enable In Renderer	Activar en renderizado
+Enable In Viewport	Activar en visor
+Thickness	Grosor
+Rendering settings only; no mesh generated.	Solo configuración de representación; no se genera malla.
+Interactive spline sample — no scene geometry	Muestra interactiva de spline — sin geometría de escena
+Vertex Type	Tipo de vértice
+Incoming X	Tangente entrante X
+Incoming Y	Tangente entrante Y
+Outgoing X	Tangente saliente X
+Outgoing Y	Tangente saliente Y
+Open Spline	Abrir spline
+Close Spline	Cerrar spline
+Insert Sample Knot	Insertar nudo de muestra
+Spline creation sample — no scene geometry	Creación de spline de muestra — sin geometría de escena
+Fixed four-knot line sample	Línea de muestra fija de cuatro nudos
+Points	Puntas
+Turns	Vueltas
+Create Spline Sample	Crear spline de muestra
+Enable a sample with room on a visible unfrozen layer.	Activa una muestra con espacio disponible en una capa visible y descongelada.
