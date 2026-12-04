@@ -818,7 +818,25 @@ impl Workspace {
 
     fn viewport_menus(&mut self, ui: &mut egui::Ui, index: usize) {
         let locale = self.locale;
-        let label = |key: &str| egui::RichText::new(format!("[{}]", locale.text(key))).size(theme::VIEW_LABEL_SIZE);
+        let (background, backed) = self.views[index].display.menu_backdrop(
+            self.views[index].kind == ViewKind::Perspective,
+        );
+        let ink = theme::viewport_contrast_ink(background);
+        // Explicit label ink is local to the four menu titles; popup contents
+        // continue to use the normal application theme.
+        let label = |key: &str| {
+            let text = egui::RichText::new(format!("[{}]", locale.text(key)))
+                .size(theme::VIEW_LABEL_SIZE)
+                .color(ink);
+            if backed {
+                text.background_color(background)
+            } else {
+                text
+            }
+        };
+        // Open menu buttons have a fill even when their normal frame is off.
+        // Match it to the backdrop so the explicit ink remains readable.
+        ui.visuals_mut().widgets.open.weak_bg_fill = background;
         ui.spacing_mut().item_spacing.x = theme::VIEW_MENU_GAP;
         ui.spacing_mut().button_padding = Vec2::new(theme::VIEW_MENU_PADDING, theme::VIEW_MENU_VERTICAL_PADDING);
         ui.visuals_mut().button_frame = false;

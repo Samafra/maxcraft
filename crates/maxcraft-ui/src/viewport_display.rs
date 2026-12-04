@@ -174,6 +174,20 @@ impl DisplaySettings {
         }
     }
 
+    // The label strip sits at the top of the viewport. Images and gradients
+    // can vary across the strip, so give those labels a predictable backing.
+    pub(crate) fn menu_backdrop(self, perspective: bool) -> (Color32, bool) {
+        match self.background {
+            Background::Default => (
+                if perspective { theme::VIEW_PERSPECTIVE } else { theme::VIEW_ORTHOGRAPHIC },
+                false,
+            ),
+            Background::Solid => (color(self.top), false),
+            Background::Gradient => (color(self.top), true),
+            Background::Image => (theme::VIEW_OVERLAY_BACKING, true),
+        }
+    }
+
     pub(crate) fn paint_background(self, painter: &egui::Painter, rect: Rect, perspective: bool) {
         match self.background {
             Background::Default | Background::Image => {
@@ -231,6 +245,20 @@ mod tests {
         assert!(DisplaySettings::decode("3,0,0,1,1,2,3,4,5,6,7,8,9").is_none());
         assert!(DisplaySettings::decode("0,0,0,2,1,2,3,4,5,6,7,8,9").is_none());
         assert!(DisplaySettings::decode("0,0,0,1,256,2,3,4,5,6,7,8,9").is_none());
+    }
+
+    #[test]
+    fn menu_backdrop_tracks_display_settings() {
+        let mut value = DisplaySettings::default();
+        assert_eq!(value.menu_backdrop(true), (theme::VIEW_PERSPECTIVE, false));
+        assert_eq!(value.menu_backdrop(false), (theme::VIEW_ORTHOGRAPHIC, false));
+        value.background = Background::Solid;
+        value.top = [255, 255, 255];
+        assert_eq!(value.menu_backdrop(true), (Color32::WHITE, false));
+        value.background = Background::Gradient;
+        assert_eq!(value.menu_backdrop(true), (Color32::WHITE, true));
+        value.background = Background::Image;
+        assert_eq!(value.menu_backdrop(true), (theme::VIEW_OVERLAY_BACKING, true));
     }
 
     #[test]

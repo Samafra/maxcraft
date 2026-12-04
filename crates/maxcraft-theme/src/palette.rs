@@ -111,3 +111,43 @@ pub const DAY_CODE: Color32 = Color32::from_gray(233);
 pub const DAY_LINK: Color32 = Color32::from_rgb(0, 77, 132);
 pub const DAY_WARNING: Color32 = Color32::from_rgb(133, 67, 0);
 pub const DAY_ERROR: Color32 = Color32::from_rgb(165, 25, 25);
+
+// Viewport overlays use the actual backdrop, not the application theme.
+pub fn viewport_contrast_ink(background: Color32) -> Color32 {
+    // Convert sRGB channels to linear light before comparing luminance.
+    let linear = |channel: u8| {
+        let v = f64::from(channel) / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance = 0.2126 * linear(background.r())
+        + 0.7152 * linear(background.g())
+        + 0.0722 * linear(background.b());
+    // Pick the larger WCAG contrast ratio; black or white always reaches 4.5:1.
+    if (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    }
+}
+
+// An opaque local backing protects labels over images and steep gradients.
+pub const VIEW_OVERLAY_BACKING: Color32 = VIEW_PERSPECTIVE;
+
+#[cfg(test)]
+mod viewport_contrast_tests {
+    use super::*;
+
+    #[test]
+    fn viewport_ink_uses_background_not_theme() {
+        for background in [VIEW_PERSPECTIVE, VIEW_ORTHOGRAPHIC, Color32::BLACK] {
+            assert_eq!(viewport_contrast_ink(background), Color32::WHITE);
+        }
+        for background in [Color32::WHITE, Color32::from_gray(128), Color32::YELLOW] {
+            assert_eq!(viewport_contrast_ink(background), Color32::BLACK);
+        }
+    }
+}
