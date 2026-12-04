@@ -232,6 +232,10 @@ impl Dialogs {
         true
     }
 
+    pub(crate) fn time_display(&self) -> crate::timeline::TimeDisplay {
+        crate::timeline::TimeDisplay::from_index(self.saved.time.display)
+    }
+
     // Only accepted settings affect the timeline; Cancel leaves playback unchanged.
     pub(crate) fn preview_time(&self) -> crate::timeline::PreviewTime {
         let s = &self.saved.time;
@@ -246,6 +250,7 @@ impl Dialogs {
             start: s.start,
             end: s.end,
             fps: rate * speed,
+            rate: rate as u32,
             real_time: s.real_time,
             looped: s.looped,
         }

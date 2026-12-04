@@ -1544,12 +1544,13 @@ impl Workspace {
             }
         });
         let preview_time = self.dialogs.preview_time();
+        let time_display = self.dialogs.time_display();
         self.frame = preview_time.clamp(self.frame);
         self.update_preview_playback(ctx);
         if !self.expert_mode {
             egui::TopBottomPanel::bottom("animation_status").show(ctx, |ui| {
                 if self.track {
-                    crate::timeline::show(ui, locale, &mut self.frame, self.auto_key || self.set_key, preview_time);
+                    crate::timeline::show(ui, locale, &mut self.frame, self.auto_key || self.set_key, preview_time, time_display);
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.label(self.status());
@@ -1568,8 +1569,13 @@ impl Workspace {
                         ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
                         self.navigation(ui);
                         ui.separator();
+                        // Preserve the editable whole-frame field in every mode.
+                        // A separate readout displays the accepted time format.
                         ui.add(egui::DragValue::new(&mut self.frame).range(preview_time.start..=preview_time.end))
                             .on_hover_text(locale.text("Frame"));
+                        if time_display != crate::timeline::TimeDisplay::Frames {
+                            ui.label(time_display.format(self.frame, preview_time.rate));
+                        }
                         for key in crate::timeline::PLAYBACK.iter().rev() {
                             let label = if *key == "Play Animation" && self.playing { "Stop Animation" } else { key };
                             if crate::icons::button(ui, label, locale.text(label), *key == "Play Animation" && self.playing, Vec2::splat(theme::NAV_BUTTON_SIZE)).clicked() {

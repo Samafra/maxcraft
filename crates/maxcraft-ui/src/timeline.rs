@@ -3,12 +3,51 @@ use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
 
+/// Display format is independent of playback speed and the stored frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum TimeDisplay {
+    #[default]
+    Frames,
+    Smpte,
+    FrameTicks,
+    MinuteTicks,
+}
+
+impl TimeDisplay {
+    pub(crate) fn from_index(index: usize) -> Self {
+        match index {
+            1 => Self::Smpte,
+            2 => Self::FrameTicks,
+            3 => Self::MinuteTicks,
+            _ => Self::Frames,
+        }
+    }
+
+    pub(crate) fn format(self, frame: i32, rate: u32) -> String {
+        let rate = i64::from(rate.max(1));
+        let magnitude = i64::from(frame).abs();
+        let sign = if frame < 0 { "-" } else { "" };
+        let seconds = magnitude / rate;
+        let remainder = magnitude % rate;
+        // The preview has whole frames only. For non-divisible custom rates,
+        // round the fractional second to the nearest representable tick.
+        let ticks = (remainder * 4800 + rate / 2) / rate;
+        match self {
+            Self::Frames => frame.to_string(),
+            Self::Smpte => format!("{sign}{}:{}:{remainder}", seconds / 60, seconds % 60),
+            Self::FrameTicks => format!("{frame}:0"),
+            Self::MinuteTicks => format!("{sign}{}:{}:{ticks}", seconds / 60, seconds % 60),
+        }
+    }
+}
+
 /// Accepted time configuration for the UI preview, not animation data.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PreviewTime {
     pub(crate) start: i32,
     pub(crate) end: i32,
     pub(crate) fps: f64,
+    pub(crate) rate: u32,
     pub(crate) real_time: bool,
     pub(crate) looped: bool,
 }
@@ -50,7 +89,7 @@ fn x_at(rect: Rect, frame: i32, time: PreviewTime) -> f32 {
             * (time.clamp(frame) - time.start) as f32 / (time.end - time.start).max(1) as f32
 }
 
-pub(crate) fn show(ui: &mut egui::Ui, locale: Locale, frame: &mut i32, key_mode: bool, time: PreviewTime) {
+pub(crate) fn show(ui: &mut egui::Ui, locale: Locale, frame: &mut i32, key_mode: bool, time: PreviewTime, display: TimeDisplay) {
     let width = ui.available_width().max(0.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, theme::TIME_SLIDER_HEIGHT), egui::Sense::click_and_drag());
     if let (true, Some(pointer)) = (response.clicked() || response.dragged(), response.interact_pointer_pos()) {
@@ -60,12 +99,14 @@ pub(crate) fn show(ui: &mut egui::Ui, locale: Locale, frame: &mut i32, key_mode:
     let fill = if key_mode { theme::KEY_ACTIVE_BORDER } else { theme::TIME_SLIDER_BACKGROUND };
     painter.rect_filled(rect, 0.0, fill);
     let x = x_at(rect, *frame, time);
-    let text = format!("{} / {}", *frame, time.end);
-    let thumb_width = theme::TIME_THUMB_WIDTH.min(rect.width());
+    let text = format!("{} / {}", display.format(*frame, time.rate), display.format(time.end, time.rate));
+    let font = egui::FontId::proportional(theme::TRACK_LABEL_SIZE);
+    let text_width = painter.layout_no_wrap(text.clone(), font.clone(), theme::TEXT).size().x;
+    let thumb_width = theme::TIME_THUMB_WIDTH.max(text_width + 2.0 * theme::TRACK_END_PADDING).min(rect.width());
     let center = x.clamp(rect.left() + thumb_width / 2.0, rect.right() - thumb_width / 2.0);
     let thumb = Rect::from_center_size(Pos2::new(center, rect.center().y), Vec2::new(thumb_width, rect.height()));
     painter.rect_filled(thumb, 2.0, theme::TIME_THUMB);
-    painter.text(thumb.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(theme::TRACK_LABEL_SIZE), theme::TEXT);
+    painter.text(thumb.center(), egui::Align2::CENTER_CENTER, text, font, theme::TEXT);
     response.on_hover_text(locale.text("Time Slider"));
 
     let (track, response) = ui.allocate_exact_size(Vec2::new(width, theme::TRACK_HEIGHT), egui::Sense::click_and_drag());
@@ -76,13 +117,21 @@ pub(crate) fn show(ui: &mut egui::Ui, locale: Locale, frame: &mut i32, key_mode:
     painter.rect_filled(track, 0.0, theme::TRACK_BACKGROUND);
     // Cap the number of ticks for long ranges; keep the usual 0–100 density.
     let stride = ((time.end - time.start + 99) / 100).max(1);
+    let mut last_label_right = f32::NEG_INFINITY;
     for i in (time.start..=time.end).step_by(stride as usize) {
         let x = x_at(track, i, time);
         let major = (i - time.start) % (stride * 10) == 0;
         let h = if major { 9.0 } else { 4.0 };
         painter.line_segment([Pos2::new(x, track.top()), Pos2::new(x, track.top() + h)], Stroke::new(theme::TRACK_TICK_STROKE, theme::TRACK_TICK));
         if major {
-            painter.text(Pos2::new(x, track.top() + theme::TRACK_LABEL_TOP_OFFSET), egui::Align2::CENTER_TOP, i.to_string(), egui::FontId::monospace(theme::TRACK_LABEL_SIZE), theme::TEXT);
+            let label = display.format(i, time.rate);
+            let font = egui::FontId::monospace(theme::TRACK_LABEL_SIZE);
+            let width = painter.layout_no_wrap(label.clone(), font.clone(), theme::TEXT).size().x;
+            // Keep longer time codes from overlapping adjacent ruler labels.
+            if x - width / 2.0 >= last_label_right {
+                painter.text(Pos2::new(x, track.top() + theme::TRACK_LABEL_TOP_OFFSET), egui::Align2::CENTER_TOP, label, font, theme::TEXT);
+                last_label_right = x + width / 2.0 + theme::TRACK_END_PADDING;
+            }
         }
     }
     let x = x_at(track, *frame, time);
@@ -95,7 +144,23 @@ mod tests {
     use super::*;
 
     fn time(start: i32, end: i32, looped: bool) -> PreviewTime {
-        PreviewTime { start, end, fps: 30.0, real_time: true, looped }
+        PreviewTime { start, end, fps: 30.0, rate: 30, real_time: true, looped }
+    }
+
+    #[test]
+    fn display_formats_use_base_rate_and_signed_frames() {
+        assert_eq!(TimeDisplay::Frames.format(35, 30), "35");
+        assert_eq!(TimeDisplay::Smpte.format(35, 30), "0:1:5");
+        assert_eq!(TimeDisplay::FrameTicks.format(35, 30), "35:0");
+        assert_eq!(TimeDisplay::MinuteTicks.format(35, 30), "0:1:800");
+        assert_eq!(TimeDisplay::Smpte.format(-35, 30), "-0:1:5");
+        assert_eq!(TimeDisplay::MinuteTicks.format(-35, 30), "-0:1:800");
+        assert_eq!(TimeDisplay::MinuteTicks.format(26, 25), "0:1:192");
+        assert_eq!(TimeDisplay::MinuteTicks.format(25, 24), "0:1:200");
+        assert_eq!(TimeDisplay::MinuteTicks.format(1, 29), "0:0:166");
+        assert_eq!(TimeDisplay::Smpte.format(1800, 30), "1:0:0");
+        assert_eq!(TimeDisplay::FrameTicks.format(0, 30), "0:0");
+        assert_eq!(TimeDisplay::from_index(99), TimeDisplay::Frames);
     }
 
     #[test]

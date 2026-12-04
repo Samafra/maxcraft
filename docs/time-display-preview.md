@@ -1,0 +1,3 @@
+# Phase 1.14.AA — Time Display preview
+
+Accepted Frames, SMPTE, Frame:Ticks and MIN:SEC:TICKS formats drive the slider and ruler labels, with an additional formatted transport readout. The numeric frame field remains editable in whole frames. Display changes preserve the frame and playback. Conversion uses nominal base FPS, not playback speed; 4800 ticks per second, rounded for non-divisible custom rates. Signed whole frames supported; no subframe editing, animation engine, drop-frame timecode, or exact reference parity. Start/End dialog inputs remain whole frames. Longer ruler labels are suppressed when they overlap. Reference: https://help.autodesk.com/cloudhelp/2024/ENU/3DSMax-Animation/files/GUID-9473CAF3-AF73-4127-A98C-58ACEF01ACAC.htm . Local validation pending.
