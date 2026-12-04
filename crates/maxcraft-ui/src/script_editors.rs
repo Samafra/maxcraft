@@ -16,7 +16,43 @@ impl Default for ScriptEditors {
     }
 }
 
+// The compact listener edits the last line without discarding earlier lines.
+fn replace_last_line(input: &mut String, line: &str) {
+    let start = input.rfind('\n').map_or(0, |index| index + 1);
+    input.truncate(start);
+    input.push_str(line);
+}
+
 impl ScriptEditors {
+    pub(crate) fn mini_listener(&mut self, ui: &mut egui::Ui, locale: Locale) -> Option<&'static str> {
+        let mut action = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(locale.text("Mini Listener"));
+            if ui.small_button(locale.text("Open")).on_hover_text(locale.text("Script Listener")).clicked() {
+                action = Some("Script Listener");
+            }
+        });
+        // No macro recorder or interpreter exists yet: never fabricate output.
+        ui.weak(locale.text("No recorded macros"));
+        let mut line = self.input.rsplit('\n').next().unwrap_or_default().to_owned();
+        let response = ui.add(egui::TextEdit::singleline(&mut line)
+            .font(egui::TextStyle::Monospace)
+            .hint_text(locale.text("Script draft - execution unavailable"))
+            .desired_width(ui.available_width()));
+        if response.changed() {
+            replace_last_line(&mut self.input, &line);
+        }
+        response.context_menu(|ui| {
+            for key in ["Script Listener", "Script Editor"] {
+                if ui.button(locale.text(key)).clicked() {
+                    action = Some(key);
+                    ui.close_menu();
+                }
+            }
+        });
+        action
+    }
+
     pub(crate) fn new_script(&mut self) {
         if self.buffers.len() < theme::SCRIPT_TAB_LIMIT {
             self.buffers.push(String::new());
@@ -81,6 +117,20 @@ impl ScriptEditors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_input_preserves_previous_lines_and_unicode() {
+        let mut input = "first\nsegundo\núltimo".to_owned();
+        replace_last_line(&mut input, "nuevo");
+        assert_eq!(input, "first\nsegundo\nnuevo");
+        replace_last_line(&mut input, "");
+        assert_eq!(input, "first\nsegundo\n");
+        replace_last_line(&mut input, "三");
+        assert_eq!(input, "first\nsegundo\n三");
+        let mut single = String::new();
+        replace_last_line(&mut single, "x");
+        assert_eq!(single, "x");
+    }
 
     #[test]
     fn script_buffers_are_independent_and_bounded() {

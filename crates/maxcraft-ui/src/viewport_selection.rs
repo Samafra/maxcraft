@@ -540,6 +540,10 @@ impl Sample {
 
     pub(crate) fn has_selection(&self) -> bool { self.selected != 0 }
 
+    pub(crate) fn selected_count(&self) -> u32 {
+        self.selected.count_ones()
+    }
+
     pub(crate) fn apply_operation(&mut self, source: crate::viewport_operations::Source) {
         self.cancel();
         if source.items.len() > crate::viewport_operations::MAX_ITEMS { return; }

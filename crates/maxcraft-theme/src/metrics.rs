@@ -331,3 +331,7 @@ mod tests {
         assert_eq!(ctx.style().spacing, spacing());
     }
 }
+
+// Compact listener width is bounded to leave room for status information.
+pub const MINI_LISTENER_WIDTH: f32 = 240.0;
+pub const MINI_LISTENER_WIDTH_FRACTION: f32 = 0.35;

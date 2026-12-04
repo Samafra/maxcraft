@@ -232,6 +232,13 @@ impl Dialogs {
         true
     }
 
+    // The mini listener edits accepted session text. The full window opens
+    // a copy through the existing dialog transaction, so Cancel is safe.
+    pub(crate) fn mini_listener(&mut self, ui: &mut egui::Ui, locale: Locale) -> Option<&'static str> {
+        let enabled = self.active.is_none();
+        ui.add_enabled_ui(enabled, |ui| self.saved.script_editors.mini_listener(ui, locale)).inner
+    }
+
     pub(crate) fn time_display(&self) -> crate::timeline::TimeDisplay {
         crate::timeline::TimeDisplay::from_index(self.saved.time.display)
     }

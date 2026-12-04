@@ -314,12 +314,26 @@ impl Workspace {
         self.pending_action = Some(label);
     }
 
+    fn selection_status(&self) -> String {
+        let index = self.active_view;
+        let view = &self.views[index];
+        let count = if view.display.enabled && view.selection.sample {
+            self.selection_samples[index].selected_count()
+        } else {
+            0
+        };
+        format!("{}: {} · {}: {}", self.locale.text("Active Viewport"), self.locale.text(view.kind.label()),
+            self.locale.text("Selected Samples"), count)
+    }
+
     fn status(&self) -> String {
         if self.layout_storage_error {
             return self.locale.text("Workspace storage unavailable or invalid").to_owned();
         }
         match self.pending_action {
             Some(key) => format!("{} - {}", self.locale.text(key), self.locale.text("not implemented (UI phase)")),
+            None if self.playing => self.locale.text("Preview playback").to_owned(),
+            None if self.navigation_mode != Mode::None => self.locale.text(self.navigation_mode.label()).to_owned(),
             None => self.locale.text("UI prototype - no scene engine").to_owned(),
         }
     }
@@ -1572,8 +1586,23 @@ impl Workspace {
                 if self.track {
                     crate::timeline::show(ui, locale, &mut self.frame, self.auto_key || self.set_key, preview_time, time_display);
                 }
+                // Keep listener and contextual status separate from transport.
+                let listener_enabled = !menu_open && !self.search.open;
+                let width = ui.available_width();
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(self.status());
+                    ui.vertical(|ui| {
+                        ui.set_width((width * theme::MINI_LISTENER_WIDTH_FRACTION).min(theme::MINI_LISTENER_WIDTH).max(0.0));
+                        let action = ui.add_enabled_ui(listener_enabled, |ui| self.dialogs.mini_listener(ui, locale)).inner;
+                        if let Some(action) = action {
+                            self.dispatch(action);
+                        }
+                    });
+                    ui.vertical(|ui| {
+                        ui.label(format!("{}: {}", locale.text("Status Line"), self.selection_status()));
+                        ui.label(format!("{}: {}", locale.text("Prompt Line"), self.status()));
+                    });
+                });
+                ui.horizontal_wrapped(|ui| {
                     for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
                         ui.add(egui::DragValue::new(&mut self.coords[i]).prefix(format!("{axis}: ")));
                     }
