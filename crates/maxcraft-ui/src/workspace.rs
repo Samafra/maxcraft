@@ -1185,15 +1185,23 @@ impl Workspace {
         let now = ctx.input(|input| input.time);
         let previous = *self.last_playback_time.get_or_insert(now);
         let time = self.dialogs.preview_time();
-        let steps = ((now - previous).max(0.0) * time.fps).floor() as i32;
+        let steps = time.elapsed_steps(now - previous);
         if steps > 0 {
-            let (frame, playing) = time.advance(self.frame, steps.min(1000));
+            let (frame, playing) = time.advance(self.frame, steps);
             self.frame = frame;
             self.playing = playing;
-            self.last_playback_time = playing.then_some(now);
+            // Retain fractional frame time during real-time playback rather
+            // than discarding it on every repaint. Bound catch-up after stalls.
+            let next_time = if time.real_time && steps < 1000 {
+                previous + f64::from(steps) / time.fps
+            } else {
+                now
+            };
+            self.last_playback_time = playing.then_some(next_time);
         }
         if self.playing {
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / time.fps));
+            let remaining = (1.0 / time.fps - (now - self.last_playback_time.unwrap_or(now))).max(0.0);
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
         }
     }
 

@@ -246,6 +246,7 @@ impl Dialogs {
             start: s.start,
             end: s.end,
             fps: rate * speed,
+            real_time: s.real_time,
             looped: s.looped,
         }
     }

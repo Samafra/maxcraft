@@ -9,12 +9,20 @@ pub(crate) struct PreviewTime {
     pub(crate) start: i32,
     pub(crate) end: i32,
     pub(crate) fps: f64,
+    pub(crate) real_time: bool,
     pub(crate) looped: bool,
 }
 
 impl PreviewTime {
     pub(crate) fn clamp(self, frame: i32) -> i32 {
         frame.clamp(self.start, self.end)
+    }
+
+    // Real-time mode catches up after a slow UI frame. Otherwise advance
+    // only one preview frame per eligible repaint.
+    pub(crate) fn elapsed_steps(self, elapsed: f64) -> i32 {
+        let steps = (elapsed.max(0.0) * self.fps).floor() as i32;
+        if self.real_time { steps.min(1000) } else { steps.min(1) }
     }
 
     pub(crate) fn advance(self, frame: i32, steps: i32) -> (i32, bool) {
@@ -87,7 +95,7 @@ mod tests {
     use super::*;
 
     fn time(start: i32, end: i32, looped: bool) -> PreviewTime {
-        PreviewTime { start, end, fps: 30.0, looped }
+        PreviewTime { start, end, fps: 30.0, real_time: true, looped }
     }
 
     #[test]
@@ -102,6 +110,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn elapsed_steps_respects_real_time_mode() {
+        let mut preview = time(0, 100, true);
+        assert_eq!(preview.elapsed_steps(0.0), 0);
+        assert_eq!(preview.elapsed_steps(0.01), 0);
+        assert_eq!(preview.elapsed_steps(0.5), 15);
+        assert_eq!(preview.elapsed_steps(100.0), 1000);
+        preview.real_time = false;
+        assert_eq!(preview.elapsed_steps(0.01), 0);
+        assert_eq!(preview.elapsed_steps(0.5), 1);
     }
 
     #[test]
