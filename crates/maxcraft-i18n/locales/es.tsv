@@ -1297,3 +1297,30 @@ Near distance must be smaller than far distance.	La distancia cercana debe ser m
 Light and camera sample — no scene lighting or rendering	Muestra de luz y cámara — sin iluminación ni renderizado de escena
 Create Light or Camera Sample	Crear luz o cámara de muestra
 Illustrative light or camera preview	Vista previa ilustrativa de luz o cámara
+Box Display	Mostrar caja
+Cross Display	Mostrar cruz
+Show Ticks	Mostrar marcas
+Show Grid Lines	Mostrar líneas de cuadrícula
+North Offset	Desplazamiento del norte
+Show Cardinal Points	Mostrar puntos cardinales
+Show Angle	Mostrar ángulo
+Decay	Decaimiento
+Unlimited Range	Alcance ilimitado
+Speed	Velocidad
+Reverse Direction	Invertir dirección
+Damping	Amortiguación
+Spherical	Esférico
+Turbulence	Turbulencia
+Frequency	Frecuencia
+Bounce (%)	Rebote (%)
+Show Normal	Mostrar normal
+Friction (%)	Fricción (%)
+Wavelength	Longitud de onda
+Phase	Fase
+Bone Count	Número de huesos
+Show Joints	Mostrar articulaciones
+Show Connections	Mostrar conexiones
+Select a geometry sample target.	Selecciona una figura Geometry de muestra como objetivo.
+Utility sample — no physics or skeleton evaluation	Muestra auxiliar — sin evaluación física ni esquelética
+Create Utility Sample	Crear objeto auxiliar de muestra
+Illustrative utility preview	Vista previa ilustrativa de objeto auxiliar

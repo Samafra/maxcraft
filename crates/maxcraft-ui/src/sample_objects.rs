@@ -188,7 +188,7 @@ impl Objects {
         }
     }
 
-    fn category_match(item:Item,filters:[bool;5])->bool{
+    fn category_match(item:Item,filters:[bool;7])->bool{
         !filters.iter().any(|x|*x) || filters.get(item.category.saturating_sub(1)).copied().unwrap_or(false)
     }
 
@@ -208,6 +208,9 @@ impl Objects {
                     let group=self.expand(bit(i),allowed);
                     if ui.input(|input|input.modifiers.command||input.modifiers.ctrl){*selected^=group;}else{*selected=group;}
                 }
+                if let Some(category)=items[i].category.checked_sub(1).and_then(|index|crate::menus::CATEGORIES.get(index)){
+                    ui.weak(locale.text(category));
+                }
                 ui.checkbox(&mut hidden,locale.text("Hidden"));
                 ui.checkbox(&mut frozen,locale.text("Frozen"));
                 if layer_hidden{ui.weak(locale.text("Hidden by layer"));}
@@ -218,13 +221,13 @@ impl Objects {
         self.nodes[i].frozen=frozen;
     }
 
-    fn layer_matches(&self,id:usize,locale:Locale,items:&[Item],query:&str,filters:[bool;5])->bool{
+    fn layer_matches(&self,id:usize,locale:Locale,items:&[Item],query:&str,filters:[bool;7])->bool{
         query.is_empty() || self.layers.name(id,locale).to_lowercase().contains(query)
             || self.nodes.iter().enumerate().any(|(i,n)|n.layer==id && n.name.to_lowercase().contains(query) && Self::category_match(items[i],filters))
             || self.layers.children(Some(id)).into_iter().any(|child|self.layer_matches(child,locale,items,query,filters))
     }
 
-    fn layer_branch(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(&str,[bool;5],usize),branch:(usize,bool)){
+    fn layer_branch(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(&str,[bool;7],usize),branch:(usize,bool)){
         let (query,filters,filter)=options;
         let (id,ancestor_match)=branch;
         if !ancestor_match && !self.layer_matches(id,locale,items,query,filters){return;}
@@ -256,7 +259,7 @@ impl Objects {
         });
     }
 
-    pub(crate) fn row_ui(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(&str,bool,[bool;5],usize)){
+    pub(crate) fn row_ui(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(&str,bool,[bool;7],usize)){
         let (search,by_layer,filters,filter)=options;
         let query=search.trim().to_lowercase();
         if by_layer{
@@ -386,7 +389,7 @@ impl Draft{
                     "Select By Name"|"Select by Name"=>{
                         ui.text_edit_singleline(&mut self.name);
                         egui::ScrollArea::vertical().max_height(maxcraft_theme::OPERATIONS_SCROLL_HEIGHT).show(ui,|ui|{
-                            self.objects.row_ui(ui,locale,items,&mut self.selected,(&self.name,false,[false;5],filter));
+                            self.objects.row_ui(ui,locale,items,&mut self.selected,(&self.name,false,[false;7],filter));
                         });
                     }
                     _=>{
@@ -475,4 +478,17 @@ mod tests{
         objects.immediate("End Isolate Selection",0);
         assert!(objects.shown(0));
     }
+    #[test]
+    fn explorer_filters_cover_all_seven_categories(){
+        for category in 1..=7{
+            let item=Item{center:eframe::egui::Vec2::ZERO,angle:0.0,scale:eframe::egui::Vec2::splat(1.0),category,clone_kind:Default::default()};
+            assert!(Objects::category_match(item,[false;7]));
+            for filter in 1..=7{
+                let mut filters=[false;7];filters[filter-1]=true;
+                assert_eq!(Objects::category_match(item,filters),category==filter);
+            }
+        }
+    }
+
+
 }

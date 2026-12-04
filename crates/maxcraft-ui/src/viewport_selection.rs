@@ -398,7 +398,7 @@ impl Sample {
     pub(crate) fn hierarchy_summary(&self,ui:&mut egui::Ui,locale:Locale){
         self.objects.selection_summary(ui,locale,self.selected);
     }
-    pub(crate) fn explorer_rows(&mut self,ui:&mut egui::Ui,locale:Locale,options:(&str,bool,[bool;5],usize)){
+    pub(crate) fn explorer_rows(&mut self,ui:&mut egui::Ui,locale:Locale,options:(&str,bool,[bool;7],usize)){
         let before=self.snapshot();
         self.objects.row_ui(ui,locale,&self.items,&mut self.selected,options);
         if self.objects!=before.objects {self.record(before);}
@@ -511,6 +511,21 @@ impl Sample {
         self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category,clone_kind:Default::default()});
         self.objects.sync(self.items.len());
         self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_device(device);
+        self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
+        self.record(before);
+        true
+    }
+
+    pub(crate) fn create_utility(&mut self,utility:crate::sample_utilities::Utility,filter:usize)->bool{
+        if !self.can_create_spline() || !utility.matches_candidates(&self.compound_operands()){return false;}
+        self.cancel();
+        let before=self.snapshot();
+        let index=self.items.len();
+        let center=Vec2::new(0.18+(index%5) as f32*0.16,0.18+((index/5)%5) as f32*0.16);
+        let category=utility.category();
+        self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category,clone_kind:Default::default()});
+        self.objects.sync(self.items.len());
+        self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_utility(utility);
         self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
         self.record(before);
         true
@@ -743,6 +758,24 @@ impl Sample {
                     painter.line_segment([center+Vec2::new(radius,0.0),center+Vec2::new(radius*1.6,radius*0.7)],stroke);
                 }
             }
+            if matches!(item.category,5..=7){
+                let bounds=item.bounds(area);
+                let center=bounds.center_top()+Vec2::new(0.0,bounds.height()*0.22);
+                let radius=(bounds.width().min(bounds.height())*0.12).min(theme::TOPOLOGY_HIT_RADIUS);
+                let stroke=Stroke::new(theme::SELECTION_SAMPLE_STROKE,edge);
+                match item.category{
+                    5=>{
+                        painter.line_segment([center-Vec2::new(radius,0.0),center+Vec2::new(radius,0.0)],stroke);
+                        painter.line_segment([center-Vec2::new(0.0,radius),center+Vec2::new(0.0,radius)],stroke);
+                    }
+                    6=>{
+                        painter.add(egui::Shape::line(vec![center+Vec2::new(-radius,0.0),center+Vec2::new(-radius*0.5,-radius*0.5),center,center+Vec2::new(radius*0.5,radius*0.5),center+Vec2::new(radius,0.0)],stroke));
+                    }
+                    _=>{
+                        painter.add(egui::Shape::closed_line(vec![center+Vec2::new(-radius,0.0),center+Vec2::new(0.0,-radius*0.5),center+Vec2::new(radius,0.0),center+Vec2::new(0.0,radius*0.5)],stroke));
+                    }
+                }
+            }
         }
         if gizmo {
             if let Some(origin) = gizmo_origin(&self.items,self.selected,area,tools,reference) {
@@ -849,6 +882,21 @@ mod tests {
         assert_eq!(sample.selected.count_ones(),32);
         sample.select_action("Select Invert",0);
         assert!(!sample.has_selection());
+    }
+
+    #[test]
+    fn utility_creation_respects_categories_and_history(){
+        let mut sample=Sample::default();
+        for (key,category) in [("Dummy",5),("Wind",6),("Bones",7)]{
+            assert!(sample.create_utility(crate::sample_utilities::Utility::example(key),category));
+            assert_eq!(sample.items.last().unwrap().category,category);
+            assert_eq!(sample.selected,1_u64<<(sample.items.len()-1));
+        }
+        let stack=sample.objects.nodes[5].modifiers.clone();
+        sample.management_action("Undo",0);
+        assert_eq!(sample.items.len(),5);
+        sample.management_action("Redo",0);
+        assert_eq!(sample.objects.nodes[5].modifiers,stack);
     }
 
     #[test]

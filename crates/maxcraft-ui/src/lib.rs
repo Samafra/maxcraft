@@ -28,6 +28,7 @@ mod sample_splines;
 mod sample_primitives;
 mod sample_compounds;
 mod sample_lights_cameras;
+mod sample_utilities;
 mod viewport_operations;
 mod viewport_precision;
 mod viewport_reference;

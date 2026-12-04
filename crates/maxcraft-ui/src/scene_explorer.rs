@@ -7,7 +7,7 @@ use maxcraft_theme as theme;
 pub(crate) struct Explorer {
     by_layer: bool,
     search: String,
-    filters: [bool; 5],
+    filters: [bool; 7],
 }
 
 impl Explorer {
@@ -35,7 +35,7 @@ impl Explorer {
         ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(locale.text("Search Objects")).desired_width(width).clip_text(true));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
-            for (index, key) in ["Geometry", "Shapes", "Lights", "Cameras", "Helpers"].into_iter().enumerate() {
+            for (index, key) in crate::menus::CATEGORIES.iter().copied().enumerate() {
                 if crate::icons::button(ui, key, locale.text(key), self.filters[index], Vec2::splat(theme::EXPLORER_BUTTON_SIZE)).clicked() {
                     self.filters[index] = !self.filters[index];
                 }

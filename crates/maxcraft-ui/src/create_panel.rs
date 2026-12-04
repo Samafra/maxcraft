@@ -29,11 +29,11 @@ pub(crate) fn object_types(category: usize, group: &str) -> &'static [&'static s
         (2, "Photometric") => &crate::sample_lights_cameras::PHOTOMETRIC,
         (2, "Standard") => &crate::sample_lights_cameras::LIGHTS,
         (3, "Standard") => &crate::sample_lights_cameras::CAMERAS,
-        (4, "Standard") => &["Dummy", "Point", "Tape", "Grid", "Compass", "Protractor"],
-        (5, "Forces") => &["Push", "Motor", "Vortex", "Drag", "Gravity", "Wind"],
-        (5, "Deflectors") => &["Deflector", "SDeflector", "UDeflector"],
-        (5, "Geometric/Deformable") => &["Wave", "Ripple", "Displace", "Bomb"],
-        (6, "Standard") => &["Bones", "Ring Array"],
+        (4, "Standard") => &crate::sample_utilities::HELPERS,
+        (5, "Forces") => &crate::sample_utilities::FORCES,
+        (5, "Deflectors") => &crate::sample_utilities::DEFLECTORS,
+        (5, "Geometric/Deformable") => &crate::sample_utilities::DEFORMERS,
+        (6, "Standard") => &crate::sample_utilities::SYSTEMS,
         _ => &[],
     }
 }
@@ -121,6 +121,7 @@ pub(crate) struct CreateDrafts {
     pub(crate) splines: crate::sample_splines::Creation,
     pub(crate) compounds: crate::sample_compounds::Creation,
     pub(crate) devices: crate::sample_lights_cameras::Creation,
+    pub(crate) utilities: crate::sample_utilities::Creation,
 }
 
 impl CreateDrafts {
