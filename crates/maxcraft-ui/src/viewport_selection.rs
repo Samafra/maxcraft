@@ -986,14 +986,28 @@ mod tests {
 
     #[test]
     fn sample_measurement_is_read_only_and_requires_two_centers() {
-        let mut sample = Sample::default();
-        sample.selected = 0;
+        let mut sample = Sample {
+            selected: 0,
+            items: vec![
+                Item {
+                    center: Vec2::new(0.1, 0.2),
+                    angle: 0.0,
+                    scale: Vec2::splat(1.0),
+                    category: 1,
+                    clone_kind: crate::viewport_operations::CloneKind::Copy,
+                },
+                Item {
+                    center: Vec2::new(0.4, 0.6),
+                    angle: 0.0,
+                    scale: Vec2::splat(1.0),
+                    category: 1,
+                    clone_kind: crate::viewport_operations::CloneKind::Copy,
+                },
+            ],
+            ..Default::default()
+        };
+        sample.objects.sync(sample.items.len());
         assert!(sample.sample_center_distance().is_none());
-        sample.items = vec![
-            Item { center: Vec2::new(0.1, 0.2), angle: 0.0, scale: Vec2::splat(1.0), category: 1, clone_kind: crate::viewport_operations::CloneKind::Copy },
-            Item { center: Vec2::new(0.4, 0.6), angle: 0.0, scale: Vec2::splat(1.0), category: 1, clone_kind: crate::viewport_operations::CloneKind::Copy },
-        ];
-        sample.objects.sync(2);
         sample.selected = 3;
         let before = sample.snapshot();
         assert!((sample.sample_center_distance().unwrap() - 50.0).abs() < 0.001);
