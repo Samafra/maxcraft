@@ -1161,12 +1161,12 @@ impl Workspace {
     }
 
     fn playback_action(&mut self, key: &str) {
-        use crate::timeline::{FIRST, LAST};
+        let time = self.dialogs.preview_time();
         match key {
-            "Go to Start" => self.frame = FIRST,
-            "Previous Frame" => self.frame = (self.frame - 1).max(FIRST),
-            "Next Frame" => self.frame = (self.frame + 1).min(LAST),
-            "Go to End" => self.frame = LAST,
+            "Go to Start" => self.frame = time.start,
+            "Previous Frame" => self.frame = time.clamp(self.frame - 1),
+            "Next Frame" => self.frame = time.clamp(self.frame + 1),
+            "Go to End" => self.frame = time.end,
             "Play Animation" => {
                 self.playing = !self.playing;
                 self.last_playback_time = None;
@@ -1184,12 +1184,17 @@ impl Workspace {
         }
         let now = ctx.input(|input| input.time);
         let previous = *self.last_playback_time.get_or_insert(now);
-        let steps = ((now - previous).max(0.0) * theme::PREVIEW_FPS).floor() as i32;
+        let time = self.dialogs.preview_time();
+        let steps = ((now - previous).max(0.0) * time.fps).floor() as i32;
         if steps > 0 {
-            self.frame = crate::timeline::advance(self.frame, steps.min(1000));
-            self.last_playback_time = Some(now);
+            let (frame, playing) = time.advance(self.frame, steps.min(1000));
+            self.frame = frame;
+            self.playing = playing;
+            self.last_playback_time = playing.then_some(now);
         }
-        ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / theme::PREVIEW_FPS));
+        if self.playing {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / time.fps));
+        }
     }
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
@@ -1530,11 +1535,13 @@ impl Workspace {
                 }
             }
         });
+        let preview_time = self.dialogs.preview_time();
+        self.frame = preview_time.clamp(self.frame);
         self.update_preview_playback(ctx);
         if !self.expert_mode {
             egui::TopBottomPanel::bottom("animation_status").show(ctx, |ui| {
                 if self.track {
-                    crate::timeline::show(ui, locale, &mut self.frame, self.auto_key || self.set_key);
+                    crate::timeline::show(ui, locale, &mut self.frame, self.auto_key || self.set_key, preview_time);
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.label(self.status());
@@ -1553,7 +1560,7 @@ impl Workspace {
                         ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
                         self.navigation(ui);
                         ui.separator();
-                        ui.add(egui::DragValue::new(&mut self.frame).range(crate::timeline::FIRST..=crate::timeline::LAST))
+                        ui.add(egui::DragValue::new(&mut self.frame).range(preview_time.start..=preview_time.end))
                             .on_hover_text(locale.text("Frame"));
                         for key in crate::timeline::PLAYBACK.iter().rev() {
                             let label = if *key == "Play Animation" && self.playing { "Stop Animation" } else { key };
@@ -1677,7 +1684,15 @@ impl Workspace {
         }) {
             self.dispatch(action);
         }
+        let before_time = self.dialogs.preview_time();
         self.dialogs.show(ctx, locale);
+        let after_time = self.dialogs.preview_time();
+        if before_time != after_time {
+            self.frame = after_time.clamp(self.frame);
+            self.playing = false;
+            self.last_playback_time = None;
+            ctx.request_repaint();
+        }
         let reference = self.dialogs.reference_settings();
         self.create_drafts.auto_grid = reference.auto_grid;
         let mut grid = self.dialogs.grid_settings();

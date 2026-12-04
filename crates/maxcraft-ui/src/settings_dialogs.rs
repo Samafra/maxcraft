@@ -232,6 +232,24 @@ impl Dialogs {
         true
     }
 
+    // Only accepted settings affect the timeline; Cancel leaves playback unchanged.
+    pub(crate) fn preview_time(&self) -> crate::timeline::PreviewTime {
+        let s = &self.saved.time;
+        let rate = match s.rate {
+            1 => 25.0,
+            2 => 24.0,
+            3 => f64::from(s.custom_fps),
+            _ => 30.0,
+        };
+        let speed = [0.25, 0.5, 1.0, 2.0, 4.0][s.speed];
+        crate::timeline::PreviewTime {
+            start: s.start,
+            end: s.end,
+            fps: rate * speed,
+            looped: s.looped,
+        }
+    }
+
     pub(crate) fn reference_settings(&self) -> crate::viewport_reference::Settings { self.saved.reference }
 
     pub(crate) fn restore_reference_settings(&mut self, value: crate::viewport_reference::Settings) {
