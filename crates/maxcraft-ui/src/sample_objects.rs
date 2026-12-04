@@ -151,7 +151,7 @@ impl Objects {
     pub(crate) fn selection_summary(&self,ui:&mut egui::Ui,locale:Locale,selected:u64){
         for (i,node) in self.nodes.iter().enumerate().filter(|(i,_)|selected&bit(*i)!=0){
             ui.strong(&node.name);
-            let parent=node.parent.and_then(|p|self.nodes.get(p)).map_or("—",|p|p.name.as_str());
+            let parent=node.parent.and_then(|p|self.nodes.get(p)).map_or("-",|p|p.name.as_str());
             ui.label(format!("{}: {parent}",locale.text("Parent")));
             ui.label(format!("{}: {}",locale.text("Layer"),self.layers.name(node.layer,locale)));
             if let Some(group)=self.nodes[i].group.and_then(|g|self.groups[g].as_ref()){
@@ -348,7 +348,7 @@ impl Objects {
                 let node=&self.nodes[i];
                 if !self.object_matches(i,items[i],locale,&query,columns) || !Self::category_match(items[i],filters){continue;}
                 if node.group!=previous_group{
-                    if let Some(g)=node.group.and_then(|g|self.groups[g].as_ref()){ui.strong(format!("{} {}{}",locale.text("Group"),g.name,if g.open{" (–)"}else{" (+)"}));}
+                    if let Some(g)=node.group.and_then(|g|self.groups[g].as_ref()){ui.strong(format!("{} {}{}",locale.text("Group"),g.name,if g.open{" (-)"}else{" (+)"}));}
                     previous_group=node.group;
                 }
                 self.object_row(ui,locale,items,selected,(i,depth,filter),columns);
@@ -449,7 +449,7 @@ impl Draft{
                                 ui.checkbox(&mut n.hidden,locale.text("Hidden"));ui.checkbox(&mut n.frozen,locale.text("Frozen"));
                                 ui.label(format!("{}: {}",locale.text("Layer"),self.objects.layers.name(n.layer,locale)));
                                 let item=items[i];
-                                ui.label(format!("X: {:.2}   Y: {:.2}   Z: —",item.center.x*100.0,item.center.y*100.0));
+                                ui.label(format!("X: {:.2}   Y: {:.2}   Z: -",item.center.x*100.0,item.center.y*100.0));
                                 ui.label(format!("{}: {:.2}°",locale.text("Rotation"),item.angle.to_degrees()));
                             }else{valid=false;}
                         }else{valid &= !self.objects.groups.iter().flatten().any(|g|g.name==clean_name(&self.name));}

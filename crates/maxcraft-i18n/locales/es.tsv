@@ -1351,3 +1351,10 @@ Reset Columns	Restablecer columnas
 Search properties	Buscar propiedades
 Expand All	Expandir todo
 Collapse All	Contraer todo
+UI Theme	Tema de interfaz
+System	Sistema
+Light	Claro
+Dark	Oscuro
+Dock Projects Toolbar Top	Acoplar barra de proyectos arriba
+Dock Projects Toolbar Bottom	Acoplar barra de proyectos abajo
+Float Projects Toolbar	Desacoplar barra de proyectos

@@ -1,6 +1,6 @@
 use crate::docking::{DockPanel, Docking, FloatingGeometry, Placement};
 use crate::menus::{self, Entry};
-use crate::workspace_profiles::Profiles;
+use crate::workspace_profiles::{Profiles, ThemeChoice, ToolbarPlacement};
 use crate::viewport_layout::LayoutKind;
 use crate::viewport_configuration::{Configuration, Preferences, Tab};
 use crate::viewport_navigation::{History, Mode, Pose, Snapshot};
@@ -47,7 +47,6 @@ pub struct Workspace {
     pending_action: Option<&'static str>,
     object_name: String,
     main_toolbar: bool,
-    projects_toolbar: bool,
     toolbar: crate::main_toolbar::Toolbar,
     search: crate::command_search::Search,
     quad: crate::quad_menu::QuadMenu,
@@ -94,6 +93,7 @@ impl Workspace {
                 workspace.layout_storage_blocked = true;
             }
         }
+        workspace.profiles.theme.apply(&cc.egui_ctx);
         workspace.last_layout = workspace.profiles.encode();
         workspace.layout_writer = Some(Box::new(writer));
         workspace
@@ -169,7 +169,7 @@ impl Workspace {
             explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
             coordinate_offset: false, locale: Locale::default(), pending_action: None,
             object_name: String::new(),
-            main_toolbar: true, projects_toolbar: false, toolbar: crate::main_toolbar::Toolbar::default(),
+            main_toolbar: true, toolbar: crate::main_toolbar::Toolbar::default(),
             search: crate::command_search::Search::default(),
             quad: crate::quad_menu::QuadMenu::default(),
             geometry_group: "Standard Primitives", object_color: theme::OBJECT_COLOR,
@@ -440,12 +440,14 @@ impl Workspace {
         let restore_geometry = !self.docking.locked() && matches!(label, "Restore Session Workspace" | "Restore Default Workspace");
         if self.docking.action(label, &mut visible) {
             if restore_geometry {
+                self.profiles.restore_project_bar(label == "Restore Default Workspace");
                 self.restore_view_preferences();
                 self.maximized = false;
                 self.layout_generation = self.layout_generation.wrapping_add(1);
             }
             self.apply_visibility(visible);
             if label == "Save Session Workspace" {
+                self.profiles.save_project_bar();
                 self.last_layout.clear();
             }
             self.pending_action = None;
@@ -456,8 +458,17 @@ impl Workspace {
             self.pending_action = None;
             return;
         }
-        if label == "Projects Toolbar" {
-            self.projects_toolbar = !self.projects_toolbar;
+        if matches!(label, "Projects Toolbar" | "Dock Projects Toolbar Top" | "Dock Projects Toolbar Bottom" | "Float Projects Toolbar") {
+            if !self.docking.locked() {
+                let mut bar = self.profiles.project_bar();
+                match label {
+                    "Projects Toolbar" => bar.visible = !bar.visible,
+                    "Dock Projects Toolbar Top" => { bar.visible = true; bar.placement = ToolbarPlacement::Top; }
+                    "Dock Projects Toolbar Bottom" => { bar.visible = true; bar.placement = ToolbarPlacement::Bottom; }
+                    _ => { bar.visible = true; bar.placement = ToolbarPlacement::Floating; }
+                }
+                self.profiles.set_project_bar(bar);
+            }
             return;
         }
         if self.dialogs.open_action(label) {
@@ -665,7 +676,10 @@ impl Workspace {
                         "Window" => self.toolbar.checked("Window/Crossing").map(|value| !value),
                         "Crossing" => self.toolbar.checked("Window/Crossing"),
                         "Main Toolbar" => Some(self.main_toolbar),
-                        "Projects Toolbar" => Some(self.projects_toolbar),
+                        "Projects Toolbar" => Some(self.profiles.project_bar().visible),
+                        "Dock Projects Toolbar Top" => Some(self.profiles.project_bar().placement == ToolbarPlacement::Top),
+                        "Dock Projects Toolbar Bottom" => Some(self.profiles.project_bar().placement == ToolbarPlacement::Bottom),
+                        "Float Projects Toolbar" => Some(self.profiles.project_bar().placement == ToolbarPlacement::Floating),
                         "Automatic switch" => Some(self.dialogs.projects().automatic),
                         "Ribbon" => Some(self.ribbon),
                         "Scene Explorer" => Some(self.scene),
@@ -693,6 +707,8 @@ impl Workspace {
                     let shortcut = self.dialogs.customization().shortcut(label);
                     let clicked = if crate::viewport_operations::Tool::for_action(label).is_some() || crate::sample_objects::Objects::managed(label) {
                         crate::menu_ui::action_with_enabled(ui,label,locale.text(label),checked,shortcut,self.sample_operation_enabled(label))
+                    } else if matches!(label, "Projects Toolbar" | "Dock Projects Toolbar Top" | "Dock Projects Toolbar Bottom" | "Float Projects Toolbar") {
+                        crate::menu_ui::action_with_enabled(ui,label,locale.text(label),checked,shortcut,!self.docking.locked())
                     } else { crate::menu_ui::action(ui,label,locale.text(label),checked,shortcut) };
                     if clicked {
                         self.dispatch(label);
@@ -1536,6 +1552,11 @@ impl Workspace {
         }
     }
 
+    fn show_projects_bar(&mut self, ui: &mut egui::Ui, locale: Locale, editable: bool) {
+        let action = ui.add_enabled_ui(editable && !self.dialogs.is_open(), |ui| self.dialogs.projects().toolbar(ui, locale)).inner;
+        if let Some(action) = action { self.dispatch(action); }
+    }
+
     fn render(&mut self, ctx: &egui::Context) -> Rect {
         let locale = self.locale;
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
@@ -1578,6 +1599,16 @@ impl Workspace {
                                     }
                                 }
                             });
+                            ui.menu_button(locale.text("UI Theme"), |ui| {
+                                for choice in ThemeChoice::ALL {
+                                    if ui.selectable_label(self.profiles.theme == choice, locale.text(choice.label())).clicked() {
+                                        self.profiles.theme = choice;
+                                        choice.apply(ctx);
+                                        ctx.request_repaint();
+                                        ui.close_menu();
+                                    }
+                                }
+                            });
                             ui.menu_button(locale.text("Language"), |ui| {
                                 for language in Locale::ALL {
                                     if ui.selectable_label(self.locale == language, language.native_name()).clicked() {
@@ -1597,6 +1628,23 @@ impl Workspace {
                 return;
             }
             ui.separator();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.menu_button(self.profile_label(self.profiles.active()).to_owned(), |ui| {
+                    for index in 0..self.profiles.count() {
+                        if ui.add_enabled(!self.docking.locked() && !self.dialogs.is_open() && !self.operations.is_open() && self.object_dialog.is_none() && !self.type_in.is_open() && !self.viewport_configuration.is_open(),
+                            egui::SelectableLabel::new(self.profiles.active() == index, self.profile_label(index))).clicked() {
+                            self.switch_profile(index);
+                            ui.close_menu();
+                        }
+                    }
+                    ui.separator();
+                    if ui.button(locale.text("Manage Workspaces")).clicked() {
+                        self.dispatch("Manage Workspaces");
+                        ui.close_menu();
+                    }
+                }).response.on_hover_text(locale.text("Active Workspace"));
+                ui.label(locale.text("Active Workspace"));
+            });
             if self.main_toolbar {
                 let previous = self.toolbar.selection_tools();
                 let index=self.active_view;
@@ -1615,10 +1663,10 @@ impl Workspace {
                     for sample in &mut self.selection_samples { sample.cancel(); }
                 }
             }
-            if self.projects_toolbar {
+            let bar = self.profiles.project_bar();
+            if bar.visible && bar.placement == ToolbarPlacement::Top {
                 ui.separator();
-                let action = ui.add_enabled_ui(!menu_open && !self.dialogs.is_open(), |ui| self.dialogs.projects().toolbar(ui, locale)).inner;
-                if let Some(action) = action { self.dispatch(action); }
+                self.show_projects_bar(ui, locale, !menu_open);
             }
             if self.ribbon {
                 ui.separator();
@@ -1696,6 +1744,31 @@ impl Workspace {
                     },
                 );
             });
+        }
+        let bar = self.profiles.project_bar();
+        if !self.expert_mode && bar.visible {
+            match bar.placement {
+                ToolbarPlacement::Bottom => {
+                    egui::TopBottomPanel::bottom("projects_bottom").show(ctx, |ui| {
+                        self.show_projects_bar(ui, locale, !menu_open);
+                    });
+                }
+                ToolbarPlacement::Floating => {
+                    let mut open = true;
+                    egui::Window::new(locale.text("Projects Toolbar"))
+                        .id(egui::Id::new(("projects_floating", self.profiles.active())))
+                        .open(&mut open).collapsible(false).constrain(true)
+                        .movable(!self.docking.locked()).resizable(!self.docking.locked())
+                        .default_width(theme::DIALOG_WIDTH)
+                        .show(ctx, |ui| { self.show_projects_bar(ui, locale, !menu_open); });
+                    if !open && !self.docking.locked() {
+                        let mut bar = self.profiles.project_bar();
+                        bar.visible = false;
+                        self.profiles.set_project_bar(bar);
+                    }
+                }
+                ToolbarPlacement::Top => {}
+            }
         }
         let docking_region = ctx.available_rect();
         if !self.expert_mode {

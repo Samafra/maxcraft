@@ -1,7 +1,65 @@
 //! Named workspace profiles. Each record contains an independently validated docking layout.
 use crate::docking::Docking;
 
-const HEADER: &str = "maxcraft-workspaces-v1";
+const HEADER: &str = "maxcraft-workspaces-v2";
+const LEGACY_HEADER: &str = "maxcraft-workspaces-v1";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ThemeChoice {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+impl ThemeChoice {
+    pub(crate) const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+    pub(crate) fn label(self) -> &'static str {
+        match self { Self::System => "System", Self::Light => "Light", Self::Dark => "Dark" }
+    }
+    fn decode(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.label() == value)
+    }
+    pub(crate) fn apply(self, ctx: &eframe::egui::Context) {
+        use eframe::egui::ThemePreference;
+        ctx.set_theme(match self {
+            Self::System => ThemePreference::System,
+            Self::Light => ThemePreference::Light,
+            Self::Dark => ThemePreference::Dark,
+        });
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ToolbarPlacement {
+    #[default]
+    Top,
+    Bottom,
+    Floating,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ProjectBar {
+    pub(crate) visible: bool,
+    pub(crate) placement: ToolbarPlacement,
+}
+impl ProjectBar {
+    fn encode(self) -> &'static str {
+        match (self.visible, self.placement) {
+            (false, ToolbarPlacement::Top) => "0T", (true, ToolbarPlacement::Top) => "1T",
+            (false, ToolbarPlacement::Bottom) => "0B", (true, ToolbarPlacement::Bottom) => "1B",
+            (false, ToolbarPlacement::Floating) => "0F", (true, ToolbarPlacement::Floating) => "1F",
+        }
+    }
+    fn decode(value: &str) -> Option<Self> {
+        let (visible, placement) = match value {
+            "0T" => (false, ToolbarPlacement::Top), "1T" => (true, ToolbarPlacement::Top),
+            "0B" => (false, ToolbarPlacement::Bottom), "1B" => (true, ToolbarPlacement::Bottom),
+            "0F" => (false, ToolbarPlacement::Floating), "1F" => (true, ToolbarPlacement::Floating),
+            _ => return None,
+        };
+        Some(Self { visible, placement })
+    }
+}
 const DEFAULT_NAME: &str = "Default Workspace";
 const MAX_PROFILES: usize = 32;
 const MAX_NAME_CHARS: usize = 64;
@@ -10,11 +68,14 @@ const MAX_STORAGE_BYTES: usize = 262_144;
 struct Profile {
     name: String,
     layout: String,
+    project_bar: ProjectBar,
+    saved_project_bar: ProjectBar,
 }
 
 pub(crate) struct Profiles {
     entries: Vec<Profile>,
     active: usize,
+    pub(crate) theme: ThemeChoice,
 }
 
 impl Default for Profiles {
@@ -25,25 +86,32 @@ impl Default for Profiles {
 
 impl Profiles {
     fn from_legacy(layout: String) -> Self {
-        Self { entries: vec![Profile { name: DEFAULT_NAME.to_owned(), layout }], active: 0 }
+        Self { entries: vec![Profile { name: DEFAULT_NAME.to_owned(), layout, project_bar: ProjectBar::default(), saved_project_bar: ProjectBar::default() }], active: 0, theme: ThemeChoice::default() }
     }
 
     pub(crate) fn decode(value: &str) -> Option<Self> {
         if value.len() > MAX_STORAGE_BYTES {
             return None;
         }
-        if !value.starts_with(HEADER) {
-            let (docking, visible) = Docking::decode(value)?;
-            return Some(Self::from_legacy(docking.encode(visible)));
-        }
         let mut lines = value.lines();
-        if lines.next()? != HEADER {
-            return None;
-        }
+        let modern = match lines.next()? {
+            HEADER => true,
+            LEGACY_HEADER => false,
+            _ => {
+                let (docking, visible) = Docking::decode(value)?;
+                return Some(Self::from_legacy(docking.encode(visible)));
+            }
+        };
         let active = lines.next()?.parse::<usize>().ok()?;
-        let mut profiles = Self { entries: Vec::new(), active };
+        let theme = if modern { ThemeChoice::decode(lines.next()?)? } else { ThemeChoice::default() };
+        let mut profiles = Self { entries: Vec::new(), active, theme };
         for line in lines {
-            let (name, layout) = line.split_once('\t')?;
+            let (name, rest) = line.split_once('\t')?;
+            let (layout, project_bar, saved_project_bar) = if modern {
+                let (layout, bars) = rest.split_once('\t')?;
+                let (bar, saved) = bars.split_once('\t')?;
+                (layout, ProjectBar::decode(bar)?, ProjectBar::decode(saved)?)
+            } else { (rest, ProjectBar::default(), ProjectBar::default()) };
             if profiles.entries.len() >= MAX_PROFILES
                 || (profiles.entries.is_empty() && name != DEFAULT_NAME)
                 || (!profiles.entries.is_empty() && !profiles.valid_name(name, None))
@@ -51,7 +119,7 @@ impl Profiles {
                 return None;
             }
             let (docking, visible) = Docking::decode(layout)?;
-            profiles.entries.push(Profile { name: name.to_owned(), layout: docking.encode(visible) });
+            profiles.entries.push(Profile { name: name.to_owned(), layout: docking.encode(visible), project_bar, saved_project_bar });
         }
         if active >= profiles.entries.len() {
             return None;
@@ -61,11 +129,26 @@ impl Profiles {
 
     pub(crate) fn encode(&self) -> String {
         use std::fmt::Write as _;
-        let mut result = format!("{HEADER}\n{}\n", self.active);
+        let mut result = format!("{HEADER}\n{}\n{}\n", self.active, self.theme.label());
         for entry in &self.entries {
-            let _ = writeln!(result, "{}\t{}", entry.name, entry.layout);
+            let _ = writeln!(result, "{}\t{}\t{}\t{}", entry.name, entry.layout, entry.project_bar.encode(), entry.saved_project_bar.encode());
         }
         result
+    }
+
+    pub(crate) fn project_bar(&self) -> ProjectBar { self.entries[self.active].project_bar }
+
+    pub(crate) fn set_project_bar(&mut self, bar: ProjectBar) {
+        self.entries[self.active].project_bar = bar;
+    }
+
+    pub(crate) fn save_project_bar(&mut self) {
+        self.entries[self.active].saved_project_bar = self.project_bar();
+    }
+
+    pub(crate) fn restore_project_bar(&mut self, factory: bool) {
+        let entry = &mut self.entries[self.active];
+        entry.project_bar = if factory { ProjectBar::default() } else { entry.saved_project_bar };
     }
 
     pub(crate) fn count(&self) -> usize {
@@ -124,7 +207,9 @@ impl Profiles {
             return false;
         }
         self.capture(current.clone());
-        self.entries.push(Profile { name: name.trim().to_owned(), layout: current });
+        let project_bar = self.project_bar();
+        let saved_project_bar = self.entries[self.active].saved_project_bar;
+        self.entries.push(Profile { name: name.trim().to_owned(), layout: current, project_bar, saved_project_bar });
         self.active = self.entries.len() - 1;
         true
     }
@@ -216,12 +301,40 @@ mod tests {
     }
 
     #[test]
+    fn theme_and_secondary_toolbar_migrate_and_round_trip() {
+        let mut profiles = Profiles::default();
+        let (docking, visible) = profiles.active_layout().unwrap();
+        let layout = docking.encode(visible);
+        let old = format!("{LEGACY_HEADER}\n0\n{DEFAULT_NAME}\t{layout}\n");
+        let migrated = Profiles::decode(&old).unwrap();
+        assert_eq!(migrated.theme, ThemeChoice::System);
+        assert_eq!(migrated.project_bar(), ProjectBar::default());
+        let bar = ProjectBar { visible: true, placement: ToolbarPlacement::Bottom };
+        profiles.set_project_bar(bar);
+        profiles.save_project_bar();
+        profiles.theme = ThemeChoice::Dark;
+        assert!(profiles.create("Project layout", layout.clone()));
+        profiles.set_project_bar(ProjectBar::default());
+        assert!(profiles.activate(0, layout.clone()).is_some());
+        assert_eq!(profiles.project_bar(), bar);
+        let mut restored = Profiles::decode(&profiles.encode()).unwrap();
+        assert_eq!(restored.theme, ThemeChoice::Dark);
+        restored.restore_project_bar(true);
+        assert_eq!(restored.project_bar(), ProjectBar::default());
+        restored.restore_project_bar(false);
+        assert_eq!(restored.project_bar(), bar);
+        assert!(restored.activate(1, layout).is_some());
+        assert_eq!(restored.project_bar(), ProjectBar::default());
+        assert_eq!(restored.theme, ThemeChoice::Dark);
+    }
+
+    #[test]
     fn invalid_storage_is_rejected_without_partial_profiles() {
         let p = Profiles::default();
         let encoded = p.encode();
-        assert!(Profiles::decode(&encoded.replace("v1\n0", "v1\n99")).is_none());
+        assert!(Profiles::decode(&encoded.replace("v2\n0", "v2\n99")).is_none());
         assert!(Profiles::decode(&(encoded.clone() + "Broken\tinvalid\n")).is_none());
         assert!(Profiles::decode(&encoded.replace(DEFAULT_NAME, "Other")).is_none());
-        assert!(Profiles::decode(&(encoded.clone() + encoded.lines().nth(2).unwrap())).is_none());
+        assert!(Profiles::decode(&(encoded.clone() + encoded.lines().nth(3).unwrap())).is_none());
     }
 }
