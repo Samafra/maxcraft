@@ -105,7 +105,7 @@ impl Modifier {
 }
 /// Stored in node metadata, never serialized as real scene geometry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Stack { entries:Vec<Modifier>, primitive:Option<crate::create_panel::Primitive>, compound:Option<crate::sample_compounds::Compound> }
+pub(crate) struct Stack { entries:Vec<Modifier>, primitive:Option<crate::create_panel::Primitive>, compound:Option<crate::sample_compounds::Compound>, device:Option<crate::sample_lights_cameras::Device> }
 impl Stack {
     fn add(&mut self,entry:Modifier)->bool{
         if self.entries.len()>=MAX_MODIFIERS{return false;}
@@ -116,21 +116,26 @@ impl Stack {
     pub(crate) fn from_spline(spline:crate::sample_splines::Spline)->Self{
         let mut modifier=Modifier::new(Kind::EditSpline);
         modifier.spline=Some(spline);
-        Self{entries:vec![modifier],primitive:None,compound:None}
+        Self{entries:vec![modifier],primitive:None,compound:None,device:None}
     }
     pub(crate) fn from_primitive(primitive:crate::create_panel::Primitive)->Self{
-        Self{entries:Vec::new(),primitive:Some(primitive),compound:None}
+        Self{entries:Vec::new(),primitive:Some(primitive),compound:None,device:None}
     }
     pub(crate) fn from_compound(compound:crate::sample_compounds::Compound)->Self{
-        Self{entries:Vec::new(),primitive:None,compound:Some(compound)}
+        Self{entries:Vec::new(),primitive:None,compound:Some(compound),device:None}
+    }
+    pub(crate) fn from_device(device:crate::sample_lights_cameras::Device)->Self{
+        Self{entries:Vec::new(),primitive:None,compound:None,device:Some(device)}
     }
     fn base_key(&self)->&'static str{
         self.primitive.as_ref().map(crate::create_panel::Primitive::key)
-            .or_else(||self.compound.as_ref().map(crate::sample_compounds::Compound::key)).unwrap_or("Base Sample")
+            .or_else(||self.compound.as_ref().map(crate::sample_compounds::Compound::key))
+            .or_else(||self.device.as_ref().map(crate::sample_lights_cameras::Device::key)).unwrap_or("Base Sample")
     }
     fn valid(&self)->bool{
         self.primitive.as_ref().is_none_or(crate::create_panel::Primitive::valid)
             && self.compound.as_ref().is_none_or(crate::sample_compounds::Compound::valid)
+            && self.device.as_ref().is_none_or(crate::sample_lights_cameras::Device::valid)
     }
     #[cfg(test)]
     pub(crate) fn example()->Self{
@@ -238,7 +243,8 @@ impl Editor {
         true
     }
 
-    pub(crate) fn show(&mut self,ui:&mut egui::Ui,locale:Locale,target:usize,node:&crate::sample_objects::Node,kind:crate::viewport_operations::CloneKind,editable:bool)->Option<Change>{
+    pub(crate) fn show(&mut self,ui:&mut egui::Ui,locale:Locale,target:usize,context:(&crate::sample_objects::Node,&[crate::sample_compounds::Operand]),kind:crate::viewport_operations::CloneKind,editable:bool)->Option<Change>{
+        let (node,candidates)=context;
         self.prepare(target,node,kind);
         let draft=self.draft.as_mut()?;
         ui.strong(&node.name);
@@ -314,6 +320,10 @@ impl Editor {
                     ui.separator();
                     ui.push_id("compound_base",|ui|compound.show(ui,locale));
                 }
+                if let Some(device)=draft.stack.device.as_mut().filter(|_|self.selected.is_none()){
+                    ui.separator();
+                    ui.push_id("device_base",|ui|device.show(ui,locale,candidates));
+                }
                 if let Some((i,modifier))=self.selected.and_then(|i|draft.stack.entries.get_mut(i).map(|modifier|(i,modifier))){
                     ui.push_id(("modifier_parameters",i),|ui|{
                         ui.separator();ui.strong(format!("{} — {}",locale.text("Parameters"),locale.text(modifier.kind.key())));
@@ -331,7 +341,7 @@ impl Editor {
             });
             ui.separator();
             // Spline entries provide their own interactive diagram in Parameters.
-            if !(self.selected.is_none() && (draft.stack.primitive.is_some() || draft.stack.compound.is_some())) && self.selected.and_then(|i|draft.stack.entries.get(i)).is_none_or(|m|m.kind!=Kind::EditSpline){
+            if !(self.selected.is_none() && (draft.stack.primitive.is_some() || draft.stack.compound.is_some() || draft.stack.device.is_some())) && self.selected.and_then(|i|draft.stack.entries.get(i)).is_none_or(|m|m.kind!=Kind::EditSpline){
                 preview(ui,locale,&draft.stack,if self.end_result{draft.stack.len()}else{self.selected.map_or(0,|i|i+1)});
             }
         });

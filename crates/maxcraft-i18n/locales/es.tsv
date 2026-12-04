@@ -1258,3 +1258,42 @@ Time Offset	Desplazamiento temporal
 Tension	Tensión
 Keep Cutters	Conservar cortadores
 Size	Tamaño
+Lumens	Lúmenes
+Candela	Candela
+Lux	Lux
+Shadow Map	Mapa de sombras
+Ray Traced Shadows	Sombras por trazado de rayos
+Targeted	Con objetivo
+Target Distance	Distancia al objetivo
+Captured sample target; no live scene link.	Objetivo de muestra capturado; sin vínculo de escena activo.
+General Parameters	Parámetros generales
+Multiplier (%)	Multiplicador (%)
+Use Color Temperature	Usar temperatura de color
+Temperature (K)	Temperatura (K)
+Shadow Type	Tipo de sombra
+Photometric Parameters	Parámetros fotométricos
+Intensity	Intensidad
+Spotlight Parameters	Parámetros del foco
+Hotspot	Ángulo del haz interior
+Attenuation	Atenuación
+Use Attenuation	Usar atenuación
+Near Attenuation	Atenuación cercana
+Far Attenuation	Atenuación lejana
+Lens	Objetivo óptico
+Focal Length (mm)	Distancia focal (mm)
+Film Width (mm)	Anchura del sensor (mm)
+Clipping Planes	Planos de recorte
+Enable Clipping	Activar recorte
+Near Clip	Recorte cercano
+Far Clip	Recorte lejano
+Depth of Field	Profundidad de campo
+Focus Distance	Distancia de enfoque
+Aperture (f × 10)	Apertura (f × 10)
+Exposure	Exposición
+Exposure (EV × 10)	Exposición (EV × 10)
+ISO	ISO
+Shutter (1/s)	Obturación (1/s)
+Near distance must be smaller than far distance.	La distancia cercana debe ser menor que la lejana.
+Light and camera sample — no scene lighting or rendering	Muestra de luz y cámara — sin iluminación ni renderizado de escena
+Create Light or Camera Sample	Crear luz o cámara de muestra
+Illustrative light or camera preview	Vista previa ilustrativa de luz o cámara

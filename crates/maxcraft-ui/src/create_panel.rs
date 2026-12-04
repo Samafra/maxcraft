@@ -26,9 +26,9 @@ pub(crate) fn object_types(category: usize, group: &str) -> &'static [&'static s
         (0, "Patch Grids") => &["Quad Patch", "Tri Patch"],
         (0, "NURBS Surfaces") => &["Point Surf", "CV Surf"],
         (1, "Splines") => &["Line", "Rectangle", "Circle", "Ellipse", "Arc", "NGon", "Star", "Text", "Helix", "Donut", "Section"],
-        (2, "Photometric") => &["Target Light", "Free Light"],
-        (2, "Standard") => &["Target Spot", "Free Spot", "Target Direct", "Free Direct", "Omni", "Skylight"],
-        (3, "Standard") => &["Physical Camera", "Target Camera", "Free Camera"],
+        (2, "Photometric") => &crate::sample_lights_cameras::PHOTOMETRIC,
+        (2, "Standard") => &crate::sample_lights_cameras::LIGHTS,
+        (3, "Standard") => &crate::sample_lights_cameras::CAMERAS,
         (4, "Standard") => &["Dummy", "Point", "Tape", "Grid", "Compass", "Protractor"],
         (5, "Forces") => &["Push", "Motor", "Vortex", "Drag", "Gravity", "Wind"],
         (5, "Deflectors") => &["Deflector", "SDeflector", "UDeflector"],
@@ -120,6 +120,7 @@ pub(crate) struct CreateDrafts {
     pub(crate) auto_grid: bool,
     pub(crate) splines: crate::sample_splines::Creation,
     pub(crate) compounds: crate::sample_compounds::Creation,
+    pub(crate) devices: crate::sample_lights_cameras::Creation,
 }
 
 impl CreateDrafts {

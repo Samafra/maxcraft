@@ -434,7 +434,8 @@ impl Sample {
             return;
         };
         let enabled=editable && self.objects.selectable(target);
-        if let Some(change)=self.modifier_editor.show(ui,locale,target,&self.objects.nodes[target],self.items[target].clone_kind,enabled){
+        let candidates=self.compound_operands();
+        if let Some(change)=self.modifier_editor.show(ui,locale,target,(&self.objects.nodes[target],&candidates),self.items[target].clone_kind,enabled){
             self.accept_modifier_change(change);
         }
     }
@@ -495,6 +496,21 @@ impl Sample {
         self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category:1,clone_kind:Default::default()});
         self.objects.sync(self.items.len());
         self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_compound(compound);
+        self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
+        self.record(before);
+        true
+    }
+
+    pub(crate) fn create_device(&mut self,device:crate::sample_lights_cameras::Device,filter:usize)->bool{
+        if !self.can_create_spline() || !device.matches_candidates(&self.compound_operands()){return false;}
+        self.cancel();
+        let before=self.snapshot();
+        let index=self.items.len();
+        let center=Vec2::new(0.18+(index%5) as f32*0.16,0.18+((index/5)%5) as f32*0.16);
+        let category=device.category();
+        self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category,clone_kind:Default::default()});
+        self.objects.sync(self.items.len());
+        self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_device(device);
         self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
         self.record(before);
         true
@@ -699,12 +715,34 @@ impl Sample {
             let points = item.points(area);
             let selected = self.selected&(1<<i)!=0;
             let hot = allowed&(1<<i)!=0 && hover.is_some_and(|p|inside_polygon(p,&points));
-            let color = self.objects.layer_color(i).unwrap_or(if item.category==2 { theme::STYLE_WARM } else { theme::STYLE_BLUE });
+            let color = self.objects.layer_color(i).unwrap_or(match item.category{
+                2=>theme::STYLE_WARM,3=>theme::SELECTION_PREVIEW_HIGHLIGHT,4=>theme::STYLE_WIRE,_=>theme::STYLE_BLUE,
+            });
             let edge = if selected || hot { theme::SELECTION_PREVIEW_HIGHLIGHT } else { theme::STYLE_WIRE };
             let fill = if allowed&(1<<i)!=0 { color.gamma_multiply(0.75) } else { color.gamma_multiply(0.30) };
             painter.add(egui::Shape::convex_polygon(points.to_vec(),fill,Stroke::new(theme::SELECTION_SAMPLE_STROKE,edge)));
             painter.text(item.bounds(area).center(),egui::Align2::CENTER_CENTER,self.objects.nodes[i].name.as_str(),
                 egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::TEXT);
+            // Keep the existing selectable quadrilateral; distinguish the new
+            // device markers with small original line symbols.
+            if matches!(item.category,3|4){
+                let bounds=item.bounds(area);
+                let center=bounds.center_top()+Vec2::new(0.0,bounds.height()*0.22);
+                let radius=(bounds.width().min(bounds.height())*0.12).min(theme::TOPOLOGY_HIT_RADIUS);
+                let stroke=Stroke::new(theme::SELECTION_SAMPLE_STROKE,edge);
+                if item.category==3{
+                    painter.circle_stroke(center,radius,stroke);
+                    for i in 0..4{
+                        let angle=i as f32*std::f32::consts::FRAC_PI_2;
+                        let dir=Vec2::new(angle.cos(),angle.sin());
+                        painter.line_segment([center+dir*radius,center+dir*radius*1.6],stroke);
+                    }
+                }else{
+                    painter.rect_stroke(Rect::from_center_size(center,Vec2::new(radius*2.0,radius*1.4)),0.0,stroke,egui::StrokeKind::Inside);
+                    painter.line_segment([center+Vec2::new(radius,0.0),center+Vec2::new(radius*1.6,-radius*0.7)],stroke);
+                    painter.line_segment([center+Vec2::new(radius,0.0),center+Vec2::new(radius*1.6,radius*0.7)],stroke);
+                }
+            }
         }
         if gizmo {
             if let Some(origin) = gizmo_origin(&self.items,self.selected,area,tools,reference) {
@@ -811,6 +849,22 @@ mod tests {
         assert_eq!(sample.selected.count_ones(),32);
         sample.select_action("Select Invert",0);
         assert!(!sample.has_selection());
+    }
+
+    #[test]
+    fn device_creation_respects_categories_and_history(){
+        let mut sample=Sample::default();
+        assert!(sample.create_device(crate::sample_lights_cameras::Device::example("Target Spot"),3));
+        assert_eq!(sample.items[3].category,3);
+        assert_eq!(sample.selected,8);
+        assert!(sample.create_device(crate::sample_lights_cameras::Device::example("Physical Camera"),3));
+        assert_eq!(sample.items[4].category,4);
+        assert_eq!(sample.selected,0);
+        let stack=sample.objects.nodes[4].modifiers.clone();
+        sample.management_action("Undo",0);
+        assert_eq!(sample.items.len(),4);
+        sample.management_action("Redo",0);
+        assert_eq!(sample.objects.nodes[4].modifiers,stack);
     }
 
     #[test]

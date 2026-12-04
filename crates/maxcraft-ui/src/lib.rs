@@ -27,6 +27,7 @@ mod sample_topology;
 mod sample_splines;
 mod sample_primitives;
 mod sample_compounds;
+mod sample_lights_cameras;
 mod viewport_operations;
 mod viewport_precision;
 mod viewport_reference;
