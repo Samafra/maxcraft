@@ -295,11 +295,26 @@ impl Objects {
         let name=self.layers.name(id,locale);
         let matched=ancestor_match || name.to_lowercase().contains(query);
         let mut layer=self.layers.get(id).unwrap().clone();
-        let title=format!("{}{} ({})",if self.layers.current==id{"✓ "}else{""},name,self.layer_mask(id).count_ones());
+        // Use a localized marker instead of a check-mark glyph: the bundled
+        // font may not contain that character.
+        let count = self.layer_mask(id).count_ones();
+        let title = if self.layers.current == id {
+            format!("{name} ({count}) - {}", locale.text("Current Layer"))
+        } else {
+            format!("{name} ({count})")
+        };
         egui::CollapsingHeader::new(title).id_salt(("sample_layer",id)).default_open(true).show_unindented(ui,|ui|{
             ui.horizontal_wrapped(|ui|{
                 if ui.add_enabled(self.layers.current!=id,egui::Button::new(locale.text("Set Current Layer"))).clicked(){self.layers.current=id;}
-                if let Some(color)=self.layers.color(id){ui.colored_label(color,"■");}
+                if let Some(color) = self.layers.color(id) {
+                    // Draw the actual swatch instead of relying on a square glyph.
+                    let (rect, response) = ui.allocate_exact_size(
+                        egui::Vec2::splat(maxcraft_theme::MENU_ICON_SIZE), egui::Sense::hover());
+                    ui.painter().rect_filled(rect, 0.0, color);
+                    ui.painter().rect_stroke(rect, 0.0, ui.visuals().widgets.noninteractive.bg_stroke,
+                        egui::StrokeKind::Inside);
+                    response.on_hover_text(locale.text("Color"));
+                }
                 ui.checkbox(&mut layer.hidden,locale.text("Hidden"));
                 ui.checkbox(&mut layer.frozen,locale.text("Frozen"));
             });
