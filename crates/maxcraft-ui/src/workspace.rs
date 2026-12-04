@@ -1628,7 +1628,13 @@ impl Workspace {
                 return;
             }
             ui.separator();
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // A right-aligned layout must have a bounded height. Otherwise
+            // with_layout inherits the remaining panel height, allowing the
+            // selector to consume viewport space as the panel is remeasured.
+            ui.allocate_ui_with_layout(
+                Vec2::new(ui.available_width(), theme::NAV_BUTTON_SIZE),
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| {
                 ui.menu_button(self.profile_label(self.profiles.active()).to_owned(), |ui| {
                     for index in 0..self.profiles.count() {
                         if ui.add_enabled(!self.docking.locked() && !self.dialogs.is_open() && !self.operations.is_open() && self.object_dialog.is_none() && !self.type_in.is_open() && !self.viewport_configuration.is_open(),
@@ -2056,6 +2062,38 @@ mod tests {
                             });
                         });
                     });
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn workspace_selector_keeps_viewports_stable_across_theme_changes() {
+        for locale in Locale::ALL {
+            let ctx = egui::Context::default();
+            theme::apply(&ctx);
+            let mut workspace = Workspace::initial();
+            workspace.locale = locale;
+            let size = Vec2::new(1024.0, 720.0);
+            let mut baseline = Rect::NOTHING;
+            for frame in 0..36 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    events: vec![egui::Event::PointerMoved(Pos2::new(100.0 + frame as f32 * 20.0, 320.0))],
+                    ..Default::default()
+                };
+                let mut rect = Rect::NOTHING;
+                let _ = ctx.run(input, |ctx| {
+                    if frame == 12 { ThemeChoice::Light.apply(ctx); }
+                    if frame == 24 { ThemeChoice::Dark.apply(ctx); }
+                    rect = workspace.render(ctx);
+                });
+                assert!(rect.width() >= size.x * 0.30);
+                assert!(rect.height() >= size.y * 0.30);
+                if frame == 8 {
+                    baseline = rect;
+                } else if frame > 8 {
+                    assert!((rect.size() - baseline.size()).length() <= 2.0, "{locale:?} frame {frame}: {rect:?}");
                 }
             }
         }
