@@ -1370,3 +1370,27 @@ Hidden Quad Commands	Comandos cuádruples ocultos
 Add Command	Añadir comando
 Reset Quad Menus	Restablecer menús cuádruples
 Other Commands	Otros comandos
+Parameter draft only; creation requires an engine.	Solo borrador de parámetros; la creación requiere un motor.
+Reset Parameters	Restablecer parámetros
+Kerning	Interletraje
+Leading	Interlineado
+Viewport Count	Cantidad en visor
+Render Count	Cantidad en renderizado
+Variation	Variación
+Particle Size	Tamaño de partículas
+Start Frame	Fotograma inicial
+Life	Vida
+U Points	Puntos U
+V Points	Puntos V
+Sample measurements only; no scene units.	Solo mediciones de muestras; sin unidades de escena.
+Preview Animation	Previsualización de animación
+Animation Range	Intervalo de animación
+Preview timeline only; no animation controllers.	Solo línea de tiempo de previsualización; sin controladores de animación.
+Active Viewport Preview	Previsualización del visor activo
+Style sample filters only; no scene objects.	Solo filtros de la muestra de estilo; sin objetos de escena.
+Sample Center	Centro de la muestra
+Normalized Center Distance	Distancia normalizada entre centros
+Select one or two samples to measure.	Selecciona una o dos muestras para medir.
+Favorite Modifiers Only	Solo modificadores favoritos
+Show Available Tools Only	Mostrar solo herramientas disponibles
+Reset Ribbon To Default	Restablecer cinta predeterminada

@@ -895,6 +895,63 @@ impl Workspace {
                 return;
             }
             self.other_panels.show(ui, locale, self.panel);
+            // Reuse existing preview state. These sections are collapsed by
+            // default, so the established command-panel layout stays intact.
+            let editable = self.object_dialog.is_none() && !self.operations.is_open()
+                && !self.type_in.is_open() && !self.dialogs.is_open()
+                && !self.viewport_configuration.is_open() && !self.profile_manager_open;
+            if self.panel == 2 && self.other_panels.pivot_tab() {
+                egui::CollapsingHeader::new(locale.text("Working Pivot")).show(ui, |ui| {
+                    let mut reference = self.dialogs.reference_settings();
+                    ui.add_enabled_ui(editable, |ui| {
+                        reference.pivot_ui(ui, locale);
+                        if ui.add_enabled(self.views[index].selection.sample && self.views[index].display.enabled && self.selection_samples[index].has_selection(),
+                            egui::Button::new(locale.text("Set Working Pivot from Selection"))).clicked() {
+                            if let Some(frame) = self.selection_samples[index].selected_frame() { reference.set_pivot(frame); }
+                        }
+                    });
+                    if reference != self.dialogs.reference_settings() {
+                        self.selection_samples.iter_mut().for_each(|sample| sample.cancel());
+                        self.dialogs.restore_reference_settings(reference);
+                    }
+                });
+            }
+            if self.panel == 3 {
+                egui::CollapsingHeader::new(locale.text("Preview Animation")).show(ui, |ui| {
+                    let time = self.dialogs.preview_time();
+                    let display = self.dialogs.time_display();
+                    ui.label(format!("{}: {}", locale.text("Frame"), display.format(self.frame, time.rate)));
+                    ui.label(format!("{}: {} / {}", locale.text("Animation Range"), time.start, time.end));
+                    ui.add_enabled_ui(editable, |ui| {
+                        ui.add(egui::DragValue::new(&mut self.frame).range(time.start..=time.end));
+                        for key in ["Time Configuration", "Track View - Curve Editor", "Track View - Dope Sheet"] {
+                            if ui.button(locale.text(key)).clicked() { self.dispatch(key); }
+                        }
+                    });
+                    ui.weak(locale.text("Preview timeline only; no animation controllers."));
+                });
+            }
+            if self.panel == 4 {
+                egui::CollapsingHeader::new(locale.text("Active Viewport Preview")).show(ui, |ui| {
+                    ui.label(locale.text(self.views[index].kind.label()));
+                    ui.add_enabled_ui(editable, |ui| {
+                        let view = &mut self.views[index];
+                        ui.checkbox(&mut view.grid, locale.text("Show Grids"));
+                        ui.checkbox(&mut view.display.safe_frames, locale.text("Show Safe Frames"));
+                        ui.checkbox(&mut view.visual.show_sample, locale.text("Show Style Sample"));
+                        crate::viewport_styles::style_selector(ui, locale, &mut view.shading);
+                        view.visual.filters_ui(ui, locale);
+                    });
+                    ui.weak(locale.text("Style sample filters only; no scene objects."));
+                });
+            }
+            if self.panel == 5 && self.other_panels.selected_utility() == Some("Measure") {
+                if self.views[index].selection.sample && self.views[index].display.enabled {
+                    self.selection_samples[index].measure_ui(ui, locale);
+                } else {
+                    ui.weak(locale.text("Show Selection Sample"));
+                }
+            }
             if self.views[index].selection.sample && self.views[index].display.enabled && matches!(self.panel,2|4){
                 ui.separator();
                 ui.label(locale.text("Sample operations only; no scene objects."));

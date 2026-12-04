@@ -71,6 +71,9 @@ fn modify(ui: &mut egui::Ui, locale: Locale) {
 }
 
 impl Panels {
+    pub(crate) fn selected_utility(&self) -> Option<&'static str> { self.utility }
+    pub(crate) fn pivot_tab(&self) -> bool { self.hierarchy == 0 }
+
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, panel: usize) {
         ui.push_id(("command_panel_page", panel), |ui| {
             match panel {
@@ -210,12 +213,12 @@ impl Panels {
         });
         if let Some(key) = self.utility {
             rollout(ui, locale, key, |ui| {
-                ui.weak(locale.text("Utility not implemented"));
+                if key != "Measure" { ui.weak(locale.text("Utility not implemented")); }
                 if key == "Reset XForm" {
                     disabled_buttons(ui, locale, &["Reset Selected"]);
                 }
                 if key == "Measure" {
-                    ui.weak(locale.text("No object selected"));
+                    ui.weak(locale.text("Sample measurements only; no scene units."));
                 }
                 if ui.button(locale.text("Close")).clicked() {
                     self.utility = None;

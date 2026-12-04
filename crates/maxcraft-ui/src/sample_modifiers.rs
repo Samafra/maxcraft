@@ -177,6 +177,7 @@ pub(crate) struct Editor {
     favorites:u16,
     end_result:bool,
     show_sets:bool,
+    favorites_only: bool,
 }
 impl Editor {
     pub(crate) fn target(&mut self,selection:Option<usize>,count:usize)->Option<usize>{
@@ -263,10 +264,13 @@ impl Editor {
         egui::ScrollArea::vertical().id_salt("sample_modifier_scroll").max_height(theme::MODIFIER_SCROLL_HEIGHT).show(ui,|ui|{
             ui.add_enabled_ui(editable,|ui|{
                 ui.label(locale.text("Modifier List"));
+                ui.checkbox(&mut self.favorites_only, locale.text("Favorite Modifiers Only"));
+                ui.label(format!("{}: {} / {MAX_MODIFIERS}", locale.text("Modifier Stack"), draft.stack.len()));
                 ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(locale.text("Search Modifiers")).desired_width(ui.available_width()));
                 let search=self.search.to_lowercase();
                 egui::ComboBox::from_id_salt("modifier_catalog").selected_text(locale.text("Add Modifier")).width(ui.available_width().min(theme::GEOMETRY_SELECTOR_WIDTH)).show_ui(ui,|ui|{
-                    for modifier in KINDS{
+                    for (index, modifier) in KINDS.into_iter().enumerate(){
+                        if self.favorites_only && self.favorites & (1_u16 << index) == 0 { continue; }
                         let label=locale.text(modifier.key());
                         if !label.to_lowercase().contains(&search)&&!modifier.key().to_lowercase().contains(&search){continue;}
                         if ui.add_enabled(draft.stack.len()<MAX_MODIFIERS,egui::Button::new(label)).clicked(){

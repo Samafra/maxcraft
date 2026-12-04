@@ -107,6 +107,25 @@ const FORMS: &[Form] = &[
     Form { key: "Prism", methods: &["Base", "Center"], method: 1, fields: &[Field::Number("Side 1", 40.0, 0.0, 1000000.0), Field::Number("Side 2", 40.0, 0.0, 1000000.0), Field::Number("Side 3", 40.0, 0.0, 1000000.0), Field::Number("Height", 40.0, 0.0, 1000000.0), Field::Integer("Height Segments", 1, 1, 64), Field::Flag("Generate Mapping Coords", true), Field::Flag("Real-World Map Size", false)] },
 ];
 
+// These forms intentionally produce no Primitive or scene entity. Keep them
+// separate from FORMS, which has a bounded graphical sample implementation.
+const DEFERRED_FORMS: &[Form] = &[
+    Form { key: "TextPlus", methods: &["Center"], method: 0, fields: &[Field::Number("Size", 30.0, 0.1, 100000.0), Field::Number("Extrude", 0.0, 0.0, 100000.0), Field::Number("Width", 100.0, 0.1, 100000.0), Field::Flag("Generate Mapping Coords", true)] },
+    Form { key: "Text", methods: &["Center"], method: 0, fields: &[Field::Number("Size", 30.0, 0.1, 100000.0), Field::Number("Kerning", 0.0, -1000.0, 1000.0), Field::Number("Leading", 0.0, -1000.0, 1000.0)] },
+    Form { key: "Donut", methods: &["Center"], method: 0, fields: &[Field::Number("Radius 1", 30.0, 0.1, 100000.0), Field::Number("Radius 2", 15.0, 0.1, 100000.0), Field::Integer("Steps", 6, 0, 100), Field::Flag("Optimize", true)] },
+    Form { key: "Section", methods: &["Center"], method: 0, fields: &[Field::Number("Length", 50.0, 0.1, 100000.0), Field::Number("Width", 50.0, 0.1, 100000.0)] },
+    Form { key: "Spray", methods: &["Center"], method: 0, fields: &[Field::Integer("Viewport Count", 100, 0, 100000), Field::Integer("Render Count", 1000, 0, 1000000), Field::Number("Speed", 10.0, 0.0, 100000.0), Field::Number("Variation", 0.0, 0.0, 100.0), Field::Number("Particle Size", 2.0, 0.1, 100000.0), Field::Integer("Start Frame", 0, -100000, 100000), Field::Integer("Life", 30, 1, 100000), Field::Integer("Seed", 1, 0, 1000000)] },
+    Form { key: "Snow", methods: &["Center"], method: 0, fields: &[Field::Integer("Viewport Count", 100, 0, 100000), Field::Integer("Render Count", 1000, 0, 1000000), Field::Number("Speed", 10.0, 0.0, 100000.0), Field::Number("Variation", 0.0, 0.0, 100.0), Field::Number("Particle Size", 2.0, 0.1, 100000.0), Field::Integer("Start Frame", 0, -100000, 100000), Field::Integer("Life", 30, 1, 100000), Field::Integer("Seed", 1, 0, 1000000)] },
+    Form { key: "Super Spray", methods: &["Center"], method: 0, fields: &[Field::Integer("Viewport Count", 100, 0, 100000), Field::Integer("Render Count", 1000, 0, 1000000), Field::Number("Speed", 10.0, 0.0, 100000.0), Field::Number("Variation", 0.0, 0.0, 100.0), Field::Number("Particle Size", 2.0, 0.1, 100000.0), Field::Integer("Start Frame", 0, -100000, 100000), Field::Integer("Life", 30, 1, 100000), Field::Integer("Seed", 1, 0, 1000000)] },
+    Form { key: "Blizzard", methods: &["Center"], method: 0, fields: &[Field::Integer("Viewport Count", 100, 0, 100000), Field::Integer("Render Count", 1000, 0, 1000000), Field::Number("Speed", 10.0, 0.0, 100000.0), Field::Number("Variation", 0.0, 0.0, 100.0), Field::Number("Particle Size", 2.0, 0.1, 100000.0), Field::Integer("Start Frame", 0, -100000, 100000), Field::Integer("Life", 30, 1, 100000), Field::Integer("Seed", 1, 0, 1000000)] },
+    Form { key: "PArray", methods: &["Center"], method: 0, fields: &[Field::Integer("Viewport Count", 100, 0, 100000), Field::Integer("Render Count", 1000, 0, 1000000), Field::Number("Speed", 10.0, 0.0, 100000.0), Field::Number("Variation", 0.0, 0.0, 100.0), Field::Number("Particle Size", 2.0, 0.1, 100000.0), Field::Integer("Start Frame", 0, -100000, 100000), Field::Integer("Life", 30, 1, 100000), Field::Integer("Seed", 1, 0, 1000000)] },
+    Form { key: "PCloud", methods: &["Center"], method: 0, fields: &[Field::Integer("Viewport Count", 100, 0, 100000), Field::Integer("Render Count", 1000, 0, 1000000), Field::Number("Speed", 10.0, 0.0, 100000.0), Field::Number("Variation", 0.0, 0.0, 100.0), Field::Number("Particle Size", 2.0, 0.1, 100000.0), Field::Integer("Start Frame", 0, -100000, 100000), Field::Integer("Life", 30, 1, 100000), Field::Integer("Seed", 1, 0, 1000000)] },
+    Form { key: "Quad Patch", methods: &["Center"], method: 0, fields: &[Field::Number("Length", 50.0, 0.1, 100000.0), Field::Number("Width", 50.0, 0.1, 100000.0), Field::Integer("Length Segs", 4, 1, 100), Field::Integer("Width Segs", 4, 1, 100), Field::Flag("Generate Mapping Coords", true)] },
+    Form { key: "Tri Patch", methods: &["Center"], method: 0, fields: &[Field::Number("Length", 50.0, 0.1, 100000.0), Field::Number("Width", 50.0, 0.1, 100000.0), Field::Integer("Length Segs", 4, 1, 100), Field::Integer("Width Segs", 4, 1, 100), Field::Flag("Generate Mapping Coords", true)] },
+    Form { key: "Point Surf", methods: &["Center"], method: 0, fields: &[Field::Number("Length", 50.0, 0.1, 100000.0), Field::Number("Width", 50.0, 0.1, 100000.0), Field::Integer("U Points", 4, 2, 64), Field::Integer("V Points", 4, 2, 64), Field::Flag("Generate Mapping Coords", true)] },
+    Form { key: "CV Surf", methods: &["Center"], method: 0, fields: &[Field::Number("Length", 50.0, 0.1, 100000.0), Field::Number("Width", 50.0, 0.1, 100000.0), Field::Integer("U Points", 4, 2, 64), Field::Integer("V Points", 4, 2, 64), Field::Flag("Generate Mapping Coords", true)] },
+];
+
 #[derive(Default)]
 struct Values {
     method: usize,
@@ -117,6 +136,7 @@ struct Values {
 #[derive(Default)]
 pub(crate) struct CreateDrafts {
     values: std::collections::BTreeMap<&'static str, Values>,
+    deferred_text: std::collections::BTreeMap<&'static str, String>,
     pub(crate) auto_grid: bool,
     pub(crate) splines: crate::sample_splines::Creation,
     pub(crate) compounds: crate::sample_compounds::Creation,
@@ -133,7 +153,32 @@ impl CreateDrafts {
         })
     }
 
+    fn deferred_ui(&mut self, ui: &mut egui::Ui, locale: Locale, form: &Form) {
+        ui.push_id(("deferred_creation", form.key), |ui| {
+            ui.strong(locale.text(form.key));
+            ui.weak(locale.text("Parameter draft only; creation requires an engine."));
+            egui::CollapsingHeader::new(locale.text("Parameters")).default_open(true).show(ui, |ui| {
+                if matches!(form.key, "Text" | "TextPlus") {
+                    let text = self.deferred_text.entry(form.key).or_default();
+                    ui.label(locale.text("Text"));
+                    ui.add(egui::TextEdit::multiline(text).char_limit(1024).desired_width(ui.available_width()));
+                }
+                edit_fields(ui, locale, &mut self.values(form).fields);
+                if ui.button(locale.text("Reset Parameters")).clicked() {
+                    self.values.remove(form.key);
+                    self.deferred_text.remove(form.key);
+                }
+            });
+            ui.add_enabled(false, egui::Button::new(locale.text("Create")))
+                .on_disabled_hover_text(locale.text("Pending geometry engine"));
+        });
+    }
+
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, primitive: Option<&str>, category: usize, group: &str, enabled:bool) -> Option<Primitive> {
+        if let Some(form) = DEFERRED_FORMS.iter().find(|form| Some(form.key) == primitive && object_types(category, group).contains(&form.key)) {
+            self.deferred_ui(ui, locale, form);
+            return None;
+        }
         let form = if category == 0 && matches!(group,"Standard Primitives"|"Extended Primitives") {
             FORMS.iter().find(|form| Some(form.key) == primitive)
         } else {
@@ -333,6 +378,37 @@ mod tests {
         assert_eq!(primitive_group("Chamfer Box"), Some("Extended Primitives"));
         assert_eq!(primitive_group("Box"), Some("Standard Primitives"));
         assert_eq!(primitive_group("Boolean"), None);
+    }
+
+    #[test]
+    fn deferred_forms_are_separate_and_localized() {
+        assert_eq!(DEFERRED_FORMS.len(), 14);
+        let mut keys = std::collections::HashSet::new();
+        for form in DEFERRED_FORMS {
+            assert!(keys.insert(form.key));
+            assert!(!FORMS.iter().any(|existing| existing.key == form.key));
+            assert!((0..menus::CATEGORIES.len()).any(|category| groups(category).iter().any(|group| object_types(category, group).contains(&form.key))));
+            assert!(Locale::Es.has_translation(form.key));
+            for field in form.fields {
+                match *field {
+                    Field::Number(key, value, min, max) => {
+                        assert!((min..=max).contains(&value));
+                        assert!(Locale::Es.has_translation(key), "{key}");
+                    }
+                    Field::Integer(key, value, min, max) => {
+                        assert!((min..=max).contains(&value));
+                        assert!(Locale::Es.has_translation(key), "{key}");
+                    }
+                    Field::Flag(key, _) => assert!(Locale::Es.has_translation(key), "{key}"),
+                    Field::Choice(_, _, _) => panic!("unexpected deferred choice"),
+                }
+            }
+        }
+        let mut drafts = CreateDrafts::default();
+        drafts.values(&DEFERRED_FORMS[0]).fields[0] = Field::Number("Size", 75.0, 0.1, 100000.0);
+        assert!(matches!(drafts.values(&DEFERRED_FORMS[1]).fields[0], Field::Number("Size", v, _, _) if v == 30.0));
+        drafts.values.remove(DEFERRED_FORMS[0].key);
+        assert!(matches!(drafts.values(&DEFERRED_FORMS[0]).fields[0], Field::Number("Size", v, _, _) if v == 30.0));
     }
 
     #[test]

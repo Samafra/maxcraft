@@ -411,6 +411,29 @@ impl Sample {
         // Pure selection changes are not entries in the object undo history.
         if self.objects!=before.objects {self.record(before);}
     }
+    // Read-only measurements of existing projected sample coordinates.
+    // Percentages are not world units or real geometry dimensions.
+    fn sample_center_distance(&self) -> Option<f32> {
+        if self.selected.count_ones() != 2 { return None; }
+        let mut selected = self.items.iter().enumerate().filter(|(index, _)| self.selected & (1_u64 << index) != 0);
+        let (_, first) = selected.next()?;
+        let (_, second) = selected.next()?;
+        Some((second.center - first.center).length() * 100.0)
+    }
+
+    pub(crate) fn measure_ui(&self, ui: &mut egui::Ui, locale: Locale) {
+        ui.label(format!("{}: {}", locale.text("Selected Samples"), self.selected_count()));
+        if let Some(item) = self.items.get(self.selected.trailing_zeros() as usize).filter(|_| self.selected_count() == 1) {
+            ui.label(format!("{}: {:.2}% / {:.2}%", locale.text("Sample Center"), item.center.x * 100.0, item.center.y * 100.0));
+            ui.label(format!("{}: {:.2}°", locale.text("Rotation"), item.angle.to_degrees()));
+            ui.label(format!("{}: {:.2}% / {:.2}%", locale.text("Scale"), item.scale.x * 100.0, item.scale.y * 100.0));
+        } else if let Some(distance) = self.sample_center_distance() {
+            ui.label(format!("{}: {:.2}%", locale.text("Normalized Center Distance"), distance));
+        } else {
+            ui.weak(locale.text("Select one or two samples to measure."));
+        }
+    }
+
     pub(crate) fn hierarchy_summary(&self,ui:&mut egui::Ui,locale:Locale){
         self.objects.selection_summary(ui,locale,self.selected);
     }
@@ -959,6 +982,24 @@ mod tests {
         assert_eq!(sample.objects,original);
         sample.management_action("Redo",0);
         assert_eq!(sample.objects.nodes[3].modifiers,stack);
+    }
+
+    #[test]
+    fn sample_measurement_is_read_only_and_requires_two_centers() {
+        let mut sample = Sample::default();
+        sample.selected = 0;
+        assert!(sample.sample_center_distance().is_none());
+        sample.items = vec![
+            Item { center: Vec2::new(0.1, 0.2), angle: 0.0, scale: Vec2::splat(1.0), category: 1, clone_kind: crate::viewport_operations::CloneKind::Copy },
+            Item { center: Vec2::new(0.4, 0.6), angle: 0.0, scale: Vec2::splat(1.0), category: 1, clone_kind: crate::viewport_operations::CloneKind::Copy },
+        ];
+        sample.objects.sync(2);
+        sample.selected = 3;
+        let before = sample.snapshot();
+        assert!((sample.sample_center_distance().unwrap() - 50.0).abs() < 0.001);
+        assert!(sample.snapshot() == before);
+        sample.selected = 1;
+        assert!(sample.sample_center_distance().is_none());
     }
 
     #[test]

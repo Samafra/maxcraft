@@ -69,6 +69,7 @@ impl Mode {
 pub(crate) struct Ribbon {
     tab: usize,
     mode: Mode,
+    available_only: bool,
 }
 
 fn enabled(key: &str) -> bool {
@@ -79,7 +80,7 @@ fn enabled(key: &str) -> bool {
 }
 
 fn tool(ui: &mut egui::Ui, locale: Locale, key: &'static str, context:&Context) -> bool {
-    let active = enabled(key) || context.enabled.contains(&key);
+    let active = tool_available(key, context);
     let selected=context.active.contains(&key);
     if ICON_TOOLS.contains(&key) {
         let response = ui.add_enabled_ui(active, |ui| {
@@ -96,8 +97,13 @@ fn tool(ui: &mut egui::Ui, locale: Locale, key: &'static str, context:&Context) 
     }
 }
 
-fn panel_tools(ui: &mut egui::Ui, locale: Locale, panel: &Panel, action: &mut Option<&'static str>, context:&Context) {
-    for chunk in panel.tools.chunks(theme::RIBBON_TOOLS_PER_ROW) {
+fn tool_available(key: &str, context: &Context) -> bool {
+    enabled(key) || context.enabled.contains(&key)
+}
+
+fn panel_tools(ui: &mut egui::Ui, locale: Locale, panel: &Panel, action: &mut Option<&'static str>, context:&Context, available_only: bool) {
+    let tools: Vec<_> = panel.tools.iter().copied().filter(|key| !available_only || tool_available(key, context)).collect();
+    for chunk in tools.chunks(theme::RIBBON_TOOLS_PER_ROW) {
         ui.horizontal(|ui| {
             for &key in chunk {
                 if tool(ui, locale, key,context) {
@@ -129,6 +135,12 @@ impl Ribbon {
                             ui.close_menu();
                         }
                     }
+                    ui.separator();
+                    ui.checkbox(&mut self.available_only, locale.text("Show Available Tools Only"));
+                    if ui.button(locale.text("Reset Ribbon To Default")).clicked() {
+                        *self = Self::default();
+                        ui.close_menu();
+                    }
                 });
             });
         });
@@ -145,17 +157,18 @@ impl Ribbon {
         egui::ScrollArea::horizontal().id_salt("ribbon_panels_scroll").show(ui, |ui| {
             ui.horizontal(|ui| {
                 for panel in panels.iter().chain(extra) {
+                    if self.available_only && !panel.tools.iter().any(|key| tool_available(key, context)) { continue; }
                     ui.push_id(panel.title, |ui| {
                         match self.mode {
                             Mode::Tabs => {}
                             Mode::Titles => {
                                 ui.menu_button(locale.text(panel.title), |ui| {
-                                    panel_tools(ui, locale, panel, &mut action,context);
+                                    panel_tools(ui, locale, panel, &mut action,context,self.available_only);
                                 });
                             }
                             Mode::Buttons => {
                                 let response = ui.menu_button("      ", |ui| {
-                                    panel_tools(ui, locale, panel, &mut action,context);
+                                    panel_tools(ui, locale, panel, &mut action,context,self.available_only);
                                 }).response;
                                 crate::icons::paint(ui, panel.icon, response.rect, crate::icons::response_color(ui, &response, false), theme::MENU_ICON_SIZE);
                                 response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), locale.text(panel.title)));
@@ -163,7 +176,7 @@ impl Ribbon {
                             }
                             Mode::Full => {
                                 ui.vertical(|ui| {
-                                    panel_tools(ui, locale, panel, &mut action,context);
+                                    panel_tools(ui, locale, panel, &mut action,context,self.available_only);
                                     ui.separator();
                                     ui.label(locale.text(panel.title));
                                 });
@@ -186,6 +199,17 @@ impl Ribbon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn available_filter_respects_context_and_default_is_unfiltered() {
+        let mut context = Context::default();
+        assert!(!Ribbon::default().available_only);
+        assert!(!tool_available("Extrude", &context));
+        assert!(tool_available("Toggle Command Panel", &context));
+        context.enabled.push("Extrude");
+        assert!(tool_available("Extrude", &context));
+        assert!(!tool_available("Simulate", &context));
+    }
 
     #[test]
     fn empty_scene_has_no_subobject_selection_panels() {
