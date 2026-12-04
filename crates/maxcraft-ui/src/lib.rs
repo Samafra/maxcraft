@@ -1,5 +1,6 @@
 mod command_panels;
 mod command_search;
+mod command_registry;
 mod create_panel;
 mod customization;
 mod docking;

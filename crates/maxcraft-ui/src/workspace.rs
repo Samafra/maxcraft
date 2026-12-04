@@ -83,6 +83,7 @@ impl Workspace {
             if let Some(profiles) = Profiles::decode(value) {
                 if let Some((docking, visible)) = profiles.active_layout() {
                     workspace.profiles = profiles;
+                    workspace.dialogs.restore_commands(workspace.profiles.commands.clone());
                     workspace.docking = docking;
                     workspace.restore_view_preferences();
                     workspace.apply_visibility(visible);
@@ -138,6 +139,7 @@ impl Workspace {
         }
         self.capture_view_preferences();
         self.profiles.capture(self.docking.encode(self.visibility()));
+        self.profiles.commands = self.dialogs.customization().commands.clone();
         let encoded = self.profiles.encode();
         if encoded != self.last_layout {
             if let Some(writer) = self.layout_writer.as_mut() {
@@ -672,6 +674,7 @@ impl Workspace {
         for entry in entries {
             match *entry {
                 Entry::Action(label) => {
+                    if !self.dialogs.customization().action_visible(label) { continue; }
                     let checked = match label {
                         "Window" => self.toolbar.checked("Window/Crossing").map(|value| !value),
                         "Crossing" => self.toolbar.checked("Window/Crossing"),
@@ -1569,8 +1572,8 @@ impl Workspace {
         if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
             match self.dialogs.customization().pressed_action(ctx) {
                 Some("Search Commands") => self.search.open(ctx.pointer_hover_pos()),
-                Some(action) => self.dispatch(action),
-                None => {}
+                Some(action) if self.sample_operation_enabled(action) => self.dispatch(action),
+                _ => {}
             }
         }
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
@@ -1874,12 +1877,18 @@ impl Workspace {
             self.floating_panels(ctx, locale);
             self.docking_zones(ctx, docking_region);
         }
-        if let Some((index, action)) = self.quad.show(ctx, locale, |key| {
+        if let Some((index, action)) = self.quad.show(ctx, locale, &self.dialogs.customization().commands.quad, |key| {
             match key {
                 "Auto Key" => Some(self.auto_key),
                 "Set Key" => Some(self.set_key),
                 _ => self.toolbar.checked(key),
             }
+        }, |index, key| {
+            let active = self.views[index].selection.sample && self.views[index].display.enabled;
+            let sample = &self.selection_samples[index];
+            if crate::viewport_operations::Tool::for_action(key).is_some() { active && sample.has_selection() }
+            else if crate::sample_objects::Objects::managed(key) { active && sample.management_enabled(key) }
+            else { crate::menu_ui::enabled(key) }
         }) {
             self.active_view = index;
             self.dispatch(action);
@@ -1887,7 +1896,7 @@ impl Workspace {
         let index=self.active_view;
         let sample_active=self.views[index].selection.sample && self.views[index].display.enabled;
         let sample=&self.selection_samples[index];
-        if let Some(action) = self.search.show(ctx, locale, |key| {
+        if let Some(action) = self.search.show(ctx, locale, self.dialogs.customization(), |key| {
             if crate::viewport_operations::Tool::for_action(key).is_some(){sample_active && sample.has_selection()}
             else if crate::sample_objects::Objects::managed(key){sample_active && sample.management_enabled(key)}
             else{crate::menu_ui::enabled(key)}

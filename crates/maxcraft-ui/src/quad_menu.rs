@@ -16,6 +16,77 @@ const GROUPS: [[Group; 2]; 5] = [
     [Group { title: "Rendering", keys: &["Render Setup...", "Render", "Render Frame Window"] }, Group { title: "Materials and Lighting", keys: &["Material Editor", "Environment...", "Effects..."] }],
 ];
 
+/// Editable order and visibility of each existing contextual group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct QuadSettings {
+    groups: [[Vec<&'static str>; 2]; 5],
+}
+impl Default for QuadSettings {
+    fn default() -> Self {
+        Self { groups: std::array::from_fn(|v| std::array::from_fn(|g| GROUPS[v][g].keys.to_vec())) }
+    }
+}
+impl QuadSettings {
+    pub(crate) fn encode(&self) -> String {
+        self.groups.iter().flatten().map(|keys| keys.iter().filter_map(|key| crate::command_registry::id(key)).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("/")
+    }
+
+    pub(crate) fn decode(value: &str) -> Option<Self> {
+        let mut result = Self::default();
+        let mut fields = value.split('/');
+        for (variant, groups) in result.groups.iter_mut().enumerate() {
+            for (group, keys) in groups.iter_mut().enumerate() {
+                keys.clear();
+                for identity in fields.next()?.split(',').filter(|id| !id.is_empty()) {
+                    let key = crate::command_registry::key(identity)?;
+                    if !GROUPS[variant][group].keys.contains(&key) || keys.contains(&key) { return None; }
+                    keys.push(key);
+                }
+            }
+        }
+        if fields.next().is_some() { return None; }
+        Some(result)
+    }
+
+    pub(crate) fn editor(&mut self, ui: &mut egui::Ui, locale: Locale, variant: &mut usize, group: &mut usize) {
+        const VARIANTS: [&str; 5] = ["Default Quad", "Shift", "Ctrl", "Alt", "Ctrl+Alt"];
+        egui::ComboBox::from_id_salt("quad_variant").selected_text(locale.text(VARIANTS[*variant])).show_ui(ui, |ui| {
+            for (index, label) in VARIANTS.iter().enumerate() {
+                ui.selectable_value(variant, index, locale.text(label));
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            for (index, item) in GROUPS[*variant].iter().enumerate() {
+                ui.selectable_value(group, index, locale.text(item.title));
+            }
+        });
+        ui.separator();
+        let keys = &mut self.groups[*variant][*group];
+        let mut change = None;
+        for (index, &key) in keys.iter().enumerate() {
+            ui.push_id(index, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(locale.text(key)).on_hover_text(crate::command_registry::id(key).unwrap_or(key));
+                    if ui.add_enabled(index > 0, egui::Button::new(locale.text("Move Up"))).clicked() { change = Some((index, Some(index - 1))); }
+                    if ui.add_enabled(index + 1 < keys.len(), egui::Button::new(locale.text("Move Down"))).clicked() { change = Some((index, Some(index + 1))); }
+                    if ui.button(locale.text("Remove")).clicked() { change = Some((index, None)); }
+                });
+            });
+        }
+        if let Some((index, target)) = change {
+            if let Some(target) = target { keys.swap(index, target); } else { keys.remove(index); }
+        }
+        ui.separator();
+        ui.label(locale.text("Hidden Quad Commands"));
+        for &key in GROUPS[*variant][*group].keys {
+            if !keys.contains(&key) && ui.button(locale.text(key)).on_hover_text(locale.text("Add Command")).clicked() {
+                keys.push(key);
+            }
+        }
+        if ui.button(locale.text("Reset Quad Menus")).clicked() { *self = Self::default(); }
+    }
+}
+
 fn variant(m: egui::Modifiers) -> Option<usize> {
     match (m.shift, m.ctrl, m.alt, m.mac_cmd) {
         (false, false, false, false) => Some(0),
@@ -59,7 +130,7 @@ impl QuadMenu {
         }
     }
 
-    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale, checked: impl Fn(&str) -> Option<bool>) -> Option<(usize, &'static str)> {
+    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale, settings: &QuadSettings, checked: impl Fn(&str) -> Option<bool>, enabled: impl Fn(usize, &str) -> bool) -> Option<(usize, &'static str)> {
         let invocation = self.invocation?;
         let initial = std::mem::take(&mut self.just_opened);
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
@@ -67,10 +138,11 @@ impl QuadMenu {
             return None;
         }
         let groups = &GROUPS[invocation.variant];
+        let keys = &settings.groups[invocation.variant];
         let screen = ctx.screen_rect().shrink(theme::QUAD_MARGIN);
         let width = theme::QUAD_WIDTH.min(screen.width().max(1.0));
-        let height = |group: &Group| (group.keys.len() + 1) as f32 * theme::QUAD_ROW_HEIGHT + theme::QUAD_GAP / 2.0;
-        let origin = position(screen, invocation.at, width, height(&groups[0]), height(&groups[1]));
+        let height = |keys: &[&str]| (keys.len() + 1) as f32 * theme::QUAD_ROW_HEIGHT + theme::QUAD_GAP / 2.0;
+        let origin = position(screen, invocation.at, width, height(&keys[0]), height(&keys[1]));
         let recent = &mut self.recent[invocation.variant];
         let mut chosen = None;
         let response = egui::Area::new(egui::Id::new("viewport_quad_menu"))
@@ -85,7 +157,7 @@ impl QuadMenu {
                         if index != 0 {
                             ui.add_space(theme::QUAD_GAP);
                         }
-                        let last = recent[index];
+                        let last = recent[index].filter(|key| keys[index].contains(key) && enabled(invocation.viewport, key));
                         let header = egui::Button::new(egui::RichText::new(locale.text(group.title)).strong()).fill(theme::quad_header_fill(ui.visuals().dark_mode));
                         let response = ui.add_sized([width, theme::QUAD_ROW_HEIGHT], header);
                         if let (true, Some(key)) = (response.clicked(), last) {
@@ -94,11 +166,11 @@ impl QuadMenu {
                         if last.is_some() {
                             response.on_hover_text(locale.text("Repeat Last Command"));
                         }
-                        for &key in group.keys {
+                        for &key in &keys[index] {
                             let active = checked(key) == Some(true);
                             let label = if active { format!("{}: {}", locale.text("On"), locale.text(key)) } else { locale.text(key).to_owned() };
                             let fill = theme::quad_row_fill(ui.visuals().dark_mode, active || last == Some(key));
-                            let response = ui.add_enabled_ui(crate::menu_ui::enabled(key), |ui| {
+                            let response = ui.add_enabled_ui(enabled(invocation.viewport, key), |ui| {
                                 ui.add_sized([width, theme::QUAD_ROW_HEIGHT], egui::Button::new(label).fill(fill))
                             }).inner;
                             if response.clicked() {
@@ -124,6 +196,16 @@ impl QuadMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quad_order_and_visibility_round_trip() {
+        let mut settings = QuadSettings::default();
+        settings.groups[0][0].swap(0, 1);
+        settings.groups[0][1].remove(0);
+        let encoded = settings.encode();
+        assert_eq!(QuadSettings::decode(&encoded), Some(settings));
+        assert!(QuadSettings::decode("invalid").is_none());
+    }
 
     #[test]
     fn modifiers_and_empty_scene_context() {

@@ -1,7 +1,8 @@
 //! Named workspace profiles. Each record contains an independently validated docking layout.
 use crate::docking::Docking;
 
-const HEADER: &str = "maxcraft-workspaces-v2";
+const HEADER: &str = "maxcraft-workspaces-v3";
+const V2_HEADER: &str = "maxcraft-workspaces-v2";
 const LEGACY_HEADER: &str = "maxcraft-workspaces-v1";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,6 +77,7 @@ pub(crate) struct Profiles {
     entries: Vec<Profile>,
     active: usize,
     pub(crate) theme: ThemeChoice,
+    pub(crate) commands: crate::customization::CommandSettings,
 }
 
 impl Default for Profiles {
@@ -86,7 +88,7 @@ impl Default for Profiles {
 
 impl Profiles {
     fn from_legacy(layout: String) -> Self {
-        Self { entries: vec![Profile { name: DEFAULT_NAME.to_owned(), layout, project_bar: ProjectBar::default(), saved_project_bar: ProjectBar::default() }], active: 0, theme: ThemeChoice::default() }
+        Self { entries: vec![Profile { name: DEFAULT_NAME.to_owned(), layout, project_bar: ProjectBar::default(), saved_project_bar: ProjectBar::default() }], active: 0, theme: ThemeChoice::default(), commands: Default::default() }
     }
 
     pub(crate) fn decode(value: &str) -> Option<Self> {
@@ -94,20 +96,22 @@ impl Profiles {
             return None;
         }
         let mut lines = value.lines();
-        let modern = match lines.next()? {
-            HEADER => true,
-            LEGACY_HEADER => false,
+        let version = match lines.next()? {
+            HEADER => 3,
+            V2_HEADER => 2,
+            LEGACY_HEADER => 1,
             _ => {
                 let (docking, visible) = Docking::decode(value)?;
                 return Some(Self::from_legacy(docking.encode(visible)));
             }
         };
         let active = lines.next()?.parse::<usize>().ok()?;
-        let theme = if modern { ThemeChoice::decode(lines.next()?)? } else { ThemeChoice::default() };
-        let mut profiles = Self { entries: Vec::new(), active, theme };
+        let theme = if version >= 2 { ThemeChoice::decode(lines.next()?)? } else { ThemeChoice::default() };
+        let commands = if version >= 3 { crate::customization::CommandSettings::decode(lines.next()?)? } else { Default::default() };
+        let mut profiles = Self { entries: Vec::new(), active, theme, commands };
         for line in lines {
             let (name, rest) = line.split_once('\t')?;
-            let (layout, project_bar, saved_project_bar) = if modern {
+            let (layout, project_bar, saved_project_bar) = if version >= 2 {
                 let (layout, bars) = rest.split_once('\t')?;
                 let (bar, saved) = bars.split_once('\t')?;
                 (layout, ProjectBar::decode(bar)?, ProjectBar::decode(saved)?)
@@ -129,7 +133,7 @@ impl Profiles {
 
     pub(crate) fn encode(&self) -> String {
         use std::fmt::Write as _;
-        let mut result = format!("{HEADER}\n{}\n{}\n", self.active, self.theme.label());
+        let mut result = format!("{HEADER}\n{}\n{}\n{}\n", self.active, self.theme.label(), self.commands.encode());
         for entry in &self.entries {
             let _ = writeln!(result, "{}\t{}\t{}\t{}", entry.name, entry.layout, entry.project_bar.encode(), entry.saved_project_bar.encode());
         }
@@ -329,12 +333,27 @@ mod tests {
     }
 
     #[test]
+    fn v2_profiles_migrate_without_changing_theme_or_toolbar() {
+        let profiles = Profiles::default();
+        let (docking, visible) = profiles.active_layout().unwrap();
+        let old = format!("{V2_HEADER}\n0\nDark\n{DEFAULT_NAME}\t{}\t1B\t0T\n", docking.encode(visible));
+        let migrated = Profiles::decode(&old).unwrap();
+        assert_eq!(migrated.theme, ThemeChoice::Dark);
+        assert!(migrated.project_bar().visible);
+        assert_eq!(migrated.project_bar().placement, ToolbarPlacement::Bottom);
+        assert_eq!(migrated.commands, Default::default());
+        let restored = Profiles::decode(&migrated.encode()).unwrap();
+        assert_eq!(restored.commands, migrated.commands);
+        assert_eq!(restored.project_bar(), migrated.project_bar());
+    }
+
+    #[test]
     fn invalid_storage_is_rejected_without_partial_profiles() {
         let p = Profiles::default();
         let encoded = p.encode();
-        assert!(Profiles::decode(&encoded.replace("v2\n0", "v2\n99")).is_none());
+        assert!(Profiles::decode(&encoded.replace("v3\n0", "v3\n99")).is_none());
         assert!(Profiles::decode(&(encoded.clone() + "Broken\tinvalid\n")).is_none());
         assert!(Profiles::decode(&encoded.replace(DEFAULT_NAME, "Other")).is_none());
-        assert!(Profiles::decode(&(encoded.clone() + encoded.lines().nth(3).unwrap())).is_none());
+        assert!(Profiles::decode(&(encoded.clone() + encoded.lines().nth(4).unwrap())).is_none());
     }
 }

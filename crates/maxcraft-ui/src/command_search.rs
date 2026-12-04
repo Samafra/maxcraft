@@ -33,10 +33,17 @@ fn results(locale: Locale, query: &str) -> Vec<ResultEntry> {
     for (key, children) in menus::MENUS {
         collect(locale, locale.text(key), children, &mut entries);
     }
+    // Include registered non-menu commands without inventing menu paths.
+    for &(_, key) in crate::command_registry::COMMANDS {
+        if key != "Search Commands" && !entries.iter().any(|entry| entry.key == key) {
+            entries.push(ResultEntry { key, path: locale.text("Other Commands").to_owned() });
+        }
+    }
     entries.retain(|entry| {
         locale.text(entry.key).to_lowercase().contains(&query)
             || entry.key.to_lowercase().contains(&query)
             || entry.path.to_lowercase().contains(&query)
+            || crate::command_registry::id(entry.key).is_some_and(|id| id.contains(&query))
     });
     entries.sort_by_key(|entry| {
         let label = locale.text(entry.key).to_lowercase();
@@ -64,7 +71,7 @@ impl Search {
         self.selected = 0;
     }
 
-    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale, enabled: impl Fn(&str)->bool) -> Option<&'static str> {
+    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale, customization: &crate::customization::Customization, enabled: impl Fn(&str)->bool) -> Option<&'static str> {
         if !self.open {
             return None;
         }
@@ -128,7 +135,10 @@ impl Search {
                     } else {
                         format!("{}   ({})", locale.text(entry.key), entry.path)
                     };
-                    let response = ui.selectable_label(index == self.selected, label);
+                    let shortcut = customization.shortcut(entry.key);
+                    let label = if shortcut.is_empty() { label } else { format!("{label}  [{shortcut}]") };
+                    let response = ui.selectable_label(index == self.selected, label)
+                        .on_hover_text(crate::command_registry::id(entry.key).unwrap_or(entry.key));
                     if response.clicked() {
                         chosen = Some(entry.key);
                     }
@@ -159,6 +169,12 @@ mod tests {
         assert!(results(Locale::Es, "box").iter().any(|item| item.key == "Box"));
         assert!(results(Locale::En, "zzzz-no-match").is_empty());
         assert!(results(Locale::En, "").is_empty());
+    }
+
+    #[test]
+    fn search_accepts_stable_ids_and_non_menu_commands() {
+        assert!(results(Locale::Es, "maxcraft.command.zoom").iter().any(|item| item.key == "Zoom"));
+        assert!(results(Locale::En, "quad menu editor").iter().any(|item| item.key == "Quad Menu Editor"));
     }
 
     #[test]

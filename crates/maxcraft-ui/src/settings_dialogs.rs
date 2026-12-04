@@ -14,6 +14,7 @@ enum Dialog {
     Preferences,
     Interface,
     Menus,
+    QuadMenus,
     Hotkeys,
     Curve,
     Dope,
@@ -36,6 +37,7 @@ impl Dialog {
             Self::Preferences => "preferences_settings",
             Self::Interface => "interface_settings",
             Self::Menus => "menu_editor",
+            Self::QuadMenus => "quad_menu_editor",
             Self::Hotkeys => "hotkey_editor",
             Self::Curve => "curve_editor",
             Self::Dope => "dope_sheet",
@@ -57,6 +59,7 @@ impl Dialog {
             "Preferences..." => Some(Self::Preferences),
             "Customize User Interface..." => Some(Self::Interface),
             "Menu Editor" => Some(Self::Menus),
+            "Quad Menu Editor" => Some(Self::QuadMenus),
             "Hotkey Editor" => Some(Self::Hotkeys),
             "Track View - Curve Editor" | "Curve Editor" => Some(Self::Curve),
             "Track View - Dope Sheet" => Some(Self::Dope),
@@ -79,6 +82,7 @@ impl Dialog {
             Self::Preferences => "Preference Settings",
             Self::Interface => "Customize User Interface...",
             Self::Menus => "Menu Editor",
+            Self::QuadMenus => "Quad Menu Editor",
             Self::Hotkeys => "Hotkey Editor",
             Self::Curve => "Track View - Curve Editor",
             Self::Dope => "Track View - Dope Sheet",
@@ -296,6 +300,11 @@ impl Dialogs {
         &self.saved.customization
     }
 
+    pub(crate) fn restore_commands(&mut self, settings: crate::customization::CommandSettings) {
+        self.saved.customization.commands = settings.clone();
+        self.draft.customization.commands = settings;
+    }
+
     pub(crate) fn set_visibility_draft(&mut self, values: [bool; 5]) {
         self.draft.customization.visibility = values;
     }
@@ -464,6 +473,7 @@ impl Dialogs {
                         Dialog::Preferences => self.draft.customization.preferences(ui, locale, &mut self.customization_editor),
                         Dialog::Interface => self.draft.customization.interface(ui, locale, &mut self.customization_editor),
                         Dialog::Menus => self.draft.customization.menus(ui, locale, &mut self.customization_editor),
+                        Dialog::QuadMenus => self.draft.customization.quad_editor(ui, locale, &mut self.customization_editor),
                         Dialog::Hotkeys => self.draft.customization.hotkeys(ui, locale, &mut self.customization_editor),
                         Dialog::Curve | Dialog::Dope | Dialog::Schematic => self.draft.graph_editors.show(ui, locale),
                         Dialog::ScriptEditor => self.draft.script_editors.editor(ui, locale),
@@ -506,7 +516,7 @@ mod tests {
     fn dialog_window_ids_are_independent_and_locale_neutral() {
         let mut ids = std::collections::HashSet::new();
         for dialog in [Dialog::Grid, Dialog::Units, Dialog::Time, Dialog::Render, Dialog::Environment,
-            Dialog::Materials, Dialog::Preferences, Dialog::Interface, Dialog::Menus, Dialog::Hotkeys,
+            Dialog::Materials, Dialog::Preferences, Dialog::Interface, Dialog::Menus, Dialog::QuadMenus, Dialog::Hotkeys,
             Dialog::Curve, Dialog::Dope, Dialog::Schematic, Dialog::ScriptEditor, Dialog::ScriptListener, Dialog::Projects] {
             assert!(ids.insert(dialog.window_id(false)));
         }
@@ -556,6 +566,17 @@ mod tests {
         assert!(d.open_action("Slate Material Editor"));
         assert!(!d.compact_materials);
         assert_eq!(d.active, Some(Dialog::Materials));
+    }
+
+    #[test]
+    fn quad_editor_uses_transactional_dialog() {
+        let mut d = Dialogs::default();
+        assert!(d.open_action("Quad Menu Editor"));
+        assert_eq!(d.active, Some(Dialog::QuadMenus));
+        let before = d.customization().commands.clone();
+        d.finish(false);
+        assert_eq!(d.customization().commands, before);
+        assert!(!d.is_open());
     }
 
     #[test]

@@ -4,8 +4,8 @@ use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
 use crate::{menus, settings_dialogs::integer};
 
-const ACTIONS: &[&str] = &["Search Commands", "Material Editor", "Show Grids", "Maximize Viewport", "Select and Move", "Select and Rotate", "Select and Scale", "Snaps Toggle", "Angle Snap Toggle", "Zoom", "Pan View", "Orbit", "Home", "2D Pan Zoom Mode", "SteeringWheels", "Zoom Extents"];
-const DEFAULT_KEYS: [usize; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 21, 22, 23, 24, 25, 26, 27];
+const ACTIONS: &[&str] = &["Search Commands", "Material Editor", "Show Grids", "Maximize Viewport", "Select and Move", "Select and Rotate", "Select and Scale", "Snaps Toggle", "Angle Snap Toggle", "Zoom", "Pan View", "Orbit", "Home", "2D Pan Zoom Mode", "SteeringWheels", "Zoom Extents", "Select All", "Select None", "Select Invert", "Auto Key", "Set Key", "Expert Mode", "Scene Explorer", "Layer Explorer"];
+const DEFAULT_KEYS: [usize; 24] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 21, 22, 23, 24, 25, 26, 27, 0, 0, 0, 0, 0, 0, 0, 0];
 // Index zero is unassigned; Alt+W is distinct from W.
 const CHORDS: &[(&str, egui::Key, bool)] = &[
     ("", egui::Key::Escape, false),
@@ -22,15 +22,77 @@ const CHORDS: &[(&str, egui::Key, bool)] = &[
     ("Alt+Z", egui::Key::Z, true), ("Alt+P", egui::Key::P, true),
     ("Alt+O", egui::Key::O, true), ("Alt+H", egui::Key::H, true),
     ("Alt+D", egui::Key::D, true), ("Alt+S", egui::Key::S, true), ("Alt+E", egui::Key::E, true),
+    ("C", egui::Key::C, false), ("I", egui::Key::I, false), ("N", egui::Key::N, false), ("O", egui::Key::O, false), ("P", egui::Key::P, false), ("U", egui::Key::U, false), ("V", egui::Key::V, false),
 ];
 const PREF_TABS: &[&str] = &["General", "Files", "Viewports", "Animation", "Gizmos"];
 const UI_TABS: &[&str] = &["Toolbars", "Colors"];
 const UI_ELEMENTS: &[&str] = &["Main Toolbar", "Ribbon", "Scene Explorer", "Command Panel", "Track Bar"];
 
+/// Only accepted command preferences are persisted. Other preference drafts
+/// retain their existing session-only behavior.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CommandSettings {
+    keys: [usize; 24],
+    hidden_menus: Vec<&'static str>,
+    hidden_actions: Vec<&'static str>,
+    pub(crate) quad: crate::quad_menu::QuadSettings,
+}
+
+impl Default for CommandSettings {
+    fn default() -> Self {
+        Self { keys: DEFAULT_KEYS, hidden_menus: Vec::new(), hidden_actions: Vec::new(), quad: Default::default() }
+    }
+}
+
+fn protected_action(key: &str) -> bool {
+    matches!(key, "Menu Editor" | "Quad Menu Editor" | "Hotkey Editor")
+}
+
+impl CommandSettings {
+    pub(crate) fn encode(&self) -> String {
+        use crate::command_registry::id;
+        let keys = ACTIONS.iter().zip(self.keys).map(|(key, chord)| {
+            format!("{}={}", id(key).expect("registered hotkey"), CHORDS[chord].0)
+        }).collect::<Vec<_>>().join(",");
+        let hidden = self.hidden_actions.iter().filter_map(|key| id(key)).collect::<Vec<_>>().join(",");
+        format!("{keys};{};{hidden};{}", self.hidden_menus.join(","), self.quad.encode())
+    }
+
+    pub(crate) fn decode(value: &str) -> Option<Self> {
+        use crate::command_registry::key;
+        let mut fields = value.split(';');
+        let mut result = Self::default();
+        let mut seen = [false; 24];
+        for pair in fields.next()?.split(',') {
+            let (identity, chord) = pair.split_once('=')?;
+            let index = ACTIONS.iter().position(|label| Some(*label) == key(identity))?;
+            if seen[index] { return None; }
+            seen[index] = true;
+            result.keys[index] = CHORDS.iter().position(|entry| entry.0 == chord)?;
+        }
+        if !seen.into_iter().all(|value| value) { return None; }
+        for (index, &chord) in result.keys.iter().enumerate() {
+            if chord != 0 && result.keys[..index].contains(&chord) { return None; }
+        }
+        for name in fields.next()?.split(',').filter(|name| !name.is_empty()) {
+            let (name, _) = menus::MENUS.iter().find(|(key, _)| *key == name)?;
+            if *name == "Customize" || result.hidden_menus.contains(name) { return None; }
+            result.hidden_menus.push(name);
+        }
+        for identity in fields.next()?.split(',').filter(|id| !id.is_empty()) {
+            let label = key(identity)?;
+            if protected_action(label) || result.hidden_actions.contains(&label) { return None; }
+            result.hidden_actions.push(label);
+        }
+        result.quad = crate::quad_menu::QuadSettings::decode(fields.next()?)?;
+        if fields.next().is_some() { return None; }
+        Some(result)
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Customization {
-    keys: [usize; 16],
-    hidden_menus: Vec<&'static str>,
+    pub(crate) commands: CommandSettings,
     undo_levels: i32,
     auto_backup: bool,
     backup_interval: i32,
@@ -48,7 +110,7 @@ pub(crate) struct Customization {
 impl Default for Customization {
     fn default() -> Self {
         Self {
-            keys: DEFAULT_KEYS, hidden_menus: Vec::new(),
+            commands: CommandSettings::default(),
             undo_levels: 20, auto_backup: true, backup_interval: 5, backup_count: 10,
             vertex_size: 3, vertex_ticks: false, auto_key_default: true, default_frame: 0,
             gizmo_enabled: true, gizmo_size: 100, preview_color: theme::SELECTION,
@@ -66,6 +128,9 @@ pub(crate) struct EditorState {
     query: String,
     assigned_only: bool,
     menu_index: usize,
+    menu_query: String,
+    quad_variant: usize,
+    quad_group: usize,
 }
 
 fn tabs(ui: &mut egui::Ui, locale: Locale, current: &mut usize, labels: &[&str]) {
@@ -87,16 +152,16 @@ fn matches_chord(modifiers: egui::Modifiers, alt: bool) -> bool {
 
 impl Customization {
     pub(crate) fn sync_hotkey_selection(&self, state: &mut EditorState) {
-        state.proposed = self.keys[state.selected_action];
+        state.proposed = self.commands.keys[state.selected_action];
     }
 
     pub(crate) fn shortcut(&self, action: &str) -> &'static str {
-        ACTIONS.iter().position(|key| *key == action).map_or("", |i| CHORDS[self.keys[i]].0)
+        ACTIONS.iter().position(|key| *key == action).map_or("", |i| CHORDS[self.commands.keys[i]].0)
     }
 
     pub(crate) fn pressed_action(&self, ctx: &egui::Context) -> Option<&'static str> {
         ctx.input(|input| {
-            self.keys.iter().enumerate().find_map(|(i, &chord)| {
+            self.commands.keys.iter().enumerate().find_map(|(i, &chord)| {
                 let (_, key, alt) = CHORDS[chord];
                 (chord != 0 && matches_chord(input.modifiers, alt) && input.key_pressed(key)).then_some(ACTIONS[i])
             })
@@ -105,12 +170,12 @@ impl Customization {
 
     fn conflict(&self, action: usize, chord: usize) -> Option<usize> {
         if chord == 0 { return None; }
-        self.keys.iter().enumerate().position(|(i, &value)| i != action && value == chord)
+        self.commands.keys.iter().enumerate().position(|(i, &value)| i != action && value == chord)
     }
 
     fn assign(&mut self, action: usize, chord: usize) -> bool {
         if self.conflict(action, chord).is_some() { return false; }
-        self.keys[action] = chord;
+        self.commands.keys[action] = chord;
         true
     }
 
@@ -119,14 +184,27 @@ impl Customization {
     }
 
     pub(crate) fn menu_visible(&self, key: &str) -> bool {
-        key == "Customize" || !self.hidden_menus.contains(&key)
+        key == "Customize" || !self.commands.hidden_menus.contains(&key)
     }
 
     fn set_menu_visible(&mut self, key: &'static str, visible: bool) {
-        self.hidden_menus.retain(|item| *item != key);
+        self.commands.hidden_menus.retain(|item| *item != key);
         if !visible && key != "Customize" {
-            self.hidden_menus.push(key);
+            self.commands.hidden_menus.push(key);
         }
+    }
+
+    pub(crate) fn action_visible(&self, key: &str) -> bool {
+        protected_action(key) || !self.commands.hidden_actions.contains(&key)
+    }
+
+    fn set_action_visible(&mut self, key: &'static str, visible: bool) {
+        self.commands.hidden_actions.retain(|item| *item != key);
+        if !visible && !protected_action(key) { self.commands.hidden_actions.push(key); }
+    }
+
+    pub(crate) fn quad_editor(&mut self, ui: &mut egui::Ui, locale: Locale, state: &mut EditorState) {
+        self.commands.quad.editor(ui, locale, &mut state.quad_variant, &mut state.quad_group);
     }
 
     pub(crate) fn preferences(&mut self, ui: &mut egui::Ui, locale: Locale, state: &mut EditorState) {
@@ -194,7 +272,8 @@ impl Customization {
             }
         }
         if ui.button(locale.text("Restore Default Menus")).clicked() {
-            self.hidden_menus.clear();
+            self.commands.hidden_menus.clear();
+            self.commands.hidden_actions.clear();
         }
         ui.separator();
         ui.strong(locale.text("Menu Contents"));
@@ -204,12 +283,14 @@ impl Customization {
                 ui.selectable_value(&mut state.menu_index, i, locale.text(key));
             }
         });
-        menu_contents(ui, locale, menus::MENUS[state.menu_index].1);
-        ui.weak(locale.text("Individual menu editing pending"));
+        ui.add(egui::TextEdit::singleline(&mut state.menu_query).hint_text(locale.text("Type to search")));
+        ui.weak(locale.text("Command visibility applies to all main menu occurrences"));
+        let query = state.menu_query.trim().to_lowercase();
+        self.menu_contents(ui, locale, menus::MENUS[state.menu_index].1, &query);
     }
 
     pub(crate) fn hotkeys(&mut self, ui: &mut egui::Ui, locale: Locale, state: &mut EditorState) {
-        ui.label(locale.text("Session Hotkey Set"));
+        ui.label(locale.text("Saved Hotkey Set"));
         let _ = ui.add(egui::TextEdit::singleline(&mut state.query).hint_text(locale.text("Type to search")));
         ui.checkbox(&mut state.assigned_only, locale.text("Assigned Hotkeys Only"));
         let query = state.query.trim().to_lowercase();
@@ -220,10 +301,10 @@ impl Customization {
             for (i, &key) in ACTIONS.iter().enumerate() {
                 let shortcut = self.shortcut(key);
                 if state.assigned_only && shortcut.is_empty() { continue; }
-                if !locale.text(key).to_lowercase().contains(&query) && !key.to_lowercase().contains(&query) && !shortcut.to_lowercase().contains(&query) { continue; }
-                if ui.selectable_label(state.selected_action == i, locale.text(key)).clicked() {
+                if !locale.text(key).to_lowercase().contains(&query) && !key.to_lowercase().contains(&query) && !shortcut.to_lowercase().contains(&query) && !crate::command_registry::id(key).is_some_and(|id| id.contains(&query)) { continue; }
+                if ui.selectable_label(state.selected_action == i, locale.text(key)).on_hover_text(crate::command_registry::id(key).unwrap_or(key)).clicked() {
                     state.selected_action = i;
-                    state.proposed = self.keys[i];
+                    state.proposed = self.commands.keys[i];
                 }
                 ui.label(if shortcut.is_empty() { locale.text("None") } else { shortcut });
                 ui.end_row();
@@ -231,6 +312,7 @@ impl Customization {
         });
         ui.separator();
         ui.label(locale.text(ACTIONS[state.selected_action]));
+        ui.weak(crate::command_registry::id(ACTIONS[state.selected_action]).unwrap_or(""));
         egui::ComboBox::from_id_salt("hotkey_chord").selected_text(if state.proposed == 0 { locale.text("None") } else { CHORDS[state.proposed].0 }).show_ui(ui, |ui| {
             for (i, (label, _, _)) in CHORDS.iter().enumerate() {
                 ui.selectable_value(&mut state.proposed, i, if i == 0 { locale.text("None") } else { label });
@@ -244,35 +326,65 @@ impl Customization {
             if ui.add_enabled(conflict.is_none(), egui::Button::new(locale.text("Assign"))).clicked() {
                 self.assign(state.selected_action, state.proposed);
             }
+            if let Some(other) = conflict {
+                if ui.button(locale.text("Reassign Hotkey")).clicked() {
+                    self.commands.keys[other] = 0;
+                    self.assign(state.selected_action, state.proposed);
+                }
+            }
             if ui.button(locale.text("Remove")).clicked() {
                 self.assign(state.selected_action, 0);
                 state.proposed = 0;
             }
             if ui.button(locale.text("Restore Default Hotkeys")).clicked() {
-                self.keys = DEFAULT_KEYS;
-                state.proposed = self.keys[state.selected_action];
+                self.commands.keys = DEFAULT_KEYS;
+                state.proposed = self.commands.keys[state.selected_action];
             }
         });
     }
 }
 
-fn menu_contents(ui: &mut egui::Ui, locale: Locale, entries: &[menus::Entry]) {
-    for (i, entry) in entries.iter().enumerate() {
-        ui.push_id(i, |ui| {
-            match *entry {
-                menus::Entry::Action(key) => { ui.label(locale.text(key)); }
-                menus::Entry::Submenu(key, children) => {
-                    egui::CollapsingHeader::new(locale.text(key)).show(ui, |ui| menu_contents(ui, locale, children));
+impl Customization {
+    fn menu_contents(&mut self, ui: &mut egui::Ui, locale: Locale, entries: &[menus::Entry], query: &str) {
+        for (i, entry) in entries.iter().enumerate() {
+            ui.push_id(i, |ui| match *entry {
+                menus::Entry::Action(key) => {
+                    let identity = crate::command_registry::id(key).unwrap_or(key);
+                    if locale.text(key).to_lowercase().contains(query) || key.to_lowercase().contains(query) || identity.contains(query) {
+                        let mut visible = self.action_visible(key);
+                        if ui.add_enabled(!protected_action(key), egui::Checkbox::new(&mut visible, locale.text(key)))
+                            .on_hover_text(identity).changed() {
+                            self.set_action_visible(key, visible);
+                        }
+                    }
                 }
-                menus::Entry::Separator => { ui.separator(); }
-            }
-        });
+                menus::Entry::Submenu(key, children) => {
+                    egui::CollapsingHeader::new(locale.text(key)).default_open(!query.is_empty())
+                        .show(ui, |ui| self.menu_contents(ui, locale, children, query));
+                }
+                menus::Entry::Separator => { if query.is_empty() { ui.separator(); } }
+            });
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_settings_round_trip_and_protect_recovery() {
+        let mut c = Customization::default();
+        c.set_menu_visible("Rendering", false);
+        c.set_action_visible("Show Grids", false);
+        c.set_action_visible("Menu Editor", false);
+        assert!(c.action_visible("Menu Editor"));
+        assert!(c.assign(16, 28));
+        let encoded = c.commands.encode();
+        let restored = CommandSettings::decode(&encoded).unwrap();
+        assert_eq!(restored, c.commands);
+        assert!(CommandSettings::decode(&encoded.replace("maxcraft.command.select_all=C", "maxcraft.command.select_all=X")).is_none());
+    }
 
     #[test]
     fn assignments_reject_conflicts_and_can_be_removed() {
