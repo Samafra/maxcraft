@@ -13,8 +13,34 @@ pub fn icon_state_color(enabled: bool, highlighted: bool) -> Color32 {
     }
 }
 
+/// Pictograms use the active appearance instead of fixed dark-mode ink.
+pub fn icon_state_color_for(dark: bool, enabled: bool, highlighted: bool) -> Color32 {
+    if dark {
+        icon_state_color(enabled, highlighted)
+    } else if !enabled {
+        DAY_DISABLED_ICON
+    } else if highlighted {
+        DAY_SELECTION_TEXT
+    } else {
+        DAY_ICON
+    }
+}
+
+pub fn quad_header_fill(dark: bool) -> Color32 {
+    if dark { QUAD_HEADER } else { DAY_QUAD_HEADER }
+}
+
+pub fn quad_row_fill(dark: bool, selected: bool) -> Color32 {
+    match (dark, selected) {
+        (true, true) => SELECTION,
+        (true, false) => QUAD_BACKGROUND,
+        (false, true) => DAY_SELECTION,
+        (false, false) => DAY_QUAD_BACKGROUND,
+    }
+}
+
 pub(crate) fn apply_timing(ctx: &Context) {
-    ctx.style_mut(|style| {
+    ctx.all_styles_mut(|style| {
         style.animation_time = WIDGET_ANIMATION_SECONDS;
     });
 }
@@ -96,6 +122,47 @@ pub(crate) fn dark_visuals() -> Visuals {
     visuals
 }
 
+/// Preserve widget geometry while replacing the dark appearance colors.
+pub(crate) fn light_visuals() -> Visuals {
+    let mut visuals = dark_visuals();
+    visuals.dark_mode = false;
+    visuals.panel_fill = DAY_PANEL;
+    visuals.window_fill = DAY_PANEL;
+    visuals.window_stroke.color = DAY_BORDER;
+    visuals.hyperlink_color = DAY_LINK;
+    visuals.extreme_bg_color = DAY_INPUT;
+    visuals.code_bg_color = DAY_CODE;
+    visuals.warn_fg_color = DAY_WARNING;
+    visuals.error_fg_color = DAY_ERROR;
+    visuals.window_shadow.color = Color32::from_black_alpha(25);
+    visuals.popup_shadow.color = Color32::from_black_alpha(25);
+    visuals.text_cursor.stroke.color = DAY_SELECTION_TEXT;
+    visuals.selection.bg_fill = DAY_SELECTION;
+    visuals.selection.stroke.color = DAY_SELECTION_TEXT;
+
+    let widgets = &mut visuals.widgets;
+    widgets.noninteractive.bg_fill = DAY_PANEL;
+    widgets.noninteractive.weak_bg_fill = DAY_PANEL;
+    widgets.noninteractive.bg_stroke.color = DAY_BORDER;
+    widgets.noninteractive.fg_stroke.color = DAY_TEXT;
+    widgets.inactive.bg_fill = DAY_BUTTON;
+    widgets.inactive.weak_bg_fill = DAY_BUTTON;
+    widgets.inactive.fg_stroke.color = DAY_BUTTON_TEXT;
+    widgets.hovered.bg_fill = DAY_HOVER;
+    widgets.hovered.weak_bg_fill = DAY_HOVER;
+    widgets.hovered.bg_stroke.color = DAY_BORDER;
+    widgets.hovered.fg_stroke.color = DAY_ACTIVE_TEXT;
+    widgets.active.bg_fill = DAY_PRESSED;
+    widgets.active.weak_bg_fill = DAY_PRESSED;
+    widgets.active.bg_stroke.color = DAY_SELECTION_BORDER;
+    widgets.active.fg_stroke.color = DAY_ACTIVE_TEXT;
+    widgets.open.bg_fill = DAY_OPEN;
+    widgets.open.weak_bg_fill = DAY_OPEN;
+    widgets.open.bg_stroke.color = DAY_BORDER;
+    widgets.open.fg_stroke.color = DAY_BUTTON_TEXT;
+    visuals
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,9 +197,57 @@ mod tests {
         assert_eq!(dark_visuals(), expected);
     }
 
+    fn luminance(color: Color32) -> f64 {
+        let channel = |value: u8| {
+            let v = f64::from(value) / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+    }
+    fn contrast(a: Color32, b: Color32) -> f64 {
+        let a = luminance(a);
+        let b = luminance(b);
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn day_controls_have_readable_foregrounds() {
+        let visuals = light_visuals();
+        let widgets = &visuals.widgets;
+        for state in [&widgets.noninteractive, &widgets.inactive, &widgets.hovered, &widgets.active, &widgets.open] {
+            for fill in [state.bg_fill, state.weak_bg_fill, visuals.panel_fill, DAY_SELECTION] {
+                assert!(contrast(state.fg_stroke.color, fill) >= 4.5);
+            }
+        }
+        assert!(contrast(visuals.selection.stroke.color, visuals.selection.bg_fill) >= 4.5);
+        for fill in [DAY_BUTTON, DAY_HOVER, DAY_PRESSED, DAY_SELECTION, DAY_QUAD_HEADER, DAY_QUAD_BACKGROUND] {
+            for ink in [DAY_BUTTON_TEXT, DAY_ACTIVE_TEXT, DAY_ICON, DAY_SELECTION_TEXT] {
+                assert!(contrast(ink, fill) >= 4.5);
+            }
+        }
+        assert_eq!(icon_state_color_for(false, false, true), DAY_DISABLED_ICON);
+        assert_eq!(icon_state_color_for(true, true, true), ICON_HIGHLIGHT);
+        assert_eq!(quad_row_fill(true, true), SELECTION);
+    }
+
+    #[test]
+    fn appearance_switch_retains_both_palettes() {
+        let ctx = Context::default();
+        ctx.set_theme(egui::Theme::Light);
+        crate::apply(&ctx);
+        assert_eq!(ctx.style().visuals, light_visuals());
+        ctx.set_theme(egui::Theme::Dark);
+        assert_eq!(ctx.style().visuals, dark_visuals());
+        ctx.set_theme(egui::Theme::Light);
+        assert_eq!(ctx.style().visuals, light_visuals());
+        assert_eq!(ctx.style_of(egui::Theme::Light).spacing, ctx.style_of(egui::Theme::Dark).spacing);
+        assert_eq!(ctx.style_of(egui::Theme::Light).text_styles, ctx.style_of(egui::Theme::Dark).text_styles);
+    }
+
     #[test]
     fn applying_palette_does_not_change_typography_or_spacing() {
         let ctx = egui::Context::default();
+        ctx.set_theme(egui::Theme::Dark);
         let before = ctx.style();
         crate::apply(&ctx);
         let after = ctx.style();

@@ -230,7 +230,7 @@ fn spacing() -> Spacing {
 }
 
 pub(crate) fn apply(ctx: &Context) {
-    ctx.style_mut(|style| {
+    ctx.all_styles_mut(|style| {
         style.spacing = spacing();
     });
 }

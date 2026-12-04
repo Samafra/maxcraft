@@ -43,7 +43,7 @@ fn font_definitions() -> FontDefinitions {
 
 pub(crate) fn apply(ctx: &Context) {
     ctx.set_fonts(font_definitions());
-    ctx.style_mut(|style| {
+    ctx.all_styles_mut(|style| {
         style.text_styles = text_styles();
     });
 }

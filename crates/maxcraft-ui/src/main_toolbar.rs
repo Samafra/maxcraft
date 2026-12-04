@@ -208,7 +208,7 @@ impl Toolbar {
                                     center + Vec2::new(r, -h),
                                     center + Vec2::new(0.0, h),
                                 ],
-                                theme::ICON_FOREGROUND,
+                                theme::icon_state_color_for(ui.visuals().dark_mode, ui.is_enabled(), false),
                                 egui::Stroke::NONE,
                             ));
                             response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, locale.text(key)));

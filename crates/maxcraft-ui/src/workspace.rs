@@ -715,7 +715,11 @@ impl Workspace {
                         .clamp(0.0, theme::PRIMITIVE_BUTTON_WIDTH);
                     egui::Grid::new("primitive_grid").num_columns(2).show(ui, |ui| {
                         for (i, &name) in crate::create_panel::object_types(self.category, self.geometry_group).iter().enumerate() {
-                            let fill = if self.primitive == Some(name) { theme::SELECTION } else { theme::INACTIVE_WIDGET };
+                            let fill = if self.primitive == Some(name) {
+                                ui.visuals().selection.bg_fill
+                            } else {
+                                ui.visuals().widgets.inactive.bg_fill
+                            };
                             if ui.add_sized(
                                 [button_width, theme::PRIMITIVE_BUTTON_HEIGHT],
                                 egui::Button::new(locale.text(name)).fill(fill),

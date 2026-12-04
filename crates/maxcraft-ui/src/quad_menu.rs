@@ -86,7 +86,7 @@ impl QuadMenu {
                             ui.add_space(theme::QUAD_GAP);
                         }
                         let last = recent[index];
-                        let header = egui::Button::new(egui::RichText::new(locale.text(group.title)).strong()).fill(theme::QUAD_HEADER);
+                        let header = egui::Button::new(egui::RichText::new(locale.text(group.title)).strong()).fill(theme::quad_header_fill(ui.visuals().dark_mode));
                         let response = ui.add_sized([width, theme::QUAD_ROW_HEIGHT], header);
                         if let (true, Some(key)) = (response.clicked(), last) {
                             chosen = Some(key);
@@ -97,7 +97,7 @@ impl QuadMenu {
                         for &key in group.keys {
                             let active = checked(key) == Some(true);
                             let label = if active { format!("{}: {}", locale.text("On"), locale.text(key)) } else { locale.text(key).to_owned() };
-                            let fill = if active || last == Some(key) { theme::SELECTION } else { theme::QUAD_BACKGROUND };
+                            let fill = theme::quad_row_fill(ui.visuals().dark_mode, active || last == Some(key));
                             let response = ui.add_enabled_ui(crate::menu_ui::enabled(key), |ui| {
                                 ui.add_sized([width, theme::QUAD_ROW_HEIGHT], egui::Button::new(label).fill(fill))
                             }).inner;

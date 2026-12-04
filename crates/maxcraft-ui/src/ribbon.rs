@@ -83,15 +83,15 @@ fn tool(ui: &mut egui::Ui, locale: Locale, key: &'static str, context:&Context) 
     let selected=context.active.contains(&key);
     if ICON_TOOLS.contains(&key) {
         let response = ui.add_enabled_ui(active, |ui| {
-            let button=if selected{egui::Button::new("").fill(theme::SELECTION)}else{egui::Button::new("")};
+            let button=if selected{egui::Button::new("").fill(ui.visuals().selection.bg_fill)}else{egui::Button::new("")};
             ui.add_sized(Vec2::splat(theme::RIBBON_TOOL_SIZE), button)
         }).inner;
-        let color = crate::icons::response_color(&response, selected);
+        let color = crate::icons::response_color(ui, &response, selected);
         crate::icons::paint(ui, key, response.rect, color, theme::ICON_DRAW_SIZE);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), locale.text(key)));
         response.on_hover_text(locale.text(key)).clicked()
     } else {
-        let button=if selected{egui::Button::new(locale.text(key)).fill(theme::SELECTION)}else{egui::Button::new(locale.text(key))};
+        let button=if selected{egui::Button::new(locale.text(key)).fill(ui.visuals().selection.bg_fill)}else{egui::Button::new(locale.text(key))};
         ui.add_enabled(active,button).clicked()
     }
 }
@@ -157,7 +157,7 @@ impl Ribbon {
                                 let response = ui.menu_button("      ", |ui| {
                                     panel_tools(ui, locale, panel, &mut action,context);
                                 }).response;
-                                crate::icons::paint(ui, panel.icon, response.rect, crate::icons::response_color(&response, false), theme::MENU_ICON_SIZE);
+                                crate::icons::paint(ui, panel.icon, response.rect, crate::icons::response_color(ui, &response, false), theme::MENU_ICON_SIZE);
                                 response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), locale.text(panel.title)));
                                 response.on_hover_text(locale.text(panel.title));
                             }

@@ -88,3 +88,26 @@ pub const SELECTION_PREVIEW_HIGHLIGHT: Color32 = Color32::from_rgb(243, 217, 115
 // Original topology sample and soft-selection ramp.
 pub const TOPOLOGY_SOFT_NEAR: Color32 = Color32::from_rgb(240, 76, 43);
 pub const TOPOLOGY_SOFT_FAR: Color32 = Color32::from_rgb(65, 124, 230);
+
+// Original daytime widget palette; viewport illustrations use separate tokens.
+pub const DAY_PANEL: Color32 = Color32::from_gray(246);
+pub const DAY_TEXT: Color32 = Color32::from_gray(48);
+pub const DAY_BUTTON_TEXT: Color32 = Color32::from_gray(38);
+pub const DAY_ACTIVE_TEXT: Color32 = Color32::from_gray(18);
+pub const DAY_BUTTON: Color32 = Color32::from_gray(224);
+pub const DAY_HOVER: Color32 = Color32::from_gray(211);
+pub const DAY_PRESSED: Color32 = Color32::from_gray(198);
+pub const DAY_OPEN: Color32 = Color32::from_gray(218);
+pub const DAY_BORDER: Color32 = Color32::from_gray(142);
+pub const DAY_SELECTION: Color32 = Color32::from_rgb(185, 213, 235);
+pub const DAY_SELECTION_TEXT: Color32 = Color32::from_rgb(20, 45, 67);
+pub const DAY_SELECTION_BORDER: Color32 = Color32::from_rgb(76, 115, 145);
+pub const DAY_ICON: Color32 = Color32::from_gray(52);
+pub const DAY_DISABLED_ICON: Color32 = Color32::from_gray(128);
+pub const DAY_QUAD_HEADER: Color32 = Color32::from_gray(211);
+pub const DAY_QUAD_BACKGROUND: Color32 = Color32::from_gray(232);
+pub const DAY_INPUT: Color32 = Color32::WHITE;
+pub const DAY_CODE: Color32 = Color32::from_gray(233);
+pub const DAY_LINK: Color32 = Color32::from_rgb(0, 77, 132);
+pub const DAY_WARNING: Color32 = Color32::from_rgb(133, 67, 0);
+pub const DAY_ERROR: Color32 = Color32::from_rgb(165, 25, 25);
