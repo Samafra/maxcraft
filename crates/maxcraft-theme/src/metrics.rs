@@ -298,6 +298,10 @@ pub const TOPOLOGY_HIT_RADIUS: f32 = 8.0;
 pub const TOPOLOGY_VERTEX_RADIUS: f32 = 3.2;
 pub const TOPOLOGY_SELECTED_STROKE: f32 = 2.5;
 
+// Compact listener width is bounded to leave room for status information.
+pub const MINI_LISTENER_WIDTH: f32 = 240.0;
+pub const MINI_LISTENER_WIDTH_FRACTION: f32 = 0.35;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,7 +335,3 @@ mod tests {
         assert_eq!(ctx.style().spacing, spacing());
     }
 }
-
-// Compact listener width is bounded to leave room for status information.
-pub const MINI_LISTENER_WIDTH: f32 = 240.0;
-pub const MINI_LISTENER_WIDTH_FRACTION: f32 = 0.35;

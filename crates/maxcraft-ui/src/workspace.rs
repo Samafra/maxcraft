@@ -1591,7 +1591,7 @@ impl Workspace {
                 let width = ui.available_width();
                 ui.horizontal_wrapped(|ui| {
                     ui.vertical(|ui| {
-                        ui.set_width((width * theme::MINI_LISTENER_WIDTH_FRACTION).min(theme::MINI_LISTENER_WIDTH).max(0.0));
+                        ui.set_width((width * theme::MINI_LISTENER_WIDTH_FRACTION).clamp(0.0, theme::MINI_LISTENER_WIDTH));
                         let action = ui.add_enabled_ui(listener_enabled, |ui| self.dialogs.mini_listener(ui, locale)).inner;
                         if let Some(action) = action {
                             self.dispatch(action);
