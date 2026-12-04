@@ -1,4 +1,4 @@
-//! Session-only customization, with live menu visibility and keyboard assignments.
+//! Transactional customization with persisted command preferences and session-only engine drafts.
 use eframe::egui;
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
@@ -75,8 +75,8 @@ impl CommandSettings {
             if chord != 0 && result.keys[..index].contains(&chord) { return None; }
         }
         for name in fields.next()?.split(',').filter(|name| !name.is_empty()) {
-            let (name, _) = menus::MENUS.iter().find(|(key, _)| *key == name)?;
-            if *name == "Customize" || result.hidden_menus.contains(name) { return None; }
+            let &(name, _) = menus::MENUS.iter().find(|(key, _)| *key == name)?;
+            if name == "Customize" || result.hidden_menus.contains(&name) { return None; }
             result.hidden_menus.push(name);
         }
         for identity in fields.next()?.split(',').filter(|id| !id.is_empty()) {
@@ -326,11 +326,9 @@ impl Customization {
             if ui.add_enabled(conflict.is_none(), egui::Button::new(locale.text("Assign"))).clicked() {
                 self.assign(state.selected_action, state.proposed);
             }
-            if let Some(other) = conflict {
-                if ui.button(locale.text("Reassign Hotkey")).clicked() {
-                    self.commands.keys[other] = 0;
-                    self.assign(state.selected_action, state.proposed);
-                }
+            if let Some(other) = conflict.filter(|_| ui.button(locale.text("Reassign Hotkey")).clicked()) {
+                self.commands.keys[other] = 0;
+                self.assign(state.selected_action, state.proposed);
             }
             if ui.button(locale.text("Remove")).clicked() {
                 self.assign(state.selected_action, 0);
@@ -432,8 +430,14 @@ mod tests {
             assert!(Locale::Es.has_translation(action));
         }
         for (i, chord) in DEFAULT_KEYS.iter().enumerate() {
-            assert!(DEFAULT_KEYS.iter().skip(i + 1).all(|other| other != chord));
+            // Zero represents no binding, not a keyboard chord. All actual
+            // default chords must still be unique.
+            if *chord != 0 {
+                assert!(DEFAULT_KEYS.iter().skip(i + 1).all(|other| other != chord));
+            }
         }
+        assert!(DEFAULT_KEYS[..16].iter().all(|chord| *chord != 0));
+        assert!(DEFAULT_KEYS[16..].iter().all(|chord| *chord == 0));
     }
 
     #[test]

@@ -574,9 +574,20 @@ mod tests {
         assert!(d.open_action("Quad Menu Editor"));
         assert_eq!(d.active, Some(Dialog::QuadMenus));
         let before = d.customization().commands.clone();
+        let encoded = before.encode();
+        let changed = crate::customization::CommandSettings::decode(
+            &encoded.replace("maxcraft.command.search_commands=X", "maxcraft.command.search_commands=C")
+        ).unwrap();
+        assert_ne!(before, changed);
+        d.draft.customization.commands = changed.clone();
         d.finish(false);
         assert_eq!(d.customization().commands, before);
         assert!(!d.is_open());
+        assert!(d.open_action("Hotkey Editor"));
+        d.draft.customization.commands = changed.clone();
+        d.finish(true);
+        assert_eq!(d.customization().commands, changed);
+        assert_eq!(d.customization().shortcut("Search Commands"), "C");
     }
 
     #[test]
