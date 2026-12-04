@@ -1332,3 +1332,17 @@ Preview playback	Reproducción de muestra
 Lock Selection	Bloquear selección
 Unlock Selection	Desbloquear selección
 Mini Curve Editor	Minieditor de curvas
+Projects Toolbar	Barra de proyectos
+No active project	Sin proyecto activo
+No recent projects	Sin proyectos recientes
+Project Root	Carpeta raíz del proyecto
+Project Scenes	Escenas
+Project Images	Imágenes
+Project Backups	Copias de seguridad
+Project Scripts	Scripts
+Project Materials	Bibliotecas de materiales
+Project Imports	Importaciones
+Project Exports	Exportaciones
+Project Plugins	Complementos
+Project configuration preview - no filesystem access	Configuración de muestra del proyecto; sin acceso al sistema de archivos
+Enter a valid project root	Introduce una raíz de proyecto válida

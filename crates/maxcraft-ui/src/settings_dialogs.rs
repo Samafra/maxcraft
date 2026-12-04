@@ -20,6 +20,7 @@ enum Dialog {
     Schematic,
     ScriptEditor,
     ScriptListener,
+    Projects,
 }
 
 impl Dialog {
@@ -41,6 +42,7 @@ impl Dialog {
             Self::Schematic => "schematic_view",
             Self::ScriptEditor => "script_editor",
             Self::ScriptListener => "script_listener",
+            Self::Projects => "project_settings",
         }
     }
 
@@ -61,6 +63,7 @@ impl Dialog {
             "Schematic View" => Some(Self::Schematic),
             "Script Editor" | "New Script" => Some(Self::ScriptEditor),
             "Script Listener" => Some(Self::ScriptListener),
+            key if crate::projects::ACTIONS.contains(&key) => Some(Self::Projects),
             _ => None,
         }
     }
@@ -82,6 +85,7 @@ impl Dialog {
             Self::Schematic => "Schematic View",
             Self::ScriptEditor => "Script Editor",
             Self::ScriptListener => "Script Listener",
+            Self::Projects => "Project",
         }
     }
 }
@@ -144,6 +148,7 @@ struct Settings {
     customization: crate::customization::Customization,
     graph_editors: crate::graph_editors::GraphEditors,
     script_editors: crate::script_editors::ScriptEditors,
+    projects: crate::projects::Projects,
 }
 
 #[derive(Default)]
@@ -195,6 +200,14 @@ pub(crate) fn integer(ui: &mut egui::Ui, locale: Locale, label: &str, value: &mu
 }
 
 impl Dialogs {
+    pub(crate) fn projects(&self) -> &crate::projects::Projects { &self.saved.projects }
+
+    pub(crate) fn toggle_project_switch(&mut self) {
+        if self.active.is_none() {
+            self.saved.projects.automatic = !self.saved.projects.automatic;
+        }
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.active.is_some()
     }
@@ -215,6 +228,7 @@ impl Dialogs {
             Dialog::Schematic => self.draft.graph_editors.set_mode(crate::graph_editors::GraphMode::Schematic),
             _ => {}
         }
+        if dialog == Dialog::Projects { self.draft.projects.begin(key); }
         if key == "New Script" {
             self.draft.script_editors.new_script();
         }
@@ -292,6 +306,10 @@ impl Dialogs {
 
     fn finish(&mut self, accept: bool) {
         if accept {
+            if self.active == Some(Dialog::Projects) {
+                if !self.draft.projects.valid() { return; }
+                self.draft.projects.commit();
+            }
             if self.active == Some(Dialog::Interface) {
                 self.accepted_visibility = Some(self.draft.customization.visibility);
             }
@@ -450,6 +468,7 @@ impl Dialogs {
                         Dialog::Curve | Dialog::Dope | Dialog::Schematic => self.draft.graph_editors.show(ui, locale),
                         Dialog::ScriptEditor => self.draft.script_editors.editor(ui, locale),
                         Dialog::ScriptListener => self.draft.script_editors.listener(ui, locale),
+                        Dialog::Projects => self.draft.projects.show(ui, locale),
                         Dialog::Materials => {
                             ui.horizontal_wrapped(|ui| {
                                 ui.selectable_value(&mut self.compact_materials, true, locale.text("Compact Material Editor"));
@@ -467,7 +486,7 @@ impl Dialogs {
                 ui.separator();
                 ui.weak(locale.text(if dialog == Dialog::Grid { "Grid and snap settings are saved per workspace" } else { "Session settings only" }));
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button(locale.text(if dialog == Dialog::Hotkeys { "Done" } else { "OK" })).clicked() { accept = Some(true); }
+                    if ui.add_enabled(dialog != Dialog::Projects || self.draft.projects.valid(), egui::Button::new(locale.text(if dialog == Dialog::Hotkeys { "Done" } else { "OK" }))).clicked() { accept = Some(true); }
                     if ui.button(locale.text("Cancel")).clicked() { accept = Some(false); }
                 });
             });
@@ -488,7 +507,7 @@ mod tests {
         let mut ids = std::collections::HashSet::new();
         for dialog in [Dialog::Grid, Dialog::Units, Dialog::Time, Dialog::Render, Dialog::Environment,
             Dialog::Materials, Dialog::Preferences, Dialog::Interface, Dialog::Menus, Dialog::Hotkeys,
-            Dialog::Curve, Dialog::Dope, Dialog::Schematic, Dialog::ScriptEditor, Dialog::ScriptListener] {
+            Dialog::Curve, Dialog::Dope, Dialog::Schematic, Dialog::ScriptEditor, Dialog::ScriptListener, Dialog::Projects] {
             assert!(ids.insert(dialog.window_id(false)));
         }
         assert!(ids.insert(Dialog::Materials.window_id(true)));

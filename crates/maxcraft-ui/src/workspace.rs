@@ -47,6 +47,7 @@ pub struct Workspace {
     pending_action: Option<&'static str>,
     object_name: String,
     main_toolbar: bool,
+    projects_toolbar: bool,
     toolbar: crate::main_toolbar::Toolbar,
     search: crate::command_search::Search,
     quad: crate::quad_menu::QuadMenu,
@@ -168,7 +169,7 @@ impl Workspace {
             explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
             coordinate_offset: false, locale: Locale::default(), pending_action: None,
             object_name: String::new(),
-            main_toolbar: true, toolbar: crate::main_toolbar::Toolbar::default(),
+            main_toolbar: true, projects_toolbar: false, toolbar: crate::main_toolbar::Toolbar::default(),
             search: crate::command_search::Search::default(),
             quad: crate::quad_menu::QuadMenu::default(),
             geometry_group: "Standard Primitives", object_color: theme::OBJECT_COLOR,
@@ -450,6 +451,15 @@ impl Workspace {
             self.pending_action = None;
             return;
         }
+        if label == "Automatic switch" {
+            self.dialogs.toggle_project_switch();
+            self.pending_action = None;
+            return;
+        }
+        if label == "Projects Toolbar" {
+            self.projects_toolbar = !self.projects_toolbar;
+            return;
+        }
         if self.dialogs.open_action(label) {
             if label == "Customize User Interface..." {
                 self.dialogs.set_visibility_draft([self.main_toolbar, self.ribbon, self.scene, self.commands, self.track]);
@@ -655,6 +665,8 @@ impl Workspace {
                         "Window" => self.toolbar.checked("Window/Crossing").map(|value| !value),
                         "Crossing" => self.toolbar.checked("Window/Crossing"),
                         "Main Toolbar" => Some(self.main_toolbar),
+                        "Projects Toolbar" => Some(self.projects_toolbar),
+                        "Automatic switch" => Some(self.dialogs.projects().automatic),
                         "Ribbon" => Some(self.ribbon),
                         "Scene Explorer" => Some(self.scene),
                         "Command Panel" => Some(self.commands),
@@ -1602,6 +1614,11 @@ impl Workspace {
                     self.region_start = None;
                     for sample in &mut self.selection_samples { sample.cancel(); }
                 }
+            }
+            if self.projects_toolbar {
+                ui.separator();
+                let action = ui.add_enabled_ui(!menu_open && !self.dialogs.is_open(), |ui| self.dialogs.projects().toolbar(ui, locale)).inner;
+                if let Some(action) = action { self.dispatch(action); }
             }
             if self.ribbon {
                 ui.separator();

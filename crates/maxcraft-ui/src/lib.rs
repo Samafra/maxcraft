@@ -12,6 +12,7 @@ mod menus;
 mod material_editors;
 mod quad_menu;
 mod ribbon;
+mod projects;
 mod render_dialogs;
 mod scene_explorer;
 mod settings_dialogs;
