@@ -302,6 +302,11 @@ pub const TOPOLOGY_SELECTED_STROKE: f32 = 2.5;
 pub const MINI_LISTENER_WIDTH: f32 = 240.0;
 pub const MINI_LISTENER_WIDTH_FRACTION: f32 = 0.35;
 
+// Logical widths for the explorer table, adjustable in its column menu.
+pub const EXPLORER_COLUMN_WIDTHS: [f32; 5] = [150.0, 90.0, 80.0, 66.0, 66.0];
+pub const EXPLORER_COLUMN_MIN: f32 = 48.0;
+pub const EXPLORER_COLUMN_MAX: f32 = 400.0;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -414,9 +414,9 @@ impl Sample {
     pub(crate) fn hierarchy_summary(&self,ui:&mut egui::Ui,locale:Locale){
         self.objects.selection_summary(ui,locale,self.selected);
     }
-    pub(crate) fn explorer_rows(&mut self,ui:&mut egui::Ui,locale:Locale,options:(&str,bool,[bool;7],usize)){
+    pub(crate) fn explorer_rows(&mut self,ui:&mut egui::Ui,locale:Locale,options:(&str,bool,[bool;7],usize), columns: &mut crate::scene_explorer::Columns){
         let before=self.snapshot();
-        self.objects.row_ui(ui,locale,&self.items,&mut self.selected,options);
+        self.objects.row_ui(ui,locale,&self.items,&mut self.selected,options,columns);
         if self.selection_locked {
             self.selected = self.objects.expand(before.selected, self.allowed(options.3));
         }

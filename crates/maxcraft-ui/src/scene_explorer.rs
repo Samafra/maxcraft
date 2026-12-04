@@ -3,17 +3,73 @@ use eframe::egui::{self, Vec2};
 use maxcraft_i18n::Locale;
 use maxcraft_theme as theme;
 
+pub(crate) const COLUMNS: [&str; 5] = ["Name", "Type", "Layer", "Hidden", "Frozen"];
+
+/// Presentation only: never stored in the scene or object undo history.
+pub(crate) struct Columns {
+    pub(crate) visible: [bool; 5],
+    pub(crate) widths: [f32; 5],
+    pub(crate) sort: usize,
+    pub(crate) descending: bool,
+    pub(crate) collapsed: u64,
+    pub(crate) locked: bool,
+    pub(crate) search_properties: bool,
+}
+
+impl Default for Columns {
+    fn default() -> Self {
+        Self { visible: [true; 5], widths: theme::EXPLORER_COLUMN_WIDTHS,
+            sort: 0, descending: false, collapsed: 0, locked: false, search_properties: false }
+    }
+}
+
+impl Columns {
+    fn header(&mut self, ui: &mut egui::Ui, locale: Locale) {
+        ui.horizontal(|ui| {
+            for (index, key) in COLUMNS.iter().enumerate() {
+                if !self.visible[index] { continue; }
+                let arrow = if self.sort == index { if self.descending { " ↓" } else { " ↑" } } else { "" };
+                if ui.add_sized([self.widths[index], theme::EXPLORER_BUTTON_SIZE],
+                    egui::Button::new(format!("{}{arrow}", locale.text(key)))).clicked() {
+                    if self.sort == index { self.descending = !self.descending; }
+                    else { self.sort = index; self.descending = false; }
+                }
+            }
+        });
+    }
+
+    fn customize(&mut self, ui: &mut egui::Ui, locale: Locale) {
+        ui.menu_button(locale.text("Explorer Columns"), |ui| {
+            for (index, key) in COLUMNS.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add_enabled(index != 0, egui::Checkbox::new(&mut self.visible[index], locale.text(key)));
+                    ui.add(egui::DragValue::new(&mut self.widths[index])
+                        .range(theme::EXPLORER_COLUMN_MIN..=theme::EXPLORER_COLUMN_MAX).speed(1.0));
+                });
+            }
+            if ui.button(locale.text("Reset Columns")).clicked() {
+                self.visible = [true; 5];
+                self.widths = theme::EXPLORER_COLUMN_WIDTHS;
+                self.sort = 0;
+                self.descending = false;
+            }
+        });
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Explorer {
     by_layer: bool,
     search: String,
     filters: [bool; 7],
+    columns: Columns,
 }
 
 impl Explorer {
     fn reset_filters(&mut self) {
         self.search.clear();
         self.filters = [false; 7];
+        self.columns.search_properties = false;
     }
 
     pub(crate) fn show_layers(&mut self) {
@@ -58,15 +114,21 @@ impl Explorer {
         if self.by_layer {
             manage=ui.add_enabled(sample.is_some(),egui::Button::new(locale.text("Manage Layers"))).clicked();
         }
-        ui.separator();
-        ui.columns(2, |columns| {
-            columns[0].label(locale.text(if self.by_layer { "Layer" } else { "Name" }));
-            columns[1].label(locale.text("Type"));
+        ui.horizontal_wrapped(|ui| {
+            self.columns.customize(ui, locale);
+            ui.checkbox(&mut self.columns.search_properties, locale.text("Search properties"));
+            if !self.by_layer {
+                if ui.button(locale.text("Expand All")).clicked() { self.columns.collapsed = 0; }
+                if ui.button(locale.text("Collapse All")).clicked() { self.columns.collapsed = u64::MAX; }
+            }
         });
+        ui.separator();
         if let Some(sample)=sample{
             ui.weak(locale.text("Sample operations only; no scene objects."));
-            egui::ScrollArea::vertical().max_height(theme::OPERATIONS_SCROLL_HEIGHT).show(ui,|ui|{
-                sample.explorer_rows(ui,locale,(&self.search,self.by_layer,self.filters,filter));
+            self.columns.locked = sample.selection_locked();
+            egui::ScrollArea::both().max_height(theme::OPERATIONS_SCROLL_HEIGHT).show(ui,|ui|{
+                self.columns.header(ui, locale);
+                sample.explorer_rows(ui,locale,(&self.search,self.by_layer,self.filters,filter), &mut self.columns);
             });
         }else{ui.weak(locale.text("Empty scene"));}
         ui.separator();
@@ -93,6 +155,7 @@ mod tests {
             by_layer: true,
             search: "Box".to_owned(),
             filters: [true; 7],
+            columns: Columns::default(),
         };
         explorer.reset_filters();
         assert!(explorer.by_layer);

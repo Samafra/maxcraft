@@ -3,6 +3,7 @@
 use eframe::egui;
 use maxcraft_i18n::Locale;
 use crate::viewport_selection::Item;
+use crate::scene_explorer::Columns;
 
 const LIMIT: usize = crate::viewport_operations::MAX_ITEMS;
 const MAX_SETS: usize = 16;
@@ -160,6 +161,7 @@ impl Objects {
     }
     // Render a bounded list in hierarchy order. Parent depth is capped by the
     // slot count, and links are checked for cycles before they are accepted.
+    #[cfg(test)]
     fn hierarchy(&self)->Vec<(usize,usize)>{
         fn visit(objects:&Objects,parent:Option<usize>,depth:usize,out:&mut Vec<(usize,usize)>){
             if depth>=LIMIT{return;}
@@ -192,7 +194,51 @@ impl Objects {
         !filters.iter().any(|x|*x) || filters.get(item.category.saturating_sub(1)).copied().unwrap_or(false)
     }
 
-    fn object_row(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(usize,usize,usize)){
+    fn sort_members(&self, members: &mut [usize], items: &[Item], locale: Locale, columns: &Columns) {
+        let key = |i: usize| {
+            let node = &self.nodes[i];
+            match columns.sort {
+                1 => items[i].category.checked_sub(1).and_then(|n| crate::menus::CATEGORIES.get(n)).map_or(String::new(), |key| locale.text(key).to_lowercase()),
+                2 => self.layers.name(node.layer, locale).to_lowercase(),
+                3 => node.hidden.to_string(),
+                4 => node.frozen.to_string(),
+                _ => node.name.to_lowercase(),
+            }
+        };
+        members.sort_by(|&a, &b| {
+            let order = key(a).cmp(&key(b));
+            (if columns.descending { order.reverse() } else { order }).then(a.cmp(&b))
+        });
+    }
+
+    fn sorted_hierarchy(&self, items: &[Item], locale: Locale, columns: &Columns) -> Vec<(usize, usize)> {
+        fn visit(objects: &Objects, items: &[Item], locale: Locale, columns: &Columns,
+            parent: Option<usize>, depth: usize, out: &mut Vec<(usize, usize)>) {
+            if depth >= LIMIT { return; }
+            let mut members: Vec<_> = objects.nodes.iter().enumerate()
+                .filter(|(_, node)| node.parent == parent).map(|(i, _)| i).collect();
+            objects.sort_members(&mut members, items, locale, columns);
+            for i in members {
+                out.push((i, depth));
+                if columns.collapsed & bit(i) == 0 {
+                    visit(objects, items, locale, columns, Some(i), depth + 1, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        visit(self, items, locale, columns, None, 0, &mut out);
+        out
+    }
+
+    fn object_matches(&self, i: usize, item: Item, locale: Locale, query: &str, columns: &Columns) -> bool {
+        let node = &self.nodes[i];
+        node.name.to_lowercase().contains(query) || (columns.search_properties &&
+            (self.layers.name(node.layer, locale).to_lowercase().contains(query) ||
+            item.category.checked_sub(1).and_then(|n| crate::menus::CATEGORIES.get(n))
+                .is_some_and(|key| locale.text(key).to_lowercase().contains(query))))
+    }
+
+    fn object_row(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(usize,usize,usize), columns: &mut Columns){
         let (i,depth,filter)=options;
         let node=&self.nodes[i];
         let name=node.name.clone();
@@ -201,20 +247,49 @@ impl Objects {
         let mut frozen=node.frozen;
         let (layer_hidden,layer_frozen)=self.layers.effective(node.layer);
         ui.push_id(i,|ui|{
-            ui.horizontal_wrapped(|ui|{
-                ui.add_space(depth.min(4) as f32*maxcraft_theme::SAMPLE_HIERARCHY_INDENT);
-                let response=ui.add_enabled(allowed&bit(i)!=0,egui::SelectableLabel::new(*selected&bit(i)!=0,name.as_str()));
-                if response.clicked(){
-                    let group=self.expand(bit(i),allowed);
-                    if ui.input(|input|input.modifiers.command||input.modifiers.ctrl){*selected^=group;}else{*selected=group;}
+            ui.horizontal(|ui| {
+                let height = maxcraft_theme::EXPLORER_BUTTON_SIZE;
+                let category = items[i].category.checked_sub(1).and_then(|index| crate::menus::CATEGORIES.get(index));
+                for column in 0..5 {
+                    if !columns.visible[column] { continue; }
+                    ui.allocate_ui_with_layout(egui::vec2(columns.widths[column], height),
+                        egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
+                        match column {
+                            0 => {
+                                ui.add_space(depth.min(4) as f32 * maxcraft_theme::SAMPLE_HIERARCHY_INDENT);
+                                if self.nodes.iter().any(|node| node.parent == Some(i)) {
+                                    let collapsed = columns.collapsed & bit(i) != 0;
+                                    if ui.small_button(if collapsed { "+" } else { "−" }).clicked() {
+                                        columns.collapsed ^= bit(i);
+                                    }
+                                }
+                                if let Some(key) = category {
+                                    let size = maxcraft_theme::MENU_ICON_SIZE;
+                                    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::hover());
+                                    crate::icons::paint(ui, key, rect, maxcraft_theme::icon_state_color_for(ui.visuals().dark_mode, true, false), size);
+                                }
+                                let response = ui.add_enabled(!columns.locked && allowed & bit(i) != 0,
+                                    egui::SelectableLabel::new(*selected & bit(i) != 0, name.as_str()));
+                                if response.clicked() {
+                                    let group = self.expand(bit(i), allowed);
+                                    if ui.input(|input| input.modifiers.command || input.modifiers.ctrl) { *selected ^= group; }
+                                    else { *selected = group; }
+                                }
+                                response.context_menu(|ui| {
+                                    ui.checkbox(&mut hidden, locale.text("Hidden"));
+                                    ui.checkbox(&mut frozen, locale.text("Frozen"));
+                                    if layer_hidden { ui.weak(locale.text("Hidden by layer")); }
+                                    if layer_frozen { ui.weak(locale.text("Frozen by layer")); }
+                                });
+                            }
+                            1 => { if let Some(key) = category { ui.label(locale.text(key)); } }
+                            2 => { ui.label(self.layers.name(node.layer, locale)); }
+                            3 => { ui.checkbox(&mut hidden, "").on_hover_text(locale.text(if layer_hidden { "Hidden by layer" } else { "Hidden" })); }
+                            _ => { ui.checkbox(&mut frozen, "").on_hover_text(locale.text(if layer_frozen { "Frozen by layer" } else { "Frozen" })); }
+                        }
+                    });
                 }
-                if let Some(category)=items[i].category.checked_sub(1).and_then(|index|crate::menus::CATEGORIES.get(index)){
-                    ui.weak(locale.text(category));
-                }
-                ui.checkbox(&mut hidden,locale.text("Hidden"));
-                ui.checkbox(&mut frozen,locale.text("Frozen"));
-                if layer_hidden{ui.weak(locale.text("Hidden by layer"));}
-                if layer_frozen{ui.weak(locale.text("Frozen by layer"));}
             });
         });
         self.nodes[i].hidden=hidden;
@@ -227,7 +302,7 @@ impl Objects {
             || self.layers.children(Some(id)).into_iter().any(|child|self.layer_matches(child,locale,items,query,filters))
     }
 
-    fn layer_branch(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(&str,[bool;7],usize),branch:(usize,bool)){
+    fn layer_branch(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(&str,[bool;7],usize),branch:(usize,bool), columns: &mut Columns){
         let (query,filters,filter)=options;
         let (id,ancestor_match)=branch;
         if !ancestor_match && !self.layer_matches(id,locale,items,query,filters){return;}
@@ -250,31 +325,32 @@ impl Objects {
             if frozen && !layer.frozen{ui.weak(locale.text("Frozen by parent layer"));}
             ui.horizontal_wrapped(|ui|{
                 let mask=self.layer_mask(id)&allowed;
-                if ui.add_enabled(mask!=0,egui::Button::new(locale.text("Select Layer Objects"))).clicked(){*selected=self.expand(mask,allowed);}
+                if ui.add_enabled(!columns.locked && mask!=0,egui::Button::new(locale.text("Select Layer Objects"))).clicked(){*selected=self.expand(mask,allowed);}
                 if ui.add_enabled(*selected!=0,egui::Button::new(locale.text("Add Selected Objects"))).clicked(){self.assign_layer(id,*selected);}
             });
-            let members:Vec<usize>=self.nodes.iter().enumerate().filter(|(i,n)|n.layer==id && (matched||n.name.to_lowercase().contains(query)) && Self::category_match(items[*i],filters)).map(|(i,_)|i).collect();
-            for i in members{self.object_row(ui,locale,items,selected,(i,0,filter));}
-            for child in self.layers.children(Some(id)){self.layer_branch(ui,locale,items,selected,options,(child,matched));}
+            let mut members:Vec<usize>=self.nodes.iter().enumerate().filter(|(i,n)|n.layer==id && (matched||self.object_matches(*i,items[*i],locale,query,columns)) && Self::category_match(items[*i],filters)).map(|(i,_)|i).collect();
+            self.sort_members(&mut members,items,locale,columns);
+            for i in members{self.object_row(ui,locale,items,selected,(i,0,filter),columns);}
+            for child in self.layers.children(Some(id)){self.layer_branch(ui,locale,items,selected,options,(child,matched),columns);}
         });
     }
 
-    pub(crate) fn row_ui(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(&str,bool,[bool;7],usize)){
+    pub(crate) fn row_ui(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(&str,bool,[bool;7],usize), columns: &mut Columns){
         let (search,by_layer,filters,filter)=options;
         let query=search.trim().to_lowercase();
         if by_layer{
             ui.weak(format!("{}: {}",locale.text("Current Layer"),self.layers.name(self.layers.current,locale)));
-            for root in self.layers.children(None){self.layer_branch(ui,locale,items,selected,(&query,filters,filter),(root,false));}
+            for root in self.layers.children(None){self.layer_branch(ui,locale,items,selected,(&query,filters,filter),(root,false),columns);}
         }else{
             let mut previous_group=None;
-            for (i,depth) in self.hierarchy(){
+            for (i,depth) in self.sorted_hierarchy(items,locale,columns){
                 let node=&self.nodes[i];
-                if !node.name.to_lowercase().contains(&query) || !Self::category_match(items[i],filters){continue;}
+                if !self.object_matches(i,items[i],locale,&query,columns) || !Self::category_match(items[i],filters){continue;}
                 if node.group!=previous_group{
                     if let Some(g)=node.group.and_then(|g|self.groups[g].as_ref()){ui.strong(format!("{} {}{}",locale.text("Group"),g.name,if g.open{" (–)"}else{" (+)"}));}
                     previous_group=node.group;
                 }
-                self.object_row(ui,locale,items,selected,(i,depth,filter));
+                self.object_row(ui,locale,items,selected,(i,depth,filter),columns);
             }
         }
         *selected = self.expand(*selected,self.allowed(items,filter));
