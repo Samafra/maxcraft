@@ -11,6 +11,11 @@ pub(crate) struct Explorer {
 }
 
 impl Explorer {
+    fn reset_filters(&mut self) {
+        self.search.clear();
+        self.filters = [false; 7];
+    }
+
     pub(crate) fn show_layers(&mut self) {
         self.by_layer = true;
     }
@@ -41,6 +46,15 @@ impl Explorer {
                 }
             }
         });
+        // Reset the search and category filters independently of scene data.
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(locale.text("Show All Categories")).clicked() {
+                self.filters = [false; 7];
+            }
+            if ui.button(locale.text("Reset Explorer Filters")).clicked() {
+                self.reset_filters();
+            }
+        });
         if self.by_layer {
             manage=ui.add_enabled(sample.is_some(),egui::Button::new(locale.text("Manage Layers"))).clicked();
         }
@@ -66,5 +80,23 @@ impl Explorer {
             }
         });
         manage
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_filters_preserves_layer_mode() {
+        let mut explorer = Explorer {
+            by_layer: true,
+            search: "Box".to_owned(),
+            filters: [true; 7],
+        };
+        explorer.reset_filters();
+        assert!(explorer.by_layer);
+        assert!(explorer.search.is_empty());
+        assert_eq!(explorer.filters, [false; 7]);
     }
 }
