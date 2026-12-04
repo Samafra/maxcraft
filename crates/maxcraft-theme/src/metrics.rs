@@ -306,6 +306,8 @@ pub const MINI_LISTENER_WIDTH_FRACTION: f32 = 0.35;
 pub const EXPLORER_COLUMN_WIDTHS: [f32; 5] = [150.0, 90.0, 80.0, 66.0, 66.0];
 pub const EXPLORER_COLUMN_MIN: f32 = 48.0;
 pub const EXPLORER_COLUMN_MAX: f32 = 400.0;
+pub const EXPLORER_CELL_PADDING: f32 = 4.0;
+pub const EXPLORER_SORT_SIZE: f32 = 8.0;
 
 #[cfg(test)]
 mod tests {

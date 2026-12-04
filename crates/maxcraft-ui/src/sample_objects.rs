@@ -235,20 +235,20 @@ impl Objects {
         let mut frozen=node.frozen;
         let (layer_hidden,layer_frozen)=self.layers.effective(node.layer);
         ui.push_id(i,|ui|{
-            ui.horizontal(|ui| {
-                let height = maxcraft_theme::EXPLORER_BUTTON_SIZE;
-                let category = items[i].category.checked_sub(1).and_then(|index| crate::menus::CATEGORIES.get(index));
-                for column in 0..5 {
-                    if !columns.visible[column] { continue; }
-                    ui.allocate_ui_with_layout(egui::vec2(columns.widths[column], height),
-                        egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
-                        match column {
+            let category = items[i].category.checked_sub(1).and_then(|index| crate::menus::CATEGORIES.get(index));
+            for (column, rect) in columns.allocate_row(ui).into_iter().enumerate() {
+                let Some(rect) = rect else { continue; };
+                let inner = rect.shrink2(egui::vec2(maxcraft_theme::EXPLORER_CELL_PADDING, 0.0));
+                let mut cell = ui.new_child(egui::UiBuilder::new().id_salt(column).max_rect(inner)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)));
+                cell.set_clip_rect(ui.clip_rect().intersect(rect));
+                let ui = &mut cell;
+                match column {
                             0 => {
                                 ui.add_space(depth.min(4) as f32 * maxcraft_theme::SAMPLE_HIERARCHY_INDENT);
                                 if self.nodes.iter().any(|node| node.parent == Some(i)) {
                                     let collapsed = columns.collapsed & bit(i) != 0;
-                                    if ui.small_button(if collapsed { "+" } else { "−" }).clicked() {
+                                    if ui.small_button(if collapsed { "+" } else { "-" }).clicked() {
                                         columns.collapsed ^= bit(i);
                                     }
                                 }
@@ -275,10 +275,8 @@ impl Objects {
                             2 => { ui.label(self.layers.name(node.layer, locale)); }
                             3 => { ui.checkbox(&mut hidden, "").on_hover_text(locale.text(if layer_hidden { "Hidden by layer" } else { "Hidden" })); }
                             _ => { ui.checkbox(&mut frozen, "").on_hover_text(locale.text(if layer_frozen { "Frozen by layer" } else { "Frozen" })); }
-                        }
-                    });
                 }
-            });
+            }
         });
         self.nodes[i].hidden=hidden;
         self.nodes[i].frozen=frozen;
@@ -298,7 +296,7 @@ impl Objects {
         let matched=ancestor_match || name.to_lowercase().contains(query);
         let mut layer=self.layers.get(id).unwrap().clone();
         let title=format!("{}{} ({})",if self.layers.current==id{"✓ "}else{""},name,self.layer_mask(id).count_ones());
-        egui::CollapsingHeader::new(title).id_salt(("sample_layer",id)).default_open(true).show(ui,|ui|{
+        egui::CollapsingHeader::new(title).id_salt(("sample_layer",id)).default_open(true).show_unindented(ui,|ui|{
             ui.horizontal_wrapped(|ui|{
                 if ui.add_enabled(self.layers.current!=id,egui::Button::new(locale.text("Set Current Layer"))).clicked(){self.layers.current=id;}
                 if let Some(color)=self.layers.color(id){ui.colored_label(color,"■");}

@@ -24,18 +24,60 @@ impl Default for Columns {
 }
 
 impl Columns {
+    // Allocate one fixed row and derive every cell from the same geometry.
+    // Child widgets cannot shift the next column when their text is too wide.
+    fn cell_rects(&self, origin: egui::Pos2) -> [Option<egui::Rect>; 5] {
+        let mut x = origin.x;
+        std::array::from_fn(|index| {
+            if !self.visible[index] { return None; }
+            let rect = egui::Rect::from_min_size(egui::pos2(x, origin.y),
+                Vec2::new(self.widths[index], theme::EXPLORER_BUTTON_SIZE));
+            x = rect.right();
+            Some(rect)
+        })
+    }
+
+    pub(crate) fn allocate_row(&self, ui: &mut egui::Ui) -> [Option<egui::Rect>; 5] {
+        let width: f32 = self.widths.iter().zip(self.visible)
+            .filter_map(|(&width, visible)| visible.then_some(width)).sum();
+        let (row, _) = ui.allocate_exact_size(Vec2::new(width, theme::EXPLORER_BUTTON_SIZE), egui::Sense::hover());
+        self.cell_rects(row.min)
+    }
+
     pub(crate) fn header(&mut self, ui: &mut egui::Ui, locale: Locale) {
-        ui.horizontal(|ui| {
-            for (index, key) in COLUMNS.iter().enumerate() {
-                if !self.visible[index] { continue; }
-                let arrow = if self.sort == index { if self.descending { " ↓" } else { " ↑" } } else { "" };
-                if ui.add_sized([self.widths[index], theme::EXPLORER_BUTTON_SIZE],
-                    egui::Button::new(format!("{}{arrow}", locale.text(key)))).clicked() {
-                    if self.sort == index { self.descending = !self.descending; }
-                    else { self.sort = index; self.descending = false; }
-                }
+        for (index, rect) in self.allocate_row(ui).into_iter().enumerate() {
+            let Some(rect) = rect else { continue; };
+            let label = locale.text(COLUMNS[index]);
+            let response = ui.interact(rect, ui.id().with(("explorer_header", index)), egui::Sense::click());
+            if response.clicked() {
+                if self.sort == index { self.descending = !self.descending; }
+                else { self.sort = index; self.descending = false; }
             }
-        });
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label));
+            let visuals = ui.style().interact(&response);
+            let painter = ui.painter_at(rect);
+            painter.rect_filled(rect, 0.0, visuals.bg_fill);
+            painter.line_segment([rect.right_top(), rect.right_bottom()], visuals.bg_stroke);
+            let active = self.sort == index;
+            let mut text_rect = rect.shrink2(Vec2::new(theme::EXPLORER_CELL_PADDING, 0.0));
+            if active {
+                text_rect.max.x -= theme::EXPLORER_SORT_SIZE + theme::EXPLORER_CELL_PADDING;
+            }
+            painter.with_clip_rect(text_rect).text(
+                text_rect.left_center(), egui::Align2::LEFT_CENTER, label,
+                egui::TextStyle::Button.resolve(ui.style()), visuals.text_color());
+            if active {
+                // Vector chevron: does not depend on glyphs in the bundled font.
+                let r = theme::EXPLORER_SORT_SIZE / 2.0;
+                let center = egui::pos2(rect.right() - theme::EXPLORER_CELL_PADDING - r, rect.center().y);
+                let direction = if self.descending { 1.0 } else { -1.0 };
+                let tip = center + Vec2::new(0.0, direction * r / 2.0);
+                let stroke = egui::Stroke::new(theme::ICON_STROKE, visuals.text_color());
+                painter.line_segment([center + Vec2::new(-r, -direction * r / 2.0), tip], stroke);
+                painter.line_segment([tip, center + Vec2::new(r, -direction * r / 2.0)], stroke);
+            }
+            response.on_hover_text(label);
+        }
     }
 
     fn customize(&mut self, ui: &mut egui::Ui, locale: Locale) {
@@ -148,6 +190,22 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn column_rects_share_exact_boundaries_after_resize_and_hide() {
+        let mut columns = Columns::default();
+        let origin = egui::pos2(12.0, 20.0);
+        let first = columns.cell_rects(origin);
+        assert_eq!(first[0].unwrap().right(), first[1].unwrap().left());
+        columns.widths[0] = 220.0;
+        columns.visible[1] = false;
+        let next = columns.cell_rects(origin);
+        assert!(next[1].is_none());
+        assert_eq!(next[0].unwrap().width(), 220.0);
+        assert_eq!(next[0].unwrap().right(), next[2].unwrap().left());
+        assert_eq!(next[2].unwrap().right(), next[3].unwrap().left());
+        assert_eq!(next[3].unwrap().right(), next[4].unwrap().left());
+    }
 
     #[test]
     fn reset_filters_preserves_layer_mode() {
