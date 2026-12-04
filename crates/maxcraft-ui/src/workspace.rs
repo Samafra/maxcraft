@@ -42,7 +42,7 @@ pub struct Workspace {
     explorer: crate::scene_explorer::Explorer,
     auto_key: bool,
     set_key: bool,
-    coords: [f32; 3],
+    coordinate_offset: bool,
     locale: Locale,
     pending_action: Option<&'static str>,
     object_name: String,
@@ -166,7 +166,7 @@ impl Workspace {
             frame: 0, playing: false, last_playback_time: None,
             preview_view_times: Default::default(),
             explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
-            coords: [0.0; 3], locale: Locale::default(), pending_action: None,
+            coordinate_offset: false, locale: Locale::default(), pending_action: None,
             object_name: String::new(),
             main_toolbar: true, toolbar: crate::main_toolbar::Toolbar::default(),
             search: crate::command_search::Search::default(),
@@ -312,6 +312,50 @@ impl Workspace {
 
     fn pending(&mut self, label: &'static str) {
         self.pending_action = Some(label);
+    }
+
+    // Use the existing numeric transform implementation, never a second
+    // coordinate model. Absolute fields are read from the selected sample;
+    // offset fields apply a single-axis delta when edited.
+    fn bottom_controls(&mut self, ui: &mut egui::Ui, locale: Locale, editable: bool) {
+        let index = self.active_view;
+        let active = self.views[index].display.enabled && self.views[index].selection.sample;
+        let isolated = self.selection_samples[index].management_enabled("End Isolate Selection");
+        let isolate = if isolated { "End Isolate Selection" } else { "Isolate Selection" };
+        if ui.add_enabled(editable && active && self.selection_samples[index].management_enabled(isolate),
+            egui::Button::new(locale.text(isolate))).clicked() {
+            self.dispatch(isolate);
+        }
+        let locked = self.selection_samples[index].selection_locked();
+        if ui.add_enabled(editable && active && (locked || self.selection_samples[index].has_selection()),
+            egui::Button::new(locale.text(if locked { "Unlock Selection" } else { "Lock Selection" }))).clicked() {
+            self.selection_samples[index].toggle_selection_lock();
+        }
+        if ui.add_enabled(editable, egui::Button::new(locale.text("Mini Curve Editor"))).clicked() {
+            self.dispatch("Track View - Curve Editor");
+        }
+        ui.separator();
+        let tools = self.toolbar.selection_tools();
+        let mode = crate::viewport_precision::TransformMode::from_key(tools.mode_key());
+        let reference = self.dialogs.reference_settings().coordinate_frame(tools.coordinates);
+        let values = self.selection_samples[index].numeric_values(mode, reference).filter(|_| active);
+        ui.add_enabled_ui(editable && values.is_some(), |ui| {
+            ui.toggle_value(&mut self.coordinate_offset, locale.text("Offset"));
+            if !self.coordinate_offset { ui.weak(locale.text("Absolute")); }
+            let mut values = if self.coordinate_offset { [0.0; 3] } else { values.unwrap_or_default() };
+            for axis in 0..3 {
+                let mut value = values[axis];
+                let response = ui.add_enabled(mode.axis_enabled(axis), egui::DragValue::new(&mut value)
+                    .prefix(format!("{}: ", ["X", "Y", "Z"][axis])).speed(0.1).max_decimals(3));
+                if response.changed() {
+                    values[axis] = value;
+                    self.selection_samples[index].apply_numeric(crate::viewport_precision::NumericCommand {
+                        index, mode, relative: self.coordinate_offset, values, reference,
+                    });
+                    if self.coordinate_offset { values[axis] = 0.0; }
+                }
+            }
+        });
     }
 
     fn selection_status(&self) -> String {
@@ -1603,9 +1647,7 @@ impl Workspace {
                     });
                 });
                 ui.horizontal_wrapped(|ui| {
-                    for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
-                        ui.add(egui::DragValue::new(&mut self.coords[i]).prefix(format!("{axis}: ")));
-                    }
+                    self.bottom_controls(ui, locale, listener_enabled && !self.dialogs.is_open());
                     ui.toggle_value(&mut self.auto_key, locale.text("Auto Key"));
                     ui.toggle_value(&mut self.set_key, locale.text("Set Key"));
                 });

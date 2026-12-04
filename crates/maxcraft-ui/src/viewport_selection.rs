@@ -86,6 +86,7 @@ pub(crate) struct Sample {
     undo: Vec<ObjectSnapshot>,
     redo: Vec<ObjectSnapshot>,
     selected: u64,
+    selection_locked: bool,
     gesture: Option<Gesture>,
     fence: Vec<Pos2>,
     fence_area: Option<Rect>,
@@ -97,7 +98,7 @@ impl Default for Sample {
         let item = |x,y,category| Item { center: Vec2::new(x,y), angle: 0.0, scale: Vec2::splat(1.0), category, clone_kind: Default::default() };
         let mut objects=crate::sample_objects::Objects::default();
         objects.sync(3);
-        Self { objects, modifier_editor: Default::default(), undo: Vec::new(), redo: Vec::new(), items: vec![item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, gesture: None, fence: Vec::new(), fence_area: None, snap_marker: None }
+        Self { objects, modifier_editor: Default::default(), undo: Vec::new(), redo: Vec::new(), items: vec![item(0.25,0.36,1),item(0.70,0.38,1),item(0.47,0.72,2)], selected: 0, selection_locked: false, gesture: None, fence: Vec::new(), fence_area: None, snap_marker: None }
     }
 }
 
@@ -355,7 +356,21 @@ impl Sample {
     fn restore(&mut self, snapshot:ObjectSnapshot) {
         self.items=snapshot.items;self.selected=snapshot.selected;self.objects=snapshot.objects;
     }
+    pub(crate) fn selection_locked(&self) -> bool {
+        self.selection_locked
+    }
+
+    pub(crate) fn toggle_selection_lock(&mut self) {
+        self.cancel();
+        if self.selection_locked || self.has_selection() {
+            self.selection_locked = !self.selection_locked;
+        }
+    }
+
     pub(crate) fn management_enabled(&self,key:&str)->bool {
+        if self.selection_locked && matches!(key, "Select By Name" | "Select by Name" | "Named Selection Sets" | "Edit Named Selection Sets") {
+            return false;
+        }
         match key {
             "Undo"=>!self.undo.is_empty(),
             "Redo"=>!self.redo.is_empty(),
@@ -391,6 +406,7 @@ impl Sample {
         let before=self.snapshot();
         let (objects,selected)=draft.finish();
         self.objects=objects;
+        let selected = if self.selection_locked { before.selected } else { selected };
         self.selected=self.objects.expand(selected,self.allowed(filter));
         // Pure selection changes are not entries in the object undo history.
         if self.objects!=before.objects {self.record(before);}
@@ -401,6 +417,9 @@ impl Sample {
     pub(crate) fn explorer_rows(&mut self,ui:&mut egui::Ui,locale:Locale,options:(&str,bool,[bool;7],usize)){
         let before=self.snapshot();
         self.objects.row_ui(ui,locale,&self.items,&mut self.selected,options);
+        if self.selection_locked {
+            self.selected = self.objects.expand(before.selected, self.allowed(options.3));
+        }
         if self.objects!=before.objects {self.record(before);}
     }
 
@@ -463,7 +482,7 @@ impl Sample {
         self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category:2,clone_kind:Default::default()});
         self.objects.sync(self.items.len());
         self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_spline(spline);
-        self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
+        if !self.selection_locked { self.selected=self.objects.expand(1_u64<<index,self.allowed(filter)); }
         self.record(before);
         true
     }
@@ -477,7 +496,7 @@ impl Sample {
         self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category:1,clone_kind:Default::default()});
         self.objects.sync(self.items.len());
         self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_primitive(primitive);
-        self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
+        if !self.selection_locked { self.selected=self.objects.expand(1_u64<<index,self.allowed(filter)); }
         self.record(before);
         true
     }
@@ -496,7 +515,7 @@ impl Sample {
         self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category:1,clone_kind:Default::default()});
         self.objects.sync(self.items.len());
         self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_compound(compound);
-        self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
+        if !self.selection_locked { self.selected=self.objects.expand(1_u64<<index,self.allowed(filter)); }
         self.record(before);
         true
     }
@@ -511,7 +530,7 @@ impl Sample {
         self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category,clone_kind:Default::default()});
         self.objects.sync(self.items.len());
         self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_device(device);
-        self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
+        if !self.selection_locked { self.selected=self.objects.expand(1_u64<<index,self.allowed(filter)); }
         self.record(before);
         true
     }
@@ -526,7 +545,7 @@ impl Sample {
         self.items.push(Item{center,angle:0.0,scale:Vec2::splat(1.0),category,clone_kind:Default::default()});
         self.objects.sync(self.items.len());
         self.objects.nodes[index].modifiers=crate::sample_modifiers::Stack::from_utility(utility);
-        self.selected=self.objects.expand(1_u64<<index,self.allowed(filter));
+        if !self.selection_locked { self.selected=self.objects.expand(1_u64<<index,self.allowed(filter)); }
         self.record(before);
         true
     }
@@ -554,7 +573,8 @@ impl Sample {
         for (i,node) in self.objects.nodes.iter_mut().enumerate().skip(previous_count){
             if let Some(stack)=source.stacks.get(i){node.modifiers=stack.clone();}
         }
-        self.selected = self.objects.expand(source.selected,self.allowed(0));
+        let selected = if self.selection_locked { before.selected } else { source.selected };
+        self.selected = self.objects.expand(selected,self.allowed(0));
         self.record(before);
     }
 
@@ -619,6 +639,7 @@ impl Sample {
     }
     pub(crate) fn select_action(&mut self, action: &str, filter: usize) {
         let allowed = self.allowed(filter);
+        if self.selection_locked { return; }
         let mask = match action { "Select All" => allowed, "Select Invert" => !self.selected & allowed, _ => 0 };
         self.selected = self.objects.expand(mask,allowed);
     }
@@ -658,7 +679,9 @@ impl Sample {
         let mut activated = false;
         if interactive && response.clicked_by(egui::PointerButton::Primary) {
             if let Some(p) = response.interact_pointer_pos() {
-                if fence_mode {
+                if self.selection_locked {
+                    if let Some(axis) = hit_handle(p) { settings.axis = axis; }
+                } else if fence_mode {
                     // Click successive vertices, then double-click (or click the first
                     // vertex again) to close the polygon. Escape discards the draft.
                     let closes = self.fence.len() >= 3 && (response.double_clicked()
@@ -692,7 +715,9 @@ impl Sample {
                 let handle = hit_handle(start);
                 if let Some(axis) = handle { settings.axis = axis; }
                 let transform = gizmo && handle.is_some() && self.selected!=0;
-                self.gesture = Some(Gesture { start, points: vec![start], region: tools.region, transform, original: self.items.clone(), selected: self.selected, visible:self.objects.visible_mask() });
+                if transform || !self.selection_locked {
+                    self.gesture = Some(Gesture { start, points: vec![start], region: tools.region, transform, original: self.items.clone(), selected: self.selected, visible:self.objects.visible_mask() });
+                }
                 activated = true;
             }
         }
@@ -998,6 +1023,21 @@ mod tests {
         sample.management_action("Redo",0);
         sample.management_action("Redo",0);
         assert_eq!(sample.objects.nodes[3].layer,layer);
+    }
+
+    #[test]
+    fn selection_lock_blocks_direct_selection_actions() {
+        let mut sample = Sample::default();
+        sample.select_action("Select All", 0);
+        let selected = sample.selected;
+        sample.toggle_selection_lock();
+        assert!(sample.selection_locked());
+        sample.select_action("Select None", 0);
+        assert_eq!(sample.selected, selected);
+        assert!(!sample.management_enabled("Select By Name"));
+        sample.toggle_selection_lock();
+        sample.select_action("Select None", 0);
+        assert_eq!(sample.selected, 0);
     }
 
     #[test]

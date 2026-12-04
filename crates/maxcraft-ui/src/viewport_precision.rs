@@ -156,7 +156,7 @@ impl TransformMode {
     fn title(self) -> &'static str {
         match self { Self::Move => "Move Transform Type-In", Self::Rotate => "Rotate Transform Type-In", Self::Scale => "Scale Transform Type-In" }
     }
-    fn axis_enabled(self, axis: usize) -> bool {
+    pub(crate) fn axis_enabled(self, axis: usize) -> bool {
         match self { Self::Move | Self::Scale => axis<2, Self::Rotate => axis==2 }
     }
     fn step(self, grid: GridSettings) -> f32 {
