@@ -38,6 +38,7 @@ pub struct Workspace {
     frame: i32,
     playing: bool,
     last_playback_time: Option<f64>,
+    preview_view_times: crate::timeline::ViewTimes,
     explorer: crate::scene_explorer::Explorer,
     auto_key: bool,
     set_key: bool,
@@ -163,6 +164,7 @@ impl Workspace {
             operations: Default::default(),
             object_dialog: None,
             frame: 0, playing: false, last_playback_time: None,
+            preview_view_times: Default::default(),
             explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
             coords: [0.0; 3], locale: Locale::default(), pending_action: None,
             object_name: String::new(),
@@ -1152,6 +1154,24 @@ impl Workspace {
                 }
             }
         }
+        // The timestamp is an explicit UI preview, not evaluated animation.
+        // Paint it without touching the camera, selection, grid or overlay menus.
+        if enabled && self.playing {
+            let time = self.dialogs.preview_time();
+            let value = self.dialogs.time_display().format(self.preview_view_times.frame(index), time.rate);
+            let label = format!("{} · {}: {}", locale.text("Preview"), locale.text("Frame"), value);
+            let background = theme::VIEW_OVERLAY_BACKING;
+            let ink = theme::viewport_contrast_ink(background);
+            let galley = painter.layout_no_wrap(label, egui::FontId::proportional(theme::VIEW_LABEL_SIZE), ink);
+            let size = galley.size() + Vec2::splat(2.0 * theme::VIEW_MENU_INSET);
+            if size.x + 2.0 * theme::VIEW_MENU_INSET <= rect.width()
+                && size.y + 2.0 * theme::VIEW_MENU_INSET + theme::VIEW_MENU_HEIGHT <= rect.height()
+            {
+                let badge = Rect::from_min_size(rect.right_bottom() - size - Vec2::splat(theme::VIEW_MENU_INSET), size);
+                painter.rect_filled(badge, 0.0, background);
+                painter.galley(badge.min + Vec2::splat(theme::VIEW_MENU_INSET), galley, ink);
+            }
+        }
         if enabled && mode == Mode::ZoomRegion && self.active_view == index {
             if let (Some(start), Some(end)) = (self.region_start, ui.input(|input| input.pointer.latest_pos())) {
                 painter.rect_stroke(Rect::from_two_pos(start, end).intersect(rect), 0.0,
@@ -1662,6 +1682,12 @@ impl Workspace {
             if !layout.kind.indices().contains(&self.active_view) {
                 self.active_view = 3;
             }
+            let active = self.active_view;
+            let eligible = std::array::from_fn(|index| {
+                self.views[index].display.enabled
+                    && if self.maximized { index == active } else { layout.kind.indices().contains(&index) }
+            });
+            self.preview_view_times.update(self.frame, self.playing, preview_time.active_only, active, eligible);
             if self.maximized {
                 self.draw_view(ui, rect, self.active_view);
             } else {
@@ -1671,6 +1697,9 @@ impl Workspace {
                 for (index, region) in layout.regions(rect) {
                     self.draw_view(ui, region, index);
                 }
+            }
+            if self.active_view != active && self.playing {
+                ctx.request_repaint();
             }
             rect
         }).inner;

@@ -49,6 +49,7 @@ pub(crate) struct PreviewTime {
     pub(crate) fps: f64,
     pub(crate) rate: u32,
     pub(crate) real_time: bool,
+    pub(crate) active_only: bool,
     pub(crate) looped: bool,
 }
 
@@ -75,6 +76,28 @@ impl PreviewTime {
         }
     }
 }
+/// Per-view preview timestamps, independent of scene and camera state.
+/// Non-playing navigation synchronizes every view; during playback only
+/// visible, enabled targets receive the current global frame.
+#[derive(Default)]
+pub(crate) struct ViewTimes {
+    frames: [i32; 4],
+}
+
+impl ViewTimes {
+    pub(crate) fn update(&mut self, frame: i32, playing: bool, active_only: bool, active: usize, eligible: [bool; 4]) {
+        for (index, value) in self.frames.iter_mut().enumerate() {
+            if !playing || (eligible[index] && (!active_only || index == active)) {
+                *value = frame;
+            }
+        }
+    }
+
+    pub(crate) fn frame(&self, index: usize) -> i32 {
+        self.frames[index]
+    }
+}
+
 pub(crate) const PLAYBACK: &[&str] = &["Go to Start", "Previous Frame", "Play Animation", "Next Frame", "Go to End"];
 
 fn frame_at(rect: Rect, x: f32, time: PreviewTime) -> i32 {
@@ -144,7 +167,24 @@ mod tests {
     use super::*;
 
     fn time(start: i32, end: i32, looped: bool) -> PreviewTime {
-        PreviewTime { start, end, fps: 30.0, rate: 30, real_time: true, looped }
+        PreviewTime { start, end, fps: 30.0, rate: 30, real_time: true, active_only: true, looped }
+    }
+
+    #[test]
+    fn viewport_preview_targets_follow_active_and_visibility() {
+        let mut views = ViewTimes::default();
+        views.update(10, false, true, 3, [true; 4]);
+        assert_eq!(views.frames, [10; 4]);
+        views.update(11, true, true, 3, [true; 4]);
+        assert_eq!(views.frames, [10, 10, 10, 11]);
+        views.update(12, true, true, 0, [true; 4]);
+        assert_eq!(views.frames, [12, 10, 10, 11]);
+        views.update(13, true, false, 0, [true, false, true, false]);
+        assert_eq!(views.frames, [13, 10, 13, 11]);
+        views.update(14, true, true, 1, [true, false, true, true]);
+        assert_eq!(views.frames, [13, 10, 13, 11]);
+        views.update(15, false, true, 1, [false; 4]);
+        assert_eq!(views.frames, [15; 4]);
     }
 
     #[test]

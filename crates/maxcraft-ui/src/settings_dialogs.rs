@@ -252,6 +252,7 @@ impl Dialogs {
             fps: rate * speed,
             rate: rate as u32,
             real_time: s.real_time,
+            active_only: s.active_only,
             looped: s.looped,
         }
     }
