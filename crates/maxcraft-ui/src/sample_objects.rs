@@ -159,18 +159,6 @@ impl Objects {
             }
         }
     }
-    // Render a bounded list in hierarchy order. Parent depth is capped by the
-    // slot count, and links are checked for cycles before they are accepted.
-    #[cfg(test)]
-    fn hierarchy(&self)->Vec<(usize,usize)>{
-        fn visit(objects:&Objects,parent:Option<usize>,depth:usize,out:&mut Vec<(usize,usize)>){
-            if depth>=LIMIT{return;}
-            for (i,n) in objects.nodes.iter().enumerate(){
-                if n.parent==parent{out.push((i,depth));visit(objects,Some(i),depth+1,out);}
-            }
-        }
-        let mut out=Vec::new();visit(self,None,0,&mut out);out
-    }
     pub(crate) fn layer_color(&self,i:usize)->Option<egui::Color32>{
         self.nodes.get(i).and_then(|n|self.layers.color(n.layer))
     }
@@ -302,9 +290,9 @@ impl Objects {
             || self.layers.children(Some(id)).into_iter().any(|child|self.layer_matches(child,locale,items,query,filters))
     }
 
-    fn layer_branch(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(&str,[bool;7],usize),branch:(usize,bool), columns: &mut Columns){
+    fn layer_branch(&mut self,ui:&mut egui::Ui,locale:Locale,items:&[Item],selected:&mut u64,options:(&str,[bool;7],usize),branch:(usize,bool,&mut Columns)){
         let (query,filters,filter)=options;
-        let (id,ancestor_match)=branch;
+        let (id,ancestor_match,columns)=branch;
         if !ancestor_match && !self.layer_matches(id,locale,items,query,filters){return;}
         let name=self.layers.name(id,locale);
         let matched=ancestor_match || name.to_lowercase().contains(query);
@@ -331,7 +319,7 @@ impl Objects {
             let mut members:Vec<usize>=self.nodes.iter().enumerate().filter(|(i,n)|n.layer==id && (matched||self.object_matches(*i,items[*i],locale,query,columns)) && Self::category_match(items[*i],filters)).map(|(i,_)|i).collect();
             self.sort_members(&mut members,items,locale,columns);
             for i in members{self.object_row(ui,locale,items,selected,(i,0,filter),columns);}
-            for child in self.layers.children(Some(id)){self.layer_branch(ui,locale,items,selected,options,(child,matched),columns);}
+            for child in self.layers.children(Some(id)){self.layer_branch(ui,locale,items,selected,options,(child,matched,&mut *columns));}
         });
     }
 
@@ -340,7 +328,7 @@ impl Objects {
         let query=search.trim().to_lowercase();
         if by_layer{
             ui.weak(format!("{}: {}",locale.text("Current Layer"),self.layers.name(self.layers.current,locale)));
-            for root in self.layers.children(None){self.layer_branch(ui,locale,items,selected,(&query,filters,filter),(root,false),columns);}
+            for root in self.layers.children(None){self.layer_branch(ui,locale,items,selected,(&query,filters,filter),(root,false,&mut *columns));}
         }else{
             let mut previous_group=None;
             for (i,depth) in self.sorted_hierarchy(items,locale,columns){
@@ -409,6 +397,8 @@ pub(crate) struct Draft{
     target:usize,
     selected:u64,
     objects:Objects,
+    // Dialog presentation is independent of the docked explorer.
+    columns: Columns,
 }
 impl Draft{
     pub(crate) fn new(key:&'static str,index:usize,objects:Objects,selected:u64,name:String)->Self{
@@ -420,7 +410,7 @@ impl Draft{
         let target=if key=="Manage Layers"{objects.layers.current}
             else if key=="Attach"{objects.groups.iter().position(Option::is_some).unwrap_or(0)}
             else{(0..objects.nodes.len()).find(|i|selected&bit(*i)==0).unwrap_or(0)};
-        Self{key,index,name,target,selected,objects}
+        Self{key,index,name,target,selected,objects,columns:Columns::default()}
     }
     pub(crate) fn show(&mut self,ctx:&egui::Context,locale:Locale,items:&[Item],filter:usize)->Option<bool>{
         if ctx.input(|i|i.key_pressed(egui::Key::Escape)){return Some(false);}
@@ -464,8 +454,9 @@ impl Draft{
                     }
                     "Select By Name"|"Select by Name"=>{
                         ui.text_edit_singleline(&mut self.name);
-                        egui::ScrollArea::vertical().max_height(maxcraft_theme::OPERATIONS_SCROLL_HEIGHT).show(ui,|ui|{
-                            self.objects.row_ui(ui,locale,items,&mut self.selected,(&self.name,false,[false;7],filter));
+                        egui::ScrollArea::both().max_height(maxcraft_theme::OPERATIONS_SCROLL_HEIGHT).show(ui,|ui|{
+                            self.columns.header(ui, locale);
+                            self.objects.row_ui(ui,locale,items,&mut self.selected,(&self.name,false,[false;7],filter),&mut self.columns);
                         });
                     }
                     _=>{
@@ -554,6 +545,25 @@ mod tests{
         objects.immediate("End Isolate Selection",0);
         assert!(objects.shown(0));
     }
+    #[test]
+    fn sorted_hierarchy_preserves_parent_and_collapse() {
+        let mut objects = Objects::default();
+        objects.sync(3);
+        objects.nodes[0].name = "Zulu".into();
+        objects.nodes[1].name = "Alpha".into();
+        objects.nodes[2].name = "Beta".into();
+        assert!(objects.link(bit(1), 0));
+        let item = Item { center: egui::Vec2::ZERO, angle: 0.0, scale: egui::Vec2::splat(1.0), category: 1, clone_kind: Default::default() };
+        let items = [item; 3];
+        let locale = Locale::default();
+        let mut columns = Columns::default();
+        assert_eq!(objects.sorted_hierarchy(&items, locale, &columns), vec![(2, 0), (0, 0), (1, 1)]);
+        columns.descending = true;
+        assert_eq!(objects.sorted_hierarchy(&items, locale, &columns), vec![(0, 0), (1, 1), (2, 0)]);
+        columns.collapsed = bit(0);
+        assert_eq!(objects.sorted_hierarchy(&items, locale, &columns), vec![(0, 0), (2, 0)]);
+    }
+
     #[test]
     fn explorer_filters_cover_all_seven_categories(){
         for category in 1..=7{

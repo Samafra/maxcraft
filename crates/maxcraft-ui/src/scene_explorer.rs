@@ -24,7 +24,7 @@ impl Default for Columns {
 }
 
 impl Columns {
-    fn header(&mut self, ui: &mut egui::Ui, locale: Locale) {
+    pub(crate) fn header(&mut self, ui: &mut egui::Ui, locale: Locale) {
         ui.horizontal(|ui| {
             for (index, key) in COLUMNS.iter().enumerate() {
                 if !self.visible[index] { continue; }
