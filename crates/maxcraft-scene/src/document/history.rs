@@ -3,6 +3,7 @@
 
 use super::{checked_name, Scene, SceneState, SelectionFilter, SelectionMode, SelectionQuery};
 use crate::{LayerProperties, NodeKind, NodeProperties, SceneError};
+use maxcraft_geometry::PrimitiveParams;
 use maxcraft_core::{
     id::{LayerTag, NodeTag}, Command, CommandKey, History, HistoryError,
     IdAllocator, LayerId, NodeId, Transform,
@@ -15,6 +16,10 @@ use maxcraft_core::{
 pub enum SceneCommand<'a> {
     RenameScene { name: &'a str },
     CreateNode { name: &'a str, kind: NodeKind, transform: Transform },
+    CreatePrimitive { name: &'a str, transform: Transform, params: PrimitiveParams },
+    AttachPrimitive { id: NodeId, params: PrimitiveParams },
+    SetPrimitiveParams { id: NodeId, params: PrimitiveParams },
+    DetachGeometry { id: NodeId },
     RenameNode { id: NodeId, name: &'a str },
     SetNodeTransform { id: NodeId, transform: Transform },
     SetNodeKind { id: NodeId, kind: NodeKind },
@@ -50,6 +55,10 @@ impl SceneCommand<'_> {
         let key = match self {
             Self::RenameScene { .. } => "maxcraft.scene.rename_scene",
             Self::CreateNode { .. } => "maxcraft.scene.create_node",
+            Self::CreatePrimitive { .. } => "maxcraft.scene.create_primitive",
+            Self::AttachPrimitive { .. } => "maxcraft.scene.attach_primitive",
+            Self::SetPrimitiveParams { .. } => "maxcraft.scene.set_primitive_params",
+            Self::DetachGeometry { .. } => "maxcraft.scene.detach_geometry",
             Self::RenameNode { .. } => "maxcraft.scene.rename_node",
             Self::SetNodeTransform { .. } => "maxcraft.scene.set_node_transform",
             Self::SetNodeKind { .. } => "maxcraft.scene.set_node_kind",
@@ -113,6 +122,17 @@ impl Command<SceneState> for PreparedCommand<'_> {
                 };
                 state.insert_node(id, checked_name(name)?, kind, transform)
             },
+            SceneCommand::CreatePrimitive { name, transform, params } => {
+                let SceneCommandOutcome::NodeCreated(id) = self.outcome else {
+                    unreachable!("prepared primitive identity");
+                };
+                let name = checked_name(name)?;
+                let geometry = params.evaluate().map_err(SceneError::Geometry)?;
+                state.insert_primitive(id, name, transform, geometry)
+            },
+            SceneCommand::AttachPrimitive { id, params } => state.attach_primitive(id, params),
+            SceneCommand::SetPrimitiveParams { id, params } => state.set_primitive_params(id, params),
+            SceneCommand::DetachGeometry { id } => state.detach_geometry(id),
             SceneCommand::RenameNode { id, name } => state.rename_node(id, name),
             SceneCommand::SetNodeTransform { id, transform } => state.set_node_transform(id, transform),
             SceneCommand::SetNodeKind { id, kind } => state.set_node_kind(id, kind),
@@ -247,7 +267,7 @@ impl SceneHistory {
     /// Exhaustion in preparation also leaves scene and history untouched.
     fn prepare<'a>(&mut self, command: SceneCommand<'a>, index: usize) -> Result<PreparedCommand<'a>, HistoryError<SceneError>> {
         let outcome = match command {
-            SceneCommand::CreateNode { .. } => self.node_ids.allocate().map(SceneCommandOutcome::NodeCreated),
+            SceneCommand::CreateNode { .. } | SceneCommand::CreatePrimitive { .. } => self.node_ids.allocate().map(SceneCommandOutcome::NodeCreated),
             SceneCommand::CreateLayer { .. } => self.layer_ids.allocate().map(SceneCommandOutcome::LayerCreated),
             _ => Ok(SceneCommandOutcome::Applied),
         }.map_err(|source| HistoryError::Rejected {

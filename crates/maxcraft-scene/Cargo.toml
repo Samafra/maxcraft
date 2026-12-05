@@ -7,3 +7,4 @@ description = "Platform-independent in-memory scene document and node registry"
 
 [dependencies]
 maxcraft-core.workspace = true
+maxcraft-geometry.workspace = true

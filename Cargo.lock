@@ -1252,6 +1252,7 @@ name = "maxcraft-scene"
 version = "0.1.0"
 dependencies = [
  "maxcraft-core",
+ "maxcraft-geometry",
 ]
 
 [[package]]

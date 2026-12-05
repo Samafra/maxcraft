@@ -1551,3 +1551,11 @@ Choose parent node	Elegir nodo padre
 Geometry previews require 2D samples; real nodes use Scene Explorer	Las vistas de geometría de muestra requieren Muestras 2D; los nodos reales usan el explorador de escena
 Real modifier stack not connected	Pila de modificadores reales aún no conectada
 Selection sample enabled; switch to 2D samples to use it	Muestra de selección activada; cambia a Muestras 2D para utilizarla
+Primitive geometry evaluation failed	No se pudo evaluar la geometría de la primitiva
+Primitive requires a geometry node	La primitiva requiere un nodo de geometría
+Scene node already has geometry	El nodo de escena ya tiene geometría
+Scene node has no geometry	El nodo de escena no tiene geometría
+Create primitive geometry	Crear geometría primitiva
+Attach primitive geometry	Asociar geometría primitiva
+Edit primitive parameters	Editar parámetros de primitiva
+Detach primitive geometry	Desasociar geometría primitiva

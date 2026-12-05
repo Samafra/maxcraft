@@ -211,6 +211,10 @@ pub fn scene_error_text(locale: Locale, error: SceneError) -> &'static str {
         SceneError::NodeNotSelectable(_) => "Scene node is not selectable",
         SceneError::SelectionSetNotFound => "Scene selection set not found",
         SceneError::DuplicateSelectionSetName => "Duplicate scene selection set name",
+        SceneError::Geometry(_) => "Primitive geometry evaluation failed",
+        SceneError::GeometryRequiresNodeKind(_) => "Primitive requires a geometry node",
+        SceneError::NodeAlreadyHasGeometry(_) => "Scene node already has geometry",
+        SceneError::NodeHasNoGeometry(_) => "Scene node has no geometry",
     };
     locale.text(key)
 }
@@ -227,5 +231,24 @@ pub fn history_error_text(locale: Locale, error: &HistoryError<SceneError>) -> S
             index.saturating_add(1),
             scene_error_text(locale, *source),
         ),
+    }
+}
+
+#[cfg(test)]
+mod primitive_error_tests {
+    use super::*;
+
+    #[test]
+    fn primitive_node_errors_are_localized() {
+        let id = NodeId::from_raw(1).unwrap();
+        for (error, english, spanish) in [
+            (SceneError::GeometryRequiresNodeKind(id), "Primitive requires a geometry node", "La primitiva requiere un nodo de geometría"),
+            (SceneError::NodeAlreadyHasGeometry(id), "Scene node already has geometry", "El nodo de escena ya tiene geometría"),
+            (SceneError::NodeHasNoGeometry(id), "Scene node has no geometry", "El nodo de escena no tiene geometría"),
+        ] {
+            assert_eq!(scene_error_text(Locale::En, error), english);
+            assert_eq!(scene_error_text(Locale::Es, error), spanish);
+        }
+        assert!(Locale::Es.has_translation("Primitive geometry evaluation failed"));
     }
 }

@@ -179,3 +179,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.03.I — Standard Primitives audit and common API
 
 2.03.H accepted 52/52. All ten initial generators retain their own parameters and use a typed unified descriptor, stable keys, shared count preflight, evaluated snapshot and atomic regeneration. See [audit and contracts](geometry-2.03-i.md). No reference parity claim or scene/UI integration. Local validation pending.
+
+## Phase 2.04.A — Scene primitive ownership
+
+2.03.I accepted 49/49. Explicit primitive creation, attachment, same-kind editing, detachment, exact sampled local/world bounds and transactional scene history. Metadata-only nodes remain supported. No interactive creation, rendering, sample conversion or file persistence. See [scene contracts](scene-2.04-a.md). Local validation pending.

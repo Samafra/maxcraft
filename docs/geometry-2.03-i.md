@@ -42,3 +42,7 @@ Check startup, four stable viewports, scene/layer explorer, real transforms/hist
 ## Next gate
 
 2.04.A: integrate the typed geometry descriptor and evaluated mesh into maxcraft-scene with explicit node geometry ownership, typed errors, local bounds and transactional creation/editing. Preserve metadata-only nodes, existing transforms, selection, layers and history. No automatic sample conversion, renderer or file format at this gate.
+
+## Acceptance update
+
+User confirmed 49/49 checks. Cumulative accepted checklist: 2,793 (1,647 phase 1; 1,146 phase 2). All 304 geometry tests accepted. Proceed to 2.04.A.

@@ -29,6 +29,10 @@ fn history_label(key: CommandKey) -> &'static str {
     match key.as_str() {
         "maxcraft.scene.rename_scene" => "Rename scene",
         "maxcraft.scene.create_node" => "Create scene node",
+        "maxcraft.scene.create_primitive" => "Create primitive geometry",
+        "maxcraft.scene.attach_primitive" => "Attach primitive geometry",
+        "maxcraft.scene.set_primitive_params" => "Edit primitive parameters",
+        "maxcraft.scene.detach_geometry" => "Detach primitive geometry",
         "maxcraft.scene.rename_node" => "Rename scene node",
         "maxcraft.scene.set_node_transform" => "Transform",
         "maxcraft.scene.set_node_kind" => "Change node category",
@@ -511,5 +515,19 @@ mod tests {
         assert!(enabled(&scene, "Redo"));
         ui.dispatch(&mut scene, "Redo", TransformMode::Move);
         assert_eq!(scene.state(), &baseline);
+    }
+
+    #[test]
+    fn primitive_history_labels_are_localized() {
+        for (key, english, spanish) in [
+            ("maxcraft.scene.create_primitive", "Create primitive geometry", "Crear geometría primitiva"),
+            ("maxcraft.scene.attach_primitive", "Attach primitive geometry", "Asociar geometría primitiva"),
+            ("maxcraft.scene.set_primitive_params", "Edit primitive parameters", "Editar parámetros de primitiva"),
+            ("maxcraft.scene.detach_geometry", "Detach primitive geometry", "Desasociar geometría primitiva"),
+        ] {
+            let label = history_label(CommandKey::new(key).unwrap());
+            assert_eq!(Locale::En.text(label), english);
+            assert_eq!(Locale::Es.text(label), spanish);
+        }
     }
 }

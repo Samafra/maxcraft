@@ -1,6 +1,7 @@
 //! Stable scene error codes, independent of presentation language.
 
 use maxcraft_core::{CoreError, LayerId, NodeId};
+use maxcraft_geometry::GeometryError;
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -22,6 +23,10 @@ pub enum SceneError {
     NodeNotSelectable(NodeId),
     SelectionSetNotFound,
     DuplicateSelectionSetName,
+    Geometry(GeometryError),
+    GeometryRequiresNodeKind(NodeId),
+    NodeAlreadyHasGeometry(NodeId),
+    NodeHasNoGeometry(NodeId),
 }
 
 pub type SceneResult<T> = Result<T, SceneError>;
@@ -45,6 +50,10 @@ impl SceneError {
             Self::NodeNotSelectable(_) => "scene.node_not_selectable",
             Self::SelectionSetNotFound => "scene.selection_set_not_found",
             Self::DuplicateSelectionSetName => "scene.duplicate_selection_set_name",
+            Self::Geometry(error) => error.code(),
+            Self::GeometryRequiresNodeKind(_) => "scene.geometry_requires_node_kind",
+            Self::NodeAlreadyHasGeometry(_) => "scene.node_already_has_geometry",
+            Self::NodeHasNoGeometry(_) => "scene.node_has_no_geometry",
         }
     }
 }
@@ -58,7 +67,7 @@ impl From<CoreError> for SceneError {
 impl fmt::Display for SceneError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NodeNotFound(id) | Self::DuplicateNode(id) | Self::HierarchyCycle(id) | Self::NodeHasChildren(id) | Self::NodeNotSelectable(id) => {
+            Self::NodeNotFound(id) | Self::DuplicateNode(id) | Self::HierarchyCycle(id) | Self::NodeHasChildren(id) | Self::NodeNotSelectable(id) | Self::GeometryRequiresNodeKind(id) | Self::NodeAlreadyHasGeometry(id) | Self::NodeHasNoGeometry(id) => {
                 write!(formatter, "{}: {}", self.code(), id.get())
             }
             Self::LayerNotFound(id) | Self::DuplicateLayer(id) | Self::LayerNotEmpty(id) => {
@@ -73,6 +82,7 @@ impl std::error::Error for SceneError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Identity(error) | Self::Math(error) => Some(error),
+            Self::Geometry(error) => Some(error),
             _ => None,
         }
     }

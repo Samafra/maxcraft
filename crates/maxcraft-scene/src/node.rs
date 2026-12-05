@@ -1,7 +1,9 @@
-//! Named, typed scene nodes. Category metadata is not evaluated geometry.
+//! Named, typed scene nodes with optional evaluated primitive geometry.
 
 use crate::{NodeProperties, SceneError, SceneResult};
-use maxcraft_core::{LayerId, NodeId, Transform};
+use maxcraft_core::{Bounds, LayerId, NodeId, Transform};
+use maxcraft_geometry::EvaluatedPrimitive;
+use std::sync::Arc;
 
 /// Maximum number of Unicode scalar values in a trimmed document or node name.
 pub const MAX_NAME_CHARS: usize = 256;
@@ -19,7 +21,7 @@ pub(crate) fn checked_name(name: &str) -> SceneResult<String> {
     Ok(trimmed.to_owned())
 }
 
-/// Category only. Geometry, lights and cameras have no evaluated payload yet.
+/// Category metadata. Geometry nodes may have an evaluated primitive payload;
 /// Empty is a named transform node without domain-specific content.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum NodeKind {
@@ -71,6 +73,9 @@ pub struct Node {
     parent: Option<NodeId>,
     layer: LayerId,
     properties: NodeProperties,
+    // Immutable payloads are shared by history snapshots. Edits replace the
+    // entire Arc; no interior mutation can change an older snapshot.
+    geometry: Option<Arc<EvaluatedPrimitive>>,
 }
 
 impl Node {
@@ -89,6 +94,7 @@ impl Node {
             parent: None,
             layer,
             properties: NodeProperties::default(),
+            geometry: None,
         }
     }
 
@@ -119,6 +125,19 @@ impl Node {
 
     pub const fn properties(&self) -> NodeProperties {
         self.properties
+    }
+
+    /// Metadata-only geometry nodes deliberately return None.
+    pub fn geometry(&self) -> Option<&EvaluatedPrimitive> {
+        self.geometry.as_deref()
+    }
+
+    pub fn local_bounds(&self) -> Option<Bounds> {
+        self.geometry().map(|geometry| *geometry.bounds())
+    }
+
+    pub(crate) fn set_geometry(&mut self, geometry: Option<EvaluatedPrimitive>) {
+        self.geometry = geometry.map(Arc::new);
     }
 
     pub(crate) fn set_layer(&mut self, layer: LayerId) {

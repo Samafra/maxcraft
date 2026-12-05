@@ -3,10 +3,13 @@
 use crate::node::checked_name;
 use crate::{EffectiveProperties, Layer, LayerProperties, Node, NodeKind, NodeProperties, SceneError, SceneResult};
 use maxcraft_core::{id::{LayerTag, NodeTag}, IdAllocator, LayerId, Matrix4, NodeId, SceneId, Transform};
+use maxcraft_core::Bounds;
+use maxcraft_geometry::{EvaluatedPrimitive, PrimitiveParams};
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
 mod selection;
 mod history;
+mod geometry;
 pub use history::{SceneCommand, SceneCommandOutcome, SceneHistory};
 pub use selection::{NameMatch, SelectionFilter, SelectionMode, SelectionQuery};
 
@@ -199,7 +202,12 @@ impl SceneState {
     }
 
     fn set_node_kind(&mut self, id: NodeId, kind: NodeKind) -> SceneResult<()> {
-        self.node_mut(id)?.set_kind(kind);
+        let node = self.node_mut(id)?;
+        // Never silently discard a real mesh through a metadata operation.
+        if node.geometry().is_some() && kind != NodeKind::Geometry {
+            return Err(SceneError::GeometryRequiresNodeKind(id));
+        }
+        node.set_kind(kind);
         self.prune_selection();
         Ok(())
     }
@@ -406,8 +414,8 @@ impl Scene {
         self.state.set_node_transform(id, transform)
     }
 
-    /// Change category metadata only; this does not convert geometry or
-    /// allocate a camera/light payload.
+    /// Change category metadata only. A node with a primitive must first
+    /// explicitly detach its geometry before changing to another category.
     pub fn set_node_kind(&mut self, id: NodeId, kind: NodeKind) -> SceneResult<()> {
         self.state.set_node_kind(id, kind)
     }
