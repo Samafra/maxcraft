@@ -183,3 +183,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.04.A — Scene primitive ownership
 
 2.03.I accepted 49/49. Explicit primitive creation, attachment, same-kind editing, detachment, exact sampled local/world bounds and transactional scene history. Metadata-only nodes remain supported. No interactive creation, rendering, sample conversion or file persistence. See [scene contracts](scene-2.04-a.md). Local validation pending.
+
+## Phase 2.04.B — Real primitive Create and Modify
+
+2.04.A accepted 52/52. Ten real keyboard-entry primitive forms and same-kind Modify drafts, exact-name automatic naming, conditional atomic selection, active layer ownership and Undo/Redo. Unsupported controls and TextPlus are not functional real geometry; sample forms remain independent. Rendering and reference parity pending. See [contracts](scene-2.04-b.md).

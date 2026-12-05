@@ -2,6 +2,7 @@ mod command_panels;
 mod command_search;
 mod command_registry;
 mod create_panel;
+mod real_primitives;
 mod customization;
 mod docking;
 mod graph_editors;

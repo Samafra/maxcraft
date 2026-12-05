@@ -97,6 +97,7 @@ pub struct Workspace {
     quad: crate::quad_menu::QuadMenu,
     geometry_group: &'static str,
     create_drafts: crate::create_panel::CreateDrafts,
+    real_primitives: crate::real_primitives::PrimitiveUi,
     other_panels: crate::command_panels::Panels,
     dialogs: crate::settings_dialogs::Dialogs,
     docking: Docking,
@@ -244,6 +245,7 @@ impl Workspace {
             quad: crate::quad_menu::QuadMenu::default(),
             geometry_group: "Standard Primitives", object_color: theme::OBJECT_COLOR,
             create_drafts: crate::create_panel::CreateDrafts::default(),
+            real_primitives: crate::real_primitives::PrimitiveUi::default(),
             other_panels: crate::command_panels::Panels::default(),
             dialogs: crate::settings_dialogs::Dialogs::default(),
             docking: Docking::default(),
@@ -916,6 +918,7 @@ impl Workspace {
         let was_samples = self.explorer.is_samples();
         let manage=ui.add_enabled_ui(enabled,|ui|self.explorer.show(ui,locale,&mut self.maximized,sample,filter,&mut self.scene_adapter)).inner;
         if was_samples != self.explorer.is_samples() {
+            self.real_primitives = Default::default();
             for sample in &mut self.selection_samples { sample.cancel(); }
             self.real_selection.close();
             self.real_edit.close();
@@ -935,10 +938,10 @@ impl Workspace {
             }
         });
         ui.separator();
+        if self.panel != 1 || self.explorer.is_samples() {
+            self.real_primitives.clear_modify();
+        }
         if self.panel == 0 {
-            if !self.explorer.is_samples() {
-                ui.weak(locale.text("Geometry previews require 2D samples; real nodes use Scene Explorer"));
-            }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
                 for (index, name) in menus::CATEGORIES.iter().enumerate() {
@@ -962,7 +965,7 @@ impl Workspace {
                 });
             ui.push_id((self.category, self.geometry_group), |ui| {
                 egui::CollapsingHeader::new(locale.text("Object Type")).default_open(true).show(ui, |ui| {
-                    if self.category == 0 && matches!(self.geometry_group, "Standard Primitives" | "Extended Primitives") {
+                    if self.explorer.is_samples() && self.category == 0 && matches!(self.geometry_group, "Standard Primitives" | "Extended Primitives") {
                         let mut reference = self.dialogs.reference_settings();
                         if ui.checkbox(&mut reference.auto_grid, locale.text("AutoGrid")).changed() {
                             self.dialogs.restore_reference_settings(reference);
@@ -990,6 +993,20 @@ impl Workspace {
                         ui.end_row();
                     });
                 });
+                // Real scene forms use typed engine parameters only. Never fall
+                // through to sample creation, even for an unsupported object type.
+                if !self.explorer.is_samples() {
+                    let enabled = self.object_dialog.is_none() && !self.operations.is_open()
+                        && !self.type_in.is_open() && !self.real_edit.is_open() && !self.dialogs.is_open()
+                        && !self.viewport_configuration.is_open() && !self.profile_manager_open;
+                    let kind = self.primitive.filter(|_| self.category == 0 && self.geometry_group == "Standard Primitives")
+                        .and_then(crate::real_primitives::kind_for_label);
+                    if self.real_primitives.show_create(ui, locale, kind, &mut self.scene_adapter, enabled) {
+                        self.pending_action = None;
+                        self.navigation_mode = Mode::None;
+                    }
+                    return;
+                }
                 egui::CollapsingHeader::new(locale.text("Name and Color")).default_open(true).show(ui, |ui| {
                     let _ = self.name_and_color(ui);
                     if self.explorer.is_samples() {
@@ -1067,6 +1084,12 @@ impl Workspace {
             }
             let real_count = (!self.explorer.is_samples()).then(|| self.scene_adapter.state().selection_count());
             self.other_panels.show(ui, locale, self.panel, real_count);
+            if self.panel == 1 && !self.explorer.is_samples() {
+                let enabled = self.object_dialog.is_none() && !self.operations.is_open()
+                    && !self.type_in.is_open() && !self.real_edit.is_open() && !self.dialogs.is_open()
+                    && !self.viewport_configuration.is_open() && !self.profile_manager_open;
+                self.real_primitives.show_modify(ui, locale, &mut self.scene_adapter, enabled);
+            }
             if self.panel == 1 && real_count.is_some_and(|count| count > 0) {
                 for key in ["Object Properties", "Transform Type-In"] {
                     if ui.add_enabled(self.sample_operation_enabled(key), egui::Button::new(locale.text(key))).clicked() {

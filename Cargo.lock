@@ -1269,6 +1269,7 @@ dependencies = [
  "eframe",
  "image",
  "maxcraft-core",
+ "maxcraft-geometry",
  "maxcraft-i18n",
  "maxcraft-scene",
  "maxcraft-theme",

@@ -1559,3 +1559,21 @@ Create primitive geometry	Crear geometría primitiva
 Attach primitive geometry	Asociar geometría primitiva
 Edit primitive parameters	Editar parámetros de primitiva
 Detach primitive geometry	Desasociar geometría primitiva
+Choose a supported real primitive	Selecciona una primitiva real compatible
+Real geometry; viewport rendering pending	Geometría real; visualización en visores pendiente
+Object color inherited from layer	Color del objeto heredado de la capa
+Select one real primitive to edit	Selecciona una única primitiva real para editar
+Mesh vertices	Vértices de la malla
+Mesh faces	Caras de la malla
+Mesh triangles	Triángulos de la malla
+Bottom Radius	Radio inferior
+Top Radius	Radio superior
+Longitude Segments	Segmentos longitudinales
+Latitude Segments	Segmentos latitudinales
+Subdivisions	Subdivisiones
+Outer Radius	Radio exterior
+Inner Radius	Radio interior
+Major Radius	Radio principal
+Minor Radius	Radio secundario
+Major Segments	Segmentos principales
+Minor Segments	Segmentos secundarios

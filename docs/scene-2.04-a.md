@@ -13,3 +13,7 @@ No mesh mutation/modifiers, object instancing API, persistence, real 3D renderer
 ## Next gate
 
 2.04.B: connect real primitive creation and parameter editing through the existing scene adapter and Create/Modify controls, with explicit confirmations, i18n and no sample conversion. Rendering follows separate viewport gate.
+
+## Acceptance update
+
+User confirmed 52/52 checks. Cumulative accepted checklist: 2,845 (1,647 phase 1; 1,198 phase 2). Proceed to 2.04.B.
