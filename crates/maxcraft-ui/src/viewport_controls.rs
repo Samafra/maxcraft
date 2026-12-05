@@ -191,6 +191,15 @@ fn snap_direction(state: &mut ViewState, direction: [i32; 3]) {
     state.pose.snap(direction.map(|value| sign * value));
 }
 
+fn orient_cube(state: &mut ViewState, direction: [i32; 3], real: bool) {
+    if real {
+        let sign = if state.cube_reverse { -1 } else { 1 };
+        if let Ok(candidate) = crate::real_viewport::orient(*state, ViewKind::Orthographic, Some(direction.map(|v| sign * v))) {
+            *state = candidate;
+        }
+    } else { snap_direction(state, direction); }
+}
+
 pub(crate) fn cube_bounds(viewport: Rect) -> Rect {
     let size = theme::CUBE_SIZE;
     let origin = viewport.right_top() + Vec2::new(-size - theme::CUBE_MARGIN, theme::CUBE_TOP_OFFSET);
@@ -202,6 +211,7 @@ pub(crate) fn orientation_cube(
     index: usize,
     locale: Locale,
     state: &mut ViewState,
+    real: bool,
 ) -> (bool, Option<Snapshot>) {
     let size = theme::CUBE_SIZE;
     if viewport.width() < size * 2.0 || viewport.height() < size * 2.0 {
@@ -214,8 +224,15 @@ pub(crate) fn orientation_cube(
     let mut record = None;
     if response.drag_started_by(egui::PointerButton::Primary) { record = Some(before); }
     if response.dragged_by(egui::PointerButton::Primary) {
-        if !matches!(state.kind, ViewKind::Perspective | ViewKind::Orthographic) { state.set_kind(ViewKind::Orthographic); }
-        state.pose.adjust(crate::viewport_navigation::Mode::Orbit, ui.input(|input| input.pointer.delta()), size);
+        let delta = ui.input(|input| input.pointer.delta());
+        if real {
+            if let Ok(candidate) = crate::real_viewport::navigate(*state, crate::viewport_navigation::Mode::Orbit, delta, viewport) {
+                *state = candidate;
+            }
+        } else {
+            if !matches!(state.kind, ViewKind::Perspective | ViewKind::Orthographic) { state.set_kind(ViewKind::Orthographic); }
+            state.pose.adjust(crate::viewport_navigation::Mode::Orbit, delta, size);
+        }
     }
     let hovered = response.hover_pos();
     let clicked = if response.clicked() { response.interact_pointer_pos() } else { None };
@@ -226,11 +243,11 @@ pub(crate) fn orientation_cube(
     let corner_hit = clicked.and_then(|point| vertices.iter().position(|v| point.distance(*v) <= radius));
     let edge_hit = clicked.and_then(|point| edges.iter().position(|v| point.distance(*v) <= radius));
     if let Some(i) = corner_hit {
-        snap_direction(state, VERTEX_DIRECTIONS[i]);
+        orient_cube(state, VERTEX_DIRECTIONS[i], real);
     } else if let Some(i) = edge_hit {
         let (a, b) = EDGES[i];
         let direction = std::array::from_fn(|axis| (VERTEX_DIRECTIONS[a][axis] + VERTEX_DIRECTIONS[b][axis]) / 2);
-        snap_direction(state, direction);
+        orient_cube(state, direction, real);
     }
     let colors = [theme::CUBE_TOP, theme::CUBE_FRONT, theme::CUBE_SIDE];
     let painter = ui.painter_at(viewport);
@@ -238,7 +255,9 @@ pub(crate) fn orientation_cube(
         let kind = kinds[i];
         let hot = hovered.is_some_and(|point| inside(point, &polygon));
         if corner_hit.is_none() && edge_hit.is_none() && clicked.is_some_and(|point| inside(point, &polygon)) {
-            state.set_kind(kind);
+            if real {
+                if let Ok(candidate) = crate::real_viewport::orient(*state, kind, None) { *state = candidate; }
+            } else { state.set_kind(kind); }
         }
         let color = if hot || state.kind == kind { theme::CUBE_HOVER } else { colors[i] };
         painter.add(egui::Shape::convex_polygon(

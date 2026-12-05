@@ -1,4 +1,4 @@
-//! Bounded navigation of UI grid previews; no camera or scene engine.
+//! Persisted navigation poses and bounded per-view history; legacy sample controls remain supported.
 use crate::viewport_controls::{ViewKind, ViewState};
 use eframe::egui::{Rect, Vec2};
 use maxcraft_theme as theme;
@@ -54,11 +54,14 @@ pub(crate) struct Pose {
     depth: i32,
     // Finite f64 values stored by bits so persisted preferences retain Eq.
     framing: Option<[u64; 4]>,
+    // Exact real oblique direction and reference lens for independent FOV.
+    direction: Option<[u64; 3]>,
+    lens_reference: Option<i32>,
 }
 
 impl Default for Pose {
     fn default() -> Self {
-        Self { zoom: 1000, x: 0, y: 0, yaw: 0, tilt: 480, depth: 1000, framing: None }
+        Self { zoom: 1000, x: 0, y: 0, yaw: 0, tilt: 480, depth: 1000, framing: None, direction: None, lens_reference: None }
     }
 }
 
@@ -83,6 +86,33 @@ impl Pose {
         self.zoom = 1000;
         self.x = 0;
         self.y = 0;
+        self.lens_reference = None;
+    }
+
+    // Bake a world pan into the persistent target without changing zoom or lens.
+    pub(crate) fn set_target(&mut self, frame: Framing) {
+        let [x, y, z] = frame.center().to_array();
+        self.framing = Some([x, y, z, frame.span()].map(f64::to_bits));
+        self.x = 0;
+        self.y = 0;
+    }
+
+    pub(crate) fn direction(self) -> Option<Vec3> {
+        Vec3::from_array(self.direction?.map(f64::from_bits)).ok()
+    }
+
+    pub(crate) fn set_direction(&mut self, direction: Vec3) {
+        self.direction = Some(direction.to_array().map(f64::to_bits));
+    }
+
+    pub(crate) fn reference_depth(self) -> f64 {
+        f64::from(self.lens_reference.unwrap_or(self.depth)) / 1000.0
+    }
+
+    pub(crate) fn lock_lens_distance(&mut self) {
+        if self.lens_reference.is_none() {
+            self.lens_reference = Some(self.depth);
+        }
     }
 
     // Retain the fitted world target and scale when changing view direction.
@@ -127,7 +157,15 @@ impl Pose {
         let legacy = format!("{},{},{},{},{},{}", self.zoom, self.x, self.y, self.yaw, self.tilt, self.depth);
         if let Some(frame) = self.framing() {
             let [x, y, z] = frame.center().to_array();
-            format!("{legacy},{x},{y},{z},{}", frame.span())
+            let framed = format!("{legacy},{x},{y},{z},{}", frame.span());
+            if self.direction.is_none() && self.lens_reference.is_none() {
+                framed
+            } else {
+                let direction = self.direction().map_or_else(|| "-".to_owned(), |d| {
+                    format!("{},{},{}", d.x(), d.y(), d.z())
+                });
+                format!("{framed},r,{},{}", self.lens_reference.unwrap_or(0), direction)
+            }
         } else {
             legacy
         }
@@ -139,6 +177,8 @@ impl Pose {
             zoom: f.next()?.parse().ok()?, x: f.next()?.parse().ok()?, y: f.next()?.parse().ok()?,
             yaw: f.next()?.parse().ok()?, tilt: f.next()?.parse().ok()?, depth: f.next()?.parse().ok()?,
             framing: None,
+            direction: None,
+            lens_reference: None,
         };
         // Old records end after six integers. New optional values use the
         // existing comma-separated format (including saved/home poses).
@@ -147,6 +187,22 @@ impl Pose {
             let frame = Framing::new(center, f.next()?.parse().ok()?).ok()?;
             let [x, y, z] = frame.center().to_array();
             p.framing = Some([x, y, z, frame.span()].map(f64::to_bits));
+            if let Some(tag) = f.next() {
+                if tag != "r" { return None; }
+                let lens: i32 = f.next()?.parse().ok()?;
+                if lens != 0 {
+                    if !(250..=2000).contains(&lens) { return None; }
+                    p.lens_reference = Some(lens);
+                }
+                let first = f.next()?;
+                if first != "-" {
+                    let direction = Vec3::new(first.parse().ok()?, f.next()?.parse().ok()?, f.next()?.parse().ok()?).ok()?;
+                    if (direction.length().ok()? - 1.0).abs() > 1e-10 || direction.x().hypot(direction.y()) <= 1e-12 {
+                        return None;
+                    }
+                    p.set_direction(direction);
+                }
+            }
         }
         if f.next().is_some() || !(125..=8000).contains(&p.zoom) || !(-4000..=4000).contains(&p.x)
             || !(-4000..=4000).contains(&p.y) || !(0..6284).contains(&p.yaw)
@@ -154,6 +210,12 @@ impl Pose {
             return None;
         }
         Some(p)
+    }
+
+    pub(crate) fn zoom_by(&mut self, factor: f64) {
+        if factor.is_finite() && factor > 0.0 {
+            self.zoom = (f64::from(self.zoom) * factor).round().clamp(125.0, 8000.0) as i32;
+        }
     }
 
     pub(crate) fn adjust(&mut self, mode: Mode, delta: Vec2, extent: f32) {
@@ -316,6 +378,21 @@ mod tests {
         fitted.apply(&mut view);
         assert_eq!(view.pose.framing(), Some(frame));
         assert_eq!(Snapshot::decode(&fitted.encode()), Some(fitted));
+    }
+
+    #[test]
+    fn advanced_pose_round_trip_and_invalid_direction() {
+        let mut pose = Pose::default();
+        pose.set_target(Framing::new(Vec3::new(50.0, 100.0, -20.0).unwrap(), 10.0).unwrap());
+        pose.set_direction(Vec3::new(1.0, 1.0, 1.0).unwrap().normalized().unwrap());
+        pose.lock_lens_distance();
+        pose.adjust(Mode::FieldOfView, Vec2::new(0.0, 50.0), 400.0);
+        assert_eq!(pose.reference_depth(), 1.0);
+        assert_eq!(Pose::decode(&pose.encode()), Some(pose));
+        let legacy = "1000,0,0,0,480,1000,0,0,0,10";
+        for suffix in [",r,1000,0,0,1", ",r,1000,0,0,0", ",r,1000,NaN,0,0", ",r,2001,-", ",r,1000,-,extra"] {
+            assert!(Pose::decode(&format!("{legacy}{suffix}")).is_none());
+        }
     }
 
     #[test]

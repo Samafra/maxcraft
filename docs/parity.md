@@ -199,3 +199,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.05.C.1 — World-space framing
 
 2.05.B accepted 106/106 at d511f8faf35c. Real Zoom Extents, Zoom Extents All and Zoom Extents Selected use visible real mesh bounds, fitted targets, adaptive clipping, camera history and backward-compatible pose records. Navigation refinement and precise ViewCube/FOV/gesture parity remain a subsequent gate. See [contracts](viewport-2.05-c-1.md). Local validation pending.
+
+## Phase 2.05.C.2.A — Real camera navigation
+
+2.05.C.1 accepted 83/83. World-space Pan, stable target Orbit, optical FOV distinct from dolly, target-plane Zoom Region, exact cube diagonal directions and backward-compatible pose extensions. Existing trackpad and wheel routes use the new candidate navigation. Separate persistent real/sample camera banks, true 2D screen projection and exact reference behavior pending. See [contracts](viewport-2.05-c-2-a.md).

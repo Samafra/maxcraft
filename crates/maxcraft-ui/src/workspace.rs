@@ -937,6 +937,8 @@ impl Workspace {
             self.real_selection.close();
             self.real_edit.close();
             self.region_start = None;
+            self.navigation_mode = Mode::None;
+            self.wheel_open = false;
         }
         if manage {self.dispatch("Manage Layers");}
     }
@@ -1278,7 +1280,7 @@ impl Workspace {
                 }
             });
             if !self.explorer.is_samples() {
-                for key in ["Zoom Extents", "Zoom Extents All", "Zoom Extents Selected"] {
+                for key in ["Zoom Extents", "Zoom Extents All", "Zoom Extents Selected", "Zoom Region"] {
                     if ui.button(locale.text(key)).clicked() {
                         self.dispatch(key);
                         ui.close_menu();
@@ -1394,13 +1396,21 @@ impl Workspace {
 
     fn change_view_kind(&mut self, index: usize, kind: ViewKind) {
         if self.views[index].kind != kind {
+            let mut candidate = self.views[index];
+            if self.explorer.is_samples() {
+                candidate.set_kind(kind);
+            } else {
+                let Ok(oriented) = crate::real_viewport::orient(candidate, kind, None) else { return; };
+                candidate = oriented;
+            }
             self.record_view(index);
-            self.views[index].set_kind(kind);
+            self.views[index] = candidate;
         }
     }
 
     fn draw_view(&mut self, ui: &mut egui::Ui, rect: Rect, index: usize) {
         let locale = self.locale;
+        let samples = self.explorer.is_samples();
         let screen_mode = self.views[index].screen_mode;
         let mode = if screen_mode && self.navigation_mode == Mode::None { Mode::Pan } else { self.navigation_mode };
         let enabled = self.views[index].display.enabled;
@@ -1418,10 +1428,18 @@ impl Workspace {
             if scroll != 0.0 {
                 self.viewport_fit_status = None;
                 self.active_view = index;
-                self.record_view(index);
-                let view = &mut self.views[index];
-                let pose = if screen_mode { &mut view.screen_pose } else { &mut view.pose };
-                pose.adjust(Mode::Zoom, Vec2::new(0.0, -scroll), extent);
+                let mut candidate = self.views[index];
+                let delta = Vec2::new(0.0, -scroll);
+                if samples {
+                    let pose = if screen_mode { &mut candidate.screen_pose } else { &mut candidate.pose };
+                    pose.adjust(Mode::Zoom, delta, extent);
+                } else if let Ok(view) = crate::real_viewport::navigate(candidate, Mode::Zoom, delta, rect) {
+                    candidate = view;
+                }
+                if candidate != self.views[index] {
+                    self.record_view(index);
+                    self.views[index] = candidate;
+                }
             }
         }
         if interactive && mode != Mode::None {
@@ -1441,6 +1459,12 @@ impl Workspace {
                 let delta = ui.input(|input| input.pointer.delta());
                 for slot in 0..4 {
                     if self.views[slot].display.enabled && (mode == Mode::ZoomAll || slot == index) {
+                        if !samples {
+                            if let Ok(candidate) = crate::real_viewport::navigate(self.views[slot], mode, delta, rect) {
+                                self.views[slot] = candidate;
+                            }
+                            continue;
+                        }
                         if matches!(mode, Mode::Orbit | Mode::OrbitHorizontal | Mode::OrbitVertical)
                             && !matches!(self.views[slot].kind, ViewKind::Perspective | ViewKind::Orthographic) {
                             self.views[slot].set_kind(ViewKind::Orthographic);
@@ -1457,10 +1481,17 @@ impl Workspace {
                 if let (Some(start), Some(end)) = (self.region_start.take(), ui.input(|input| input.pointer.latest_pos())) {
                     let region = Rect::from_two_pos(start, end).intersect(rect);
                     if region.width() > theme::VIEW_REGION_MIN && region.height() > theme::VIEW_REGION_MIN {
-                        self.record_view(index);
-                        let view = &mut self.views[index];
-                        let pose = if screen_mode { &mut view.screen_pose } else { &mut view.pose };
-                        pose.zoom_region(rect, region);
+                        let mut candidate = self.views[index];
+                        if samples {
+                            let pose = if screen_mode { &mut candidate.screen_pose } else { &mut candidate.pose };
+                            pose.zoom_region(rect, region);
+                        } else if let Ok(view) = crate::real_viewport::zoom_region(candidate, rect, region) {
+                            candidate = view;
+                        }
+                        if candidate != self.views[index] {
+                            self.record_view(index);
+                            self.views[index] = candidate;
+                        }
                     }
                 }
             }
@@ -1559,9 +1590,9 @@ impl Workspace {
         if enabled && self.cube_visibility.visible(self.active_view == index) {
             if self.operations.is_open() || self.object_dialog.is_some() {
                 let mut preview = self.views[index];
-                let _ = viewport_controls::orientation_cube(ui,rect,index,locale,&mut preview);
+                let _ = viewport_controls::orientation_cube(ui,rect,index,locale,&mut preview,!samples);
             } else {
-                let (activated,record) = viewport_controls::orientation_cube(ui,rect,index,locale,&mut self.views[index]);
+                let (activated,record) = viewport_controls::orientation_cube(ui,rect,index,locale,&mut self.views[index],!samples);
                 if activated { self.active_view=index; }
                 if let Some(before)=record { self.view_history[index].record(before); }
             }

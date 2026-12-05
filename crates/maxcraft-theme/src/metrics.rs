@@ -250,6 +250,8 @@ pub const VIEW_LAYOUT_THUMB_HEIGHT: f32 = 60.0;
 pub const VIEW_REGION_MIN: f32 = 8.0;
 pub const VIEW_ZOOM_SENSITIVITY: f32 = 0.008;
 pub const VIEW_ORBIT_SENSITIVITY: f32 = 0.01;
+/// Elevation radians per logical point in the real orbit controller.
+pub const REAL_ORBIT_ELEVATION_SENSITIVITY: f64 = 0.0088;
 
 // Provisional safe-area preview geometry, not renderer output settings.
 pub const SAFE_FRAME_ASPECT: f32 = 16.0 / 9.0;

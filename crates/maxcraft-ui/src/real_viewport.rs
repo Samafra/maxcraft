@@ -4,12 +4,13 @@
 use crate::viewport_controls::{ViewKind, ViewState};
 use crate::viewport_precision::GridSettings;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
-use maxcraft_core::{Bounds, NodeId, Vec3};
+use maxcraft_core::{Bounds, NodeId, Vec2 as WorldVec2, Vec3};
+use crate::viewport_navigation::Mode;
 use maxcraft_i18n::Locale;
 use maxcraft_scene::SceneState;
 use maxcraft_theme as theme;
 use maxcraft_viewport::{
-    project_wireframe, Camera, Framing, Projection, ScreenSegment, ViewProjection, ViewportError,
+    orbit_direction, project_wireframe, target_plane_offset, Camera, Framing, Projection, ScreenSegment, ViewProjection, ViewportError,
     ViewportResult, ViewportSize, WireEdge, MAX_WIREFRAME_CORNERS, MAX_WIREFRAME_VERTICES,
 };
 
@@ -20,7 +21,7 @@ const NEAR: f64 = 0.01;
 const FAR: f64 = 10_000.0;
 const GRID_MAX_HALF_LINES: i32 = 128;
 
-fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProjection> {
+fn camera_setup(view: ViewState, size: ViewportSize) -> ViewportResult<(Camera, Vec3)> {
     let pose = view.pose;
     let framing = if view.screen_mode { pose.with_screen(view.screen_pose) } else { pose };
     let [zoom, offset_x, offset_y, _, _, _] = framing.camera_components();
@@ -31,7 +32,7 @@ fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProject
     let span = base_span / zoom;
     let vertical = span * size.height() / extent;
     // Canonical axes match the tested look-at conventions. Oblique views
-    // reuse the existing yaw/tilt controls, not a second mutable camera.
+    // use exact directions when present, otherwise the legacy yaw/tilt.
     let (direction, up) = match view.kind {
         ViewKind::Top => (Vec3::Z, Vec3::Y),
         ViewKind::Bottom => (Vec3::Z.try_scale(-1.0)?, Vec3::Y),
@@ -46,20 +47,27 @@ fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProject
                 + if perspective { std::f64::consts::FRAC_PI_6 } else { 0.0 }).clamp(-1.4, 1.4);
             let (sin, cos) = yaw.sin_cos();
             let (z, radial) = elevation.sin_cos();
-            (Vec3::new(radial * cos, radial * sin, z)?.normalized()?, Vec3::Z)
+            let direction = match pose.direction() {
+                Some(direction) => direction,
+                None => Vec3::new(radial * cos, radial * sin, z)?.normalized()?,
+            };
+            (direction, Vec3::Z)
         }
     };
     let forward = direction.try_scale(-1.0)?;
     let right = forward.cross(up)?.normalized()?;
     let up = right.cross(forward)?.normalized()?;
-    let target = center.try_add(right.try_scale(-offset_x * span)?)?
-        .try_add(up.try_scale(offset_y * span)?)?;
-    let (projection, distance) = if view.kind == ViewKind::Perspective {
+    let (projection, distance, visible_span) = if view.kind == ViewKind::Perspective {
         let fov_y = (50.0 * depth).clamp(15.0, 100.0).to_radians();
-        (Projection::Perspective { fov_y }, vertical / (2.0 * (fov_y * 0.5).tan()))
+        let reference = (50.0 * pose.reference_depth()).clamp(15.0, 100.0).to_radians();
+        let distance = vertical / (2.0 * (reference * 0.5).tan());
+        let visible_span = span * (fov_y * 0.5).tan() / (reference * 0.5).tan();
+        (Projection::Perspective { fov_y }, distance, visible_span)
     } else {
-        (Projection::Orthographic { height: vertical }, if pose.framing().is_some() { (base_span * 2.0).max(100.0) } else { 100.0 })
+        (Projection::Orthographic { height: vertical }, if pose.framing().is_some() { (base_span * 2.0).max(100.0) } else { 100.0 }, span)
     };
+    let target = center.try_add(right.try_scale(-offset_x * visible_span)?)?
+        .try_add(up.try_scale(offset_y * visible_span)?)?;
     let eye = target.try_add(direction.try_scale(distance)?)?;
     // Fitted scenes may be much larger or smaller than the original preview.
     // Keep both clipping planes finite and the near/far ratio representable.
@@ -68,7 +76,116 @@ fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProject
         let near = (distance * 1e-4).max(far * 1e-12).min(distance * 0.1);
         (near, far)
     } else { (NEAR, FAR) };
-    Camera::look_at(eye, target, up, projection, near, far)?.prepare(size)
+    Ok((Camera::look_at(eye, target, up, projection, near, far)?, target))
+}
+
+fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProjection> {
+    camera_setup(view, size)?.0.prepare(size)
+}
+
+// Real navigation changes are validated as complete candidate poses.
+// A screen framing overlay is separate from the optical camera operation.
+fn optical_view(mut view: ViewState) -> ViewState {
+    view.screen_mode = false;
+    view
+}
+
+fn base_span(view: ViewState) -> f64 {
+    view.pose.framing().map_or(DEFAULT_SPAN, Framing::span)
+}
+
+fn viewport_size(rect: Rect) -> ViewportResult<ViewportSize> {
+    ViewportSize::new(f64::from(rect.width()), f64::from(rect.height()))
+}
+
+fn checked_candidate(view: ViewState, size: ViewportSize) -> ViewportResult<ViewState> {
+    camera_for(view, size)?;
+    Ok(view)
+}
+
+/// Pan in world units, orbit about the optical target, and change lens FOV
+/// without moving the eye. Legacy screen-mode Pan/Zoom remain available.
+pub(crate) fn navigate(view: ViewState, mode: Mode, delta: Vec2, rect: Rect) -> ViewportResult<ViewState> {
+    if !delta.x.is_finite() || !delta.y.is_finite() || delta == Vec2::ZERO || !view.display.enabled {
+        return Ok(view);
+    }
+    let size = viewport_size(rect)?;
+    let extent = rect.width().min(rect.height());
+    let mut candidate = view;
+    if view.screen_mode && matches!(mode, Mode::Pan | Mode::Zoom | Mode::ZoomAll) {
+        candidate.screen_pose.adjust(mode, delta, extent);
+        return checked_candidate(candidate, size);
+    }
+    match mode {
+        Mode::Zoom | Mode::ZoomAll => {
+            candidate.pose.adjust(mode, delta, extent);
+            if candidate.pose == view.pose { return Ok(view); }
+            let (_, target) = camera_setup(optical_view(view), size)?;
+            candidate.pose.set_target(Framing::new(target, base_span(view))?);
+        }
+        Mode::Pan => {
+            let (camera, target) = camera_setup(optical_view(view), size)?;
+            let shift = target_plane_offset(camera, size, target, WorldVec2::new(f64::from(delta.x), f64::from(delta.y))?)?;
+            candidate.pose.set_target(Framing::new(target.try_sub(shift)?, base_span(view))?);
+        }
+        Mode::Orbit | Mode::OrbitHorizontal | Mode::OrbitVertical => {
+            let (camera, target) = camera_setup(optical_view(view), size)?;
+            let azimuth = if mode == Mode::OrbitVertical { 0.0 } else { f64::from(delta.x) * f64::from(theme::VIEW_ORBIT_SENSITIVITY) };
+            let elevation = if mode == Mode::OrbitHorizontal { 0.0 } else { f64::from(delta.y) * theme::REAL_ORBIT_ELEVATION_SENSITIVITY };
+            if azimuth == 0.0 && elevation == 0.0 { return Ok(view); }
+            let direction = orbit_direction(camera.forward().try_scale(-1.0)?, azimuth, elevation)?;
+            candidate.pose.set_target(Framing::new(target, base_span(view))?);
+            if !matches!(view.kind, ViewKind::Perspective | ViewKind::Orthographic) {
+                candidate.kind = ViewKind::Orthographic;
+                candidate.shading = "Wireframe";
+            }
+            candidate.pose.set_direction(direction);
+        }
+        Mode::FieldOfView if view.kind == ViewKind::Perspective => {
+            let (_, target) = camera_setup(optical_view(view), size)?;
+            candidate.pose.set_target(Framing::new(target, base_span(view))?);
+            candidate.pose.lock_lens_distance();
+            candidate.pose.adjust(mode, delta, extent);
+        }
+        _ => return Ok(view),
+    }
+    checked_candidate(candidate, size)
+}
+
+/// Fit a selected rectangle on the current optical target plane. Perspective
+/// objects at other depths may move differently; this is not object picking.
+pub(crate) fn zoom_region(view: ViewState, rect: Rect, region: Rect) -> ViewportResult<ViewState> {
+    let size = viewport_size(rect)?;
+    let region = region.intersect(rect);
+    if !view.display.enabled || region.width() <= 0.0 || region.height() <= 0.0 { return Ok(view); }
+    let mut candidate = view;
+    if view.screen_mode {
+        candidate.screen_pose.zoom_region(rect, region);
+        return checked_candidate(candidate, size);
+    }
+    let (camera, target) = camera_setup(view, size)?;
+    let delta = region.center() - rect.center();
+    let shift = target_plane_offset(camera, size, target, WorldVec2::new(f64::from(delta.x), f64::from(delta.y))?)?;
+    let factor = (rect.width() / region.width()).min(rect.height() / region.height());
+    candidate.pose.set_target(Framing::new(target.try_add(shift)?, base_span(view))?);
+    candidate.pose.zoom_by(f64::from(factor));
+    checked_candidate(candidate, size)
+}
+
+/// Canonical and cube diagonal orientations keep the current optical target
+/// and target-plane scale, not a screen-relative offset that rotates with it.
+pub(crate) fn orient(view: ViewState, kind: ViewKind, direction: Option<[i32; 3]>) -> ViewportResult<ViewState> {
+    if kind == view.kind && direction.is_none() { return Ok(view); }
+    let size = ViewportSize::new(400.0, 400.0)?;
+    let (camera, target) = camera_setup(optical_view(view), size)?;
+    let span = target_plane_offset(camera, size, target, WorldVec2::new(400.0, 0.0)?)?.length()?;
+    let mut candidate = view;
+    candidate.set_kind(kind);
+    candidate.pose.set_framing(Framing::new(target, span.max(maxcraft_viewport::MIN_FRAME_SPAN))?);
+    if let Some([x, y, z]) = direction {
+        candidate.pose.set_direction(Vec3::new(f64::from(x), f64::from(y), f64::from(z))?.normalized()?);
+    }
+    checked_candidate(candidate, size)
 }
 
 #[derive(Debug)]
@@ -308,7 +425,7 @@ pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{SceneAdapter, viewport_navigation::Mode};
+    use crate::SceneAdapter;
     use maxcraft_core::{Quaternion, Transform};
     use maxcraft_geometry::{BoxParams, PrimitiveKind, PrimitiveParams};
     use maxcraft_scene::{LayerProperties, NodeKind, NodeProperties, ObjectColor, SceneCommand, SceneCommandOutcome, SelectionMode};
@@ -775,6 +892,144 @@ mod tests {
         let before = scene.state().clone();
         assert!(fit_view(ViewState::new(ViewKind::Top), scene.state(), false).is_err());
         assert_eq!(scene.state(), &before);
+    }
+
+    fn nav_rect() -> Rect {
+        Rect::from_min_size(Pos2::new(40.0, 20.0), Vec2::new(600.0, 400.0))
+    }
+
+    #[test]
+    fn real_pan_bakes_world_target_and_orbit_keeps_it() {
+        let state = ViewState::new(ViewKind::Perspective);
+        let rect = nav_rect();
+        let panned = navigate(state, Mode::Pan, Vec2::new(40.0, 20.0), rect).unwrap();
+        let target = panned.pose.framing().unwrap().center();
+        let camera = camera_for(panned, size()).unwrap();
+        near(center(camera, Vec3::ZERO).x(), 340.0);
+        near(center(camera, Vec3::ZERO).y(), 220.0);
+        let orbited = navigate(panned, Mode::Orbit, Vec2::new(40.0, 20.0), rect).unwrap();
+        assert_eq!(orbited.pose.framing().unwrap().center(), target);
+        let camera = camera_for(orbited, size()).unwrap();
+        near(center(camera, target).x(), 300.0);
+        near(center(camera, target).y(), 200.0);
+    }
+
+    #[test]
+    fn optical_fov_changes_projection_not_eye() {
+        let state = ViewState::new(ViewKind::Perspective);
+        let rect = nav_rect();
+        let before = camera_setup(state, size()).unwrap().0;
+        let changed = navigate(state, Mode::FieldOfView, Vec2::new(0.0, 50.0), rect).unwrap();
+        let after = camera_setup(changed, size()).unwrap().0;
+        assert_eq!(before.eye(), after.eye());
+        assert_eq!(before.forward(), after.forward());
+        assert_ne!(before.projection(), after.projection());
+        let zoomed = navigate(changed, Mode::Zoom, Vec2::new(0.0, -50.0), rect).unwrap();
+        let zoomed = camera_setup(zoomed, size()).unwrap().0;
+        assert_ne!(zoomed.eye(), after.eye());
+        assert_eq!(zoomed.projection(), after.projection());
+    }
+
+    #[test]
+    fn real_region_centers_target_plane() {
+        for kind in [ViewKind::Top, ViewKind::Perspective] {
+            let state = ViewState::new(kind);
+            let rect = nav_rect();
+            let region = Rect::from_center_size(rect.center() + Vec2::new(60.0, -40.0), Vec2::new(300.0, 200.0));
+            let (camera, target) = camera_setup(state, size()).unwrap();
+            let expected = target.try_add(target_plane_offset(camera, size(), target, WorldVec2::new(60.0, -40.0).unwrap()).unwrap()).unwrap();
+            let changed = zoom_region(state, rect, region).unwrap();
+            assert_eq!(changed.pose.framing().unwrap().center(), expected);
+            assert_eq!(changed.pose.camera_components()[0], 2.0);
+            let p = center(camera_for(changed, size()).unwrap(), expected);
+            near(p.x(), 300.0); near(p.y(), 200.0);
+        }
+    }
+
+    #[test]
+    fn exact_cube_edges_and_corners_preserve_target() {
+        let panned = navigate(ViewState::new(ViewKind::Top), Mode::Pan, Vec2::new(40.0, 20.0), nav_rect()).unwrap();
+        let target = panned.pose.framing().unwrap().center();
+        for x in [-1, 0, 1] {
+            for y in [-1, 0, 1] {
+                for z in [-1, 0, 1] {
+                    if [x, y, z].iter().filter(|&&a| a != 0).count() < 2 { continue; }
+                    let changed = orient(panned, ViewKind::Orthographic, Some([x, y, z])).unwrap();
+                    let (camera, actual_target) = camera_setup(changed, size()).unwrap();
+                    assert_eq!(actual_target, target);
+                    let expected = v(f64::from(x), f64::from(y), f64::from(z)).normalized().unwrap();
+                    let actual = camera.forward().try_scale(-1.0).unwrap();
+                    near(actual.x(), expected.x()); near(actual.y(), expected.y()); near(actual.z(), expected.z());
+                    assert_eq!(crate::viewport_navigation::Pose::decode(&changed.pose.encode()), Some(changed.pose));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn canonical_orbit_starts_from_current_direction() {
+        let state = ViewState::new(ViewKind::Front);
+        let changed = navigate(state, Mode::OrbitHorizontal, Vec2::new(1.0, 100.0), nav_rect()).unwrap();
+        assert_eq!(changed.kind, ViewKind::Orthographic);
+        let (camera, _) = camera_setup(changed, size()).unwrap();
+        near(camera.forward().z(), 0.0);
+        assert!(camera.forward().y() > 0.99);
+        let raised = navigate(changed, Mode::OrbitVertical, Vec2::new(100.0, 10.0), nav_rect()).unwrap();
+        let (camera, _) = camera_setup(raised, size()).unwrap();
+        assert!(camera.forward().z() < 0.0);
+    }
+
+    #[test]
+    fn real_screen_navigation_does_not_change_optical_pose() {
+        let mut state = ViewState::new(ViewKind::Perspective);
+        state.screen_mode = true;
+        let changed = navigate(state, Mode::Pan, Vec2::new(40.0, 20.0), nav_rect()).unwrap();
+        assert_eq!(changed.pose, state.pose);
+        assert_ne!(changed.screen_pose, state.screen_pose);
+        let changed = navigate(changed, Mode::Zoom, Vec2::new(0.0, -50.0), nav_rect()).unwrap();
+        assert_eq!(changed.pose, state.pose);
+    }
+
+    #[test]
+    fn zoom_preserves_loaded_legacy_pan_target() {
+        let mut state = ViewState::new(ViewKind::Perspective);
+        state.pose.adjust(Mode::Pan, Vec2::new(40.0, 20.0), 400.0);
+        let (_, target) = camera_setup(state, size()).unwrap();
+        let zoomed = navigate(state, Mode::Zoom, Vec2::new(0.0, -50.0), nav_rect()).unwrap();
+        assert_eq!(zoomed.pose.framing().unwrap().center(), target);
+        let p = center(camera_for(zoomed, size()).unwrap(), target);
+        near(p.x(), 300.0);
+        near(p.y(), 200.0);
+    }
+
+    #[test]
+    fn advanced_pose_survives_saved_home_and_preferences() {
+        let mut state = ViewState::new(ViewKind::Perspective);
+        state = navigate(state, Mode::Pan, Vec2::new(30.0, 20.0), nav_rect()).unwrap();
+        state = navigate(state, Mode::Orbit, Vec2::new(40.0, 10.0), nav_rect()).unwrap();
+        state = navigate(state, Mode::FieldOfView, Vec2::new(0.0, 50.0), nav_rect()).unwrap();
+        let snapshot = crate::viewport_navigation::Snapshot::from_view(state);
+        state.save_home();
+        state.saved = Some(snapshot);
+        let preferences = crate::viewport_configuration::Preferences {
+            views: [state, ViewState::new(ViewKind::Front), ViewState::new(ViewKind::Left), ViewState::new(ViewKind::Top)],
+            ..Default::default()
+        };
+        let decoded = crate::viewport_configuration::Preferences::decode(&preferences.encode()).unwrap();
+        assert_eq!(decoded, preferences);
+        let mut restored = decoded.views[0];
+        restored = navigate(restored, Mode::Pan, Vec2::new(5.0, 5.0), nav_rect()).unwrap();
+        restored.reset_home();
+        assert_eq!(crate::viewport_navigation::Snapshot::from_view(restored), snapshot);
+        assert_eq!(camera_for(restored, size()).unwrap(), camera_for(state, size()).unwrap());
+        assert_eq!(crate::viewport_navigation::Snapshot::decode(&snapshot.encode()), Some(snapshot));
+    }
+
+    #[test]
+    fn zero_delta_and_orthographic_fov_are_noops() {
+        let state = ViewState::new(ViewKind::Top);
+        assert_eq!(navigate(state, Mode::Pan, Vec2::ZERO, nav_rect()).unwrap(), state);
+        assert_eq!(navigate(state, Mode::FieldOfView, Vec2::new(0.0, 50.0), nav_rect()).unwrap(), state);
     }
 
     #[test]
