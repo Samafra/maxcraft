@@ -1961,7 +1961,7 @@ impl Workspace {
             self.dispatch(action);
         }
         let before_time = self.dialogs.preview_time();
-        self.dialogs.show(ctx, locale);
+        self.dialogs.show(ctx, locale, self.frame);
         let after_time = self.dialogs.preview_time();
         if before_time != after_time {
             self.frame = after_time.clamp(self.frame);

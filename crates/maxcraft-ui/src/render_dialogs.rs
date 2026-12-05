@@ -11,6 +11,8 @@ const TABS: &[&str] = &["Common", "Renderer", "Render Elements"];
 const ENV_TABS: &[&str] = &["Environment", "Effects"];
 const ATMOSPHERE: &[&str] = &["Fire Effect", "Fog", "Volume Fog", "Volume Light"];
 const EFFECTS: &[&str] = &["Blur", "Brightness and Contrast", "Color Balance", "Film Grain"];
+const ELEMENTS: &[&str] = &["Diffuse", "Specular", "Reflection", "Refraction", "Shadow", "Z Depth", "Alpha"];
+const CHANNELS: &[&str] = &["RGB", "Red", "Green", "Blue", "Alpha"];
 
 #[derive(Clone)]
 struct EffectDraft {
@@ -47,10 +49,10 @@ impl EffectList {
         }
     }
 
-    fn show(&mut self, ui: &mut egui::Ui, locale: Locale, types: &[&'static str]) {
+    fn show(&mut self, ui: &mut egui::Ui, locale: Locale, types: &[&'static str], empty_label: &str) {
         ui.group(|ui| {
             if self.items.is_empty() {
-                ui.weak(locale.text("No effects configured"));
+                ui.weak(locale.text(empty_label));
             }
             for (index, item) in self.items.iter().enumerate() {
                 let label = format!("{} ({})", item.name, locale.text(item.kind));
@@ -111,6 +113,10 @@ pub(crate) struct RenderDrafts {
     effects: EffectList,
     interactive: bool,
     preview: usize,
+    elements: EffectList,
+    elements_enabled: bool,
+    channel: usize,
+    frame_zoom: f32,
 }
 
 impl Default for RenderDrafts {
@@ -123,6 +129,7 @@ impl Default for RenderDrafts {
             ambient: egui::Color32::BLACK, level: 1.0,
             atmosphere: EffectList::default(), effects: EffectList::default(),
             interactive: false, preview: 0,
+            elements: EffectList::default(), elements_enabled: true, channel: 0, frame_zoom: 1.0,
         }
     }
 }
@@ -156,9 +163,22 @@ impl RenderDrafts {
         ui.label(locale.text("No renderer installed"));
         let _ = ui.add_enabled(false, egui::Button::new(locale.text("Render")));
         tabs(ui, locale, tab, TABS);
-        if *tab != 0 {
-            ui.weak(locale.text("Pending render engine"));
-            return;
+        match *tab {
+            1 => {
+                ui.strong(locale.text("Renderer"));
+                ui.label(locale.text("No renderer installed"));
+                ui.weak(locale.text("Renderer parameters require an installed engine."));
+                return;
+            }
+            2 => {
+                ui.checkbox(&mut self.elements_enabled, locale.text("Enable Render Elements"));
+                ui.add_enabled_ui(self.elements_enabled, |ui| {
+                    self.elements.show(ui, locale, ELEMENTS, "No render elements configured");
+                });
+                ui.weak(locale.text("Render element drafts only; no passes are generated."));
+                return;
+            }
+            _ => {}
         }
         egui::CollapsingHeader::new(locale.text("Common Parameters")).default_open(true).show(ui, |ui| {
             ui.group(|ui| {
@@ -205,6 +225,39 @@ impl RenderDrafts {
         });
     }
 
+    // A fitted outline shows the accepted output proportions, not a render.
+    // The logical canvas stays bounded even for very large output dimensions.
+    fn frame_outline(&self, size: egui::Vec2) -> egui::Vec2 {
+        let aspect = self.width as f32 / self.height as f32;
+        let width = size.x.min(size.y * aspect);
+        egui::Vec2::new(width, width / aspect) * self.frame_zoom
+    }
+
+    pub(crate) fn frame_window(&mut self, ui: &mut egui::Ui, locale: Locale) {
+        use maxcraft_theme as theme;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(locale.text("Channel"));
+            combo(ui, locale, "frame_channel", &mut self.channel, CHANNELS);
+            if ui.button(locale.text("Fit Image")).clicked() { self.frame_zoom = 1.0; }
+            ui.add(egui::Slider::new(&mut self.frame_zoom, 0.25..=4.0).text(locale.text("Zoom")));
+        });
+        ui.horizontal_wrapped(|ui| {
+            for key in ["Render", "Save As...", "Copy"] {
+                ui.add_enabled(false, egui::Button::new(locale.text(key)));
+            }
+        });
+        ui.label(format!("{}: {} x {}", locale.text("Output Size"), self.width, self.height));
+        let size = egui::Vec2::new(ui.available_width().clamp(1.0, theme::GRAPH_CANVAS_WIDTH), theme::GRAPH_CANVAS_HEIGHT);
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, theme::VIEW_PERSPECTIVE);
+        let outline = egui::Rect::from_center_size(rect.center(), self.frame_outline(size));
+        painter.rect_stroke(outline, 0.0, egui::Stroke::new(theme::VIEW_BORDER, theme::GRID), egui::StrokeKind::Inside);
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, locale.text("No render output"),
+            egui::TextStyle::Body.resolve(ui.style()), theme::TEXT);
+        ui.weak(locale.text("Output outline only; no image has been rendered."));
+    }
+
     pub(crate) fn environment(&mut self, ui: &mut egui::Ui, locale: Locale, tab: &mut usize) {
         tabs(ui, locale, tab, ENV_TABS);
         if *tab == 0 {
@@ -230,11 +283,11 @@ impl RenderDrafts {
                 let _ = ui.add_enabled(false, egui::Button::new(locale.text("No Exposure Control")));
             });
             egui::CollapsingHeader::new(locale.text("Atmosphere")).default_open(true).show(ui, |ui| {
-                self.atmosphere.show(ui, locale, ATMOSPHERE);
+                self.atmosphere.show(ui, locale, ATMOSPHERE, "No effects configured");
             });
         } else {
             egui::CollapsingHeader::new(locale.text("Effects")).default_open(true).show(ui, |ui| {
-                self.effects.show(ui, locale, EFFECTS);
+                self.effects.show(ui, locale, EFFECTS, "No effects configured");
                 ui.group(|ui| {
                     ui.strong(locale.text("Preview"));
                     choices(ui, locale, &mut self.preview, &["All", "Current"]);
@@ -266,6 +319,22 @@ mod tests {
         list.remove();
         assert_eq!(list.selected, None);
         list.move_selected(false);
+    }
+
+    #[test]
+    fn render_elements_are_separate_and_frame_outline_is_bounded_at_fit() {
+        let mut draft = RenderDrafts::default();
+        draft.elements.add("Diffuse", "Diffuse");
+        assert!(draft.effects.items.is_empty() && draft.atmosphere.items.is_empty());
+        let size = egui::Vec2::new(400.0, 300.0);
+        let fit = draft.frame_outline(size);
+        assert!(fit.x <= size.x && fit.y <= size.y);
+        assert!((fit.x / fit.y - 1280.0 / 720.0).abs() < 0.001);
+        draft.frame_zoom = 2.0;
+        assert_eq!(draft.frame_outline(size), fit * 2.0);
+        for key in ELEMENTS.iter().chain(CHANNELS) {
+            assert!(Locale::Es.has_translation(key), "{key}");
+        }
     }
 
     #[test]

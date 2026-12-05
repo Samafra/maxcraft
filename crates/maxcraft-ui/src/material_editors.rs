@@ -44,6 +44,8 @@ pub(crate) struct MaterialDrafts {
     selected: Option<usize>,
     source: Option<usize>,
     search: String,
+    clipboard: Option<Material>,
+    compact_browser: bool,
 }
 
 impl Default for MaterialDrafts {
@@ -52,6 +54,7 @@ impl Default for MaterialDrafts {
             slots: std::array::from_fn(|_| Material::default()),
             slot: 0, nodes: Vec::new(), links: Vec::new(), next_id: 0,
             selected: None, source: None, search: String::new(),
+            clipboard: None, compact_browser: false,
         }
     }
 }
@@ -139,6 +142,16 @@ impl MaterialDrafts {
         }
     }
 
+    fn copy_slot(&mut self) {
+        self.clipboard = Some(self.slots[self.slot].clone());
+    }
+
+    fn paste_slot(&mut self) {
+        if let Some(material) = &self.clipboard {
+            self.slots[self.slot] = material.clone();
+        }
+    }
+
     pub(crate) fn compact(&mut self, ui: &mut egui::Ui, locale: Locale) {
         egui::Grid::new("compact_samples").num_columns(3).show(ui, |ui| {
             for (i, material) in self.slots.iter().enumerate() {
@@ -152,17 +165,32 @@ impl MaterialDrafts {
             }
         });
         ui.horizontal_wrapped(|ui| {
+            if ui.button(locale.text("Material/Map Browser")).clicked() {
+                self.compact_browser = !self.compact_browser;
+            }
             for key in ["Get Material", "Pick From Object", "Put to Scene", "Show Shaded Material in Viewport"] {
                 let _ = ui.add_enabled(false, egui::Button::new(locale.text(key)));
             }
         });
         ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(locale.text("Copy Sample Slot")).clicked() { self.copy_slot(); }
+            if ui.add_enabled(self.clipboard.is_some(), egui::Button::new(locale.text("Paste Sample Slot"))).clicked() { self.paste_slot(); }
+            if ui.button(locale.text("Reset Sample Slot")).clicked() { self.slots[self.slot] = Material::default(); }
+        });
         parameters(ui, locale, &mut self.slots[self.slot]);
+        if self.compact_browser {
+            ui.separator();
+            ui.weak(locale.text("Browser adds nodes to the shared Slate draft."));
+            self.browser(ui, locale);
+        }
     }
 
     fn browser(&mut self, ui: &mut egui::Ui, locale: Locale) {
         ui.strong(locale.text("Material/Map Browser"));
         let _ = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(locale.text("Search Materials and Maps")).desired_width(theme::MATERIAL_BROWSER_WIDTH));
+        if ui.button(locale.text("Clear Search")).clicked() { self.search.clear(); }
+        ui.label(format!("{}: {} / {}", locale.text("Draft Nodes"), self.nodes.len(), theme::MATERIAL_NODE_LIMIT));
         let query = self.search.trim().to_lowercase();
         let matches = |key: &str| key.to_lowercase().contains(&query) || locale.text(key).to_lowercase().contains(&query);
         let room = self.nodes.len() < theme::MATERIAL_NODE_LIMIT;
@@ -326,6 +354,19 @@ mod tests {
         assert!(d.links.is_empty());
         d.add_node(Kind::Material(0));
         assert_eq!(d.nodes.len(), 2);
+    }
+
+    #[test]
+    fn copied_slots_are_independent_and_reset_does_not_change_source() {
+        let mut d = MaterialDrafts::default();
+        d.slots[0].roughness = 0.8;
+        d.copy_slot();
+        d.slot = 1;
+        d.paste_slot();
+        assert_eq!(d.slots[1].roughness, 0.8);
+        d.slots[1] = Material::default();
+        assert_eq!(d.slots[1].roughness, 0.5);
+        assert_eq!(d.slots[0].roughness, 0.8);
     }
 
     #[test]

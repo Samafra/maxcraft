@@ -22,6 +22,8 @@ enum Dialog {
     ScriptEditor,
     ScriptListener,
     Projects,
+    Files,
+    RenderFrame,
 }
 
 impl Dialog {
@@ -45,6 +47,8 @@ impl Dialog {
             Self::ScriptEditor => "script_editor",
             Self::ScriptListener => "script_listener",
             Self::Projects => "project_settings",
+            Self::Files => "file_request",
+            Self::RenderFrame => "render_frame_window",
         }
     }
 
@@ -66,6 +70,8 @@ impl Dialog {
             "Schematic View" => Some(Self::Schematic),
             "Script Editor" | "New Script" => Some(Self::ScriptEditor),
             "Script Listener" => Some(Self::ScriptListener),
+            "Render Frame Window" => Some(Self::RenderFrame),
+            key if crate::file_dialogs::action(key).is_some() => Some(Self::Files),
             key if crate::projects::ACTIONS.contains(&key) => Some(Self::Projects),
             _ => None,
         }
@@ -90,6 +96,8 @@ impl Dialog {
             Self::ScriptEditor => "Script Editor",
             Self::ScriptListener => "Script Listener",
             Self::Projects => "Project",
+            Self::Files => "File",
+            Self::RenderFrame => "Render Frame Window",
         }
     }
 }
@@ -153,11 +161,13 @@ struct Settings {
     graph_editors: crate::graph_editors::GraphEditors,
     script_editors: crate::script_editors::ScriptEditors,
     projects: crate::projects::Projects,
+    files: crate::file_dialogs::FileDrafts,
 }
 
 #[derive(Default)]
 pub(crate) struct Dialogs {
     active: Option<Dialog>,
+    file_action: Option<&'static str>,
     grid_tab: usize,
     system_units: bool,
     render_tab: usize,
@@ -218,7 +228,7 @@ impl Dialogs {
 
     pub(crate) fn open_action(&mut self, key: &str) -> bool {
         let Some(dialog) = Dialog::from_action(key) else { return false; };
-        if self.active != Some(dialog) {
+        if self.active != Some(dialog) || (dialog == Dialog::Files && self.file_action != crate::file_dialogs::action(key)) {
             self.draft = self.saved.clone();
             self.active = Some(dialog);
             self.system_units = false;
@@ -233,6 +243,7 @@ impl Dialogs {
             _ => {}
         }
         if dialog == Dialog::Projects { self.draft.projects.begin(key); }
+        if dialog == Dialog::Files { self.file_action = crate::file_dialogs::action(key); }
         if key == "New Script" {
             self.draft.script_editors.new_script();
         }
@@ -423,7 +434,7 @@ impl Dialogs {
         });
     }
 
-    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale) {
+    pub(crate) fn show(&mut self, ctx: &egui::Context, locale: Locale, frame: i32) {
         let Some(dialog) = self.active else { return; };
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.finish(false);
@@ -434,11 +445,15 @@ impl Dialogs {
         let materials = dialog == Dialog::Materials;
         let title = if materials {
             if self.compact_materials { "Compact Material Editor" } else { "Slate Material Editor" }
+        } else if dialog == Dialog::Files {
+            self.file_action.unwrap_or("File")
         } else {
             dialog.title()
         };
         let id = dialog.window_id(self.compact_materials);
-        let wide_editor = matches!(dialog, Dialog::Curve | Dialog::Dope | Dialog::Schematic | Dialog::ScriptEditor | Dialog::ScriptListener);
+        let preview_time = self.preview_time();
+        let time_display = self.time_display();
+        let wide_editor = matches!(dialog, Dialog::Curve | Dialog::Dope | Dialog::Schematic | Dialog::ScriptEditor | Dialog::ScriptListener | Dialog::RenderFrame);
         let preferred_width = if wide_editor {
             theme::GRAPH_WINDOW_WIDTH
         } else if materials && !self.compact_materials {
@@ -475,10 +490,12 @@ impl Dialogs {
                         Dialog::Menus => self.draft.customization.menus(ui, locale, &mut self.customization_editor),
                         Dialog::QuadMenus => self.draft.customization.quad_editor(ui, locale, &mut self.customization_editor),
                         Dialog::Hotkeys => self.draft.customization.hotkeys(ui, locale, &mut self.customization_editor),
-                        Dialog::Curve | Dialog::Dope | Dialog::Schematic => self.draft.graph_editors.show(ui, locale),
+                        Dialog::Curve | Dialog::Dope | Dialog::Schematic => self.draft.graph_editors.show(ui, locale, (preview_time, time_display, frame)),
                         Dialog::ScriptEditor => self.draft.script_editors.editor(ui, locale),
                         Dialog::ScriptListener => self.draft.script_editors.listener(ui, locale),
                         Dialog::Projects => self.draft.projects.show(ui, locale),
+                        Dialog::Files => self.draft.files.show(ui, locale, self.file_action.unwrap_or("File")),
+                        Dialog::RenderFrame => self.draft.rendering.frame_window(ui, locale),
                         Dialog::Materials => {
                             ui.horizontal_wrapped(|ui| {
                                 ui.selectable_value(&mut self.compact_materials, true, locale.text("Compact Material Editor"));
@@ -496,7 +513,7 @@ impl Dialogs {
                 ui.separator();
                 ui.weak(locale.text(if dialog == Dialog::Grid { "Grid and snap settings are saved per workspace" } else { "Session settings only" }));
                 ui.horizontal_wrapped(|ui| {
-                    if ui.add_enabled(dialog != Dialog::Projects || self.draft.projects.valid(), egui::Button::new(locale.text(if dialog == Dialog::Hotkeys { "Done" } else { "OK" }))).clicked() { accept = Some(true); }
+                    if ui.add_enabled(dialog != Dialog::Projects || self.draft.projects.valid(), egui::Button::new(locale.text(if dialog == Dialog::Hotkeys { "Done" } else if dialog == Dialog::Files { "Keep Request Draft" } else { "OK" }))).clicked() { accept = Some(true); }
                     if ui.button(locale.text("Cancel")).clicked() { accept = Some(false); }
                 });
             });
@@ -517,7 +534,7 @@ mod tests {
         let mut ids = std::collections::HashSet::new();
         for dialog in [Dialog::Grid, Dialog::Units, Dialog::Time, Dialog::Render, Dialog::Environment,
             Dialog::Materials, Dialog::Preferences, Dialog::Interface, Dialog::Menus, Dialog::QuadMenus, Dialog::Hotkeys,
-            Dialog::Curve, Dialog::Dope, Dialog::Schematic, Dialog::ScriptEditor, Dialog::ScriptListener, Dialog::Projects] {
+            Dialog::Curve, Dialog::Dope, Dialog::Schematic, Dialog::ScriptEditor, Dialog::ScriptListener, Dialog::Projects, Dialog::Files, Dialog::RenderFrame] {
             assert!(ids.insert(dialog.window_id(false)));
         }
         assert!(ids.insert(Dialog::Materials.window_id(true)));
@@ -539,6 +556,23 @@ mod tests {
         dialogs.finish(false);
         assert!(!dialogs.is_open());
         assert!(!dialogs.open_action("Render"));
+    }
+
+    #[test]
+    fn file_and_render_frame_actions_route_without_engine_execution() {
+        let mut dialogs = Dialogs::default();
+        assert!(dialogs.open_action("Open..."));
+        assert_eq!(dialogs.active, Some(Dialog::Files));
+        assert_eq!(dialogs.file_action, Some("Open..."));
+        dialogs.finish(false);
+        assert!(dialogs.open_action("Save As..."));
+        assert_eq!(dialogs.file_action, Some("Save As..."));
+        dialogs.finish(true);
+        assert!(dialogs.open_action("Render Frame Window"));
+        assert_eq!(dialogs.active, Some(Dialog::RenderFrame));
+        dialogs.finish(false);
+        assert!(!dialogs.open_action("Render"));
+        assert!(!dialogs.open_action("Open"));
     }
 
     #[test]

@@ -1394,3 +1394,52 @@ Select one or two samples to measure.	Selecciona una o dos muestras para medir.
 Favorite Modifiers Only	Solo modificadores favoritos
 Show Available Tools Only	Mostrar solo herramientas disponibles
 Reset Ribbon To Default	Restablecer cinta predeterminada
+File request draft only; no files are read or written.	Solo borrador de solicitud; no se leen ni escriben archivos.
+No scene engine installed	Sin motor de escena instalado
+No opened scene files	No hay archivos de escena abiertos
+No scene data available	No hay datos de escena disponibles
+Comments	Comentarios
+File Path	Ruta del archivo
+File Format	Formato de archivo
+File operation unavailable	Operación de archivo no disponible
+Reset Request Draft	Restablecer borrador de solicitud
+Keep Request Draft	Conservar borrador de solicitud
+MAX Files	Archivos MAX
+All Files	Todos los archivos
+FBX	FBX
+OBJ	OBJ
+STL	STL
+ZIP	ZIP
+MAXScript	MAXScript
+Python	Python
+Diffuse	Difuso
+Specular	Especular
+Reflection	Reflexión
+Refraction	Refracción
+Shadow	Sombra
+Z Depth	Profundidad Z
+Alpha	Alfa
+RGB	RGB
+Red	Rojo
+Green	Verde
+Blue	Azul
+Renderer parameters require an installed engine.	Los parámetros del renderizador requieren un motor instalado.
+Enable Render Elements	Activar elementos de renderizado
+Render element drafts only; no passes are generated.	Solo borradores de elementos de renderizado; no se generan pases.
+Channel	Canal
+No render output	No hay imagen renderizada
+Output outline only; no image has been rendered.	Solo contorno de salida; no se ha renderizado ninguna imagen.
+Timeline reference only; no animation tracks	Solo referencia temporal; sin pistas de animación
+Copy Sample Slot	Copiar ranura de muestra
+Paste Sample Slot	Pegar ranura de muestra
+Reset Sample Slot	Restablecer ranura de muestra
+Browser adds nodes to the shared Slate draft.	El explorador añade nodos al borrador compartido de Slate.
+Draft Nodes	Nodos de borrador
+Duplicate Script Draft	Duplicar borrador de script
+Close Script Tab	Cerrar pestaña de script
+Discard this script draft?	¿Descartar este borrador de script?
+Discard Draft	Descartar borrador
+Find Text	Buscar texto
+Matches	Coincidencias
+Clear Input Draft	Limpiar borrador de entrada
+No render elements configured	No hay elementos de renderizado configurados

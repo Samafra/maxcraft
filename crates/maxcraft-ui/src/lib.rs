@@ -5,6 +5,7 @@ mod create_panel;
 mod customization;
 mod docking;
 mod graph_editors;
+mod file_dialogs;
 mod icon_catalog;
 mod icons;
 mod menu_ui;

@@ -39,7 +39,16 @@ impl GraphEditors {
         self.offset = Vec2::ZERO;
     }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale) {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale,
+        timeline: (crate::timeline::PreviewTime, crate::timeline::TimeDisplay, i32)) {
+        let (time, display, frame) = timeline;
+        if self.mode != GraphMode::Schematic {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("{}: {}", locale.text("Frame"), display.format(time.clamp(frame), time.rate)));
+                ui.label(format!("{}: {} / {}", locale.text("Animation Range"), time.start, time.end));
+            });
+            ui.weak(locale.text("Timeline reference only; no animation tracks"));
+        }
         if self.mode == GraphMode::Schematic {
             egui::menu::bar(ui, |ui| {
                 for (label, commands) in [
