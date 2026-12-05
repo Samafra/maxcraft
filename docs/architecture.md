@@ -18,10 +18,10 @@
 | Crate | Responsibility |
 |---|---|
 | maxcraft-core | Initial IDs, checked math, transforms, bounds, commands and transactional history implemented in A/B/C; integrated with scene commands in 2.02.E |
-| maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, real Scene Explorer in F.2, layers and property editing in F.3, selection in F.4, numeric local transforms and real history in F.5; cross-component integration audit in F.6 (118 user-confirmed checks); optional evaluated primitive payload and history integration (2.04.A; 52 accepted checks); real Create/Modify adapter and forms (2.04.B; local acceptance pending) |
+| maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, real Scene Explorer in F.2, layers and property editing in F.3, selection in F.4, numeric local transforms and real history in F.5; cross-component integration audit in F.6 (118 user-confirmed checks); optional evaluated primitive payload and history integration (2.04.A; 52 accepted checks); real Create/Modify adapter and forms (2.04.B; 93 accepted checks) |
 | maxcraft-geometry | Validated polygon meshes, bounds and edge incidence (2.03.A; 42 accepted checks), polygon evaluation and triangulation (2.03.B; 54 accepted checks), Box and Plane generators (2.03.C; 55 accepted checks), Cylinder and Cone generators (2.03.D; 60 accepted checks), Sphere and GeoSphere generators (2.03.E; 58 accepted checks), Tube and Torus generators (2.03.F; 63 accepted checks), Pyramid generator (2.03.G; 51 accepted checks), original Teapot generator (2.03.H; 52 accepted checks), unified primitive contract (2.03.I; 49 accepted checks); parameter parity, other primitives, splines and modeling pending |
 | maxcraft-modifiers | Non-destructive modifier stack |
-| maxcraft-viewport | Cameras, picking, navigation, interactive GPU rendering |
+| maxcraft-viewport | CPU camera/projection, unprojection, homogeneous clipping and mesh wireframe extraction (2.05.A; local acceptance pending); picking, navigation, UI integration and interactive GPU rendering pending |
 | maxcraft-materials | Materials, node graphs, maps and UV data |
 | maxcraft-render | Offline rendering, lighting, image output |
 | maxcraft-animation | Tracks, keyframes, controllers, rigging, IK |
@@ -45,7 +45,7 @@ Run local checks with cargo fmt --all -- --check, cargo check --workspace, cargo
 
 ## Integrated UI audit gate
 
-See [phase 1 final audit](phase-1-final-audit.md) for the current gate, outstanding UI and platform checks, and engine-dependent boundaries. The [integrated UI audit](integrated-ui-audit.md) is historical. The audit is historical. The initial core plan is accepted; maxcraft-scene development has started. The geometry foundation has started; the remaining ten engine/service crates are not implemented.
+See [phase 1 final audit](phase-1-final-audit.md) for the current gate, outstanding UI and platform checks, and engine-dependent boundaries. The [integrated UI audit](integrated-ui-audit.md) is historical. The audit is historical. The initial core plan is accepted; maxcraft-scene development has started. The initial geometry and scene integration gates are accepted; the viewport foundation has started. Remaining engine/service crates are not implemented.
 
 ## Scene integration
 
@@ -60,3 +60,5 @@ See [real selection tools](scene-2.02-f4.md) for command routing, modifier click
 See [real transforms and history](scene-2.02-f5.md) for numeric XYZ entry, grouped edits and history routing.
 
 See [scene integration audit and contracts](scene-2.02-f6.md) for verified source boundaries, known limitations and the next geometry gate.
+
+See [viewport camera and projection contracts](viewport-2.05-a.md). The viewport crate depends only on core and geometry; scene traversal and UI integration are later gates.

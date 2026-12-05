@@ -11,3 +11,7 @@ Modify requires exactly one selected real primitive; only same-kind fields are e
 ## Next gate
 
 2.05.A initial maxcraft-viewport: camera/projection and real mesh display, followed by picking and interaction. Exact reference visual and unavailable platform checks remain deferred.
+
+## Acceptance update
+
+User confirmed 93/93 checks. Cumulative accepted checklist: 2,938 (1,647 phase 1; 1,291 phase 2). Proceed to 2.05.A.

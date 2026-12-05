@@ -187,3 +187,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.04.B — Real primitive Create and Modify
 
 2.04.A accepted 52/52. Ten real keyboard-entry primitive forms and same-kind Modify drafts, exact-name automatic naming, conditional atomic selection, active layer ownership and Undo/Redo. Unsupported controls and TextPlus are not functional real geometry; sample forms remain independent. Rendering and reference parity pending. See [contracts](scene-2.04-b.md).
+
+## Phase 2.05.A — Viewport camera and projection foundation
+
+2.04.B accepted 93/93. Independent CPU camera and projection matrices, screen depth, unprojection/rays, homogeneous six-plane segment clipping and deterministic unique polygon wireframes. No actual viewport rendering or visual parity claim. See [viewport contracts](viewport-2.05-a.md). Local validation pending.

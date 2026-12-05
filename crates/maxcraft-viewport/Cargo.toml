@@ -1,0 +1,10 @@
+[package]
+name = "maxcraft-viewport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Independent camera, projection, clipping and wireframe foundations for MaxCraft"
+
+[dependencies]
+maxcraft-core.workspace = true
+maxcraft-geometry.workspace = true
