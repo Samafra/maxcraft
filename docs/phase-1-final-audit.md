@@ -101,3 +101,7 @@ Dependency order, not a claim that all work is sequential. Engine crates must no
 - Native target builds and WebAssembly/browser execution: pending.
 - Exact reference comparison: blocked by unavailable matched captures.
 - Full factory functional parity: not implemented.
+
+## Phase 1 acceptance and phase 2 authorization (2026-12-05)
+
+User reported 36/36 AL manual checks, bringing the cumulative reported manual total to 1,647/1,647. The user explicitly accepted deferring exact visual certification and verification on unavailable platforms, keeping them pending, and requested 2.01.A. This authorizes engine development, not visual or platform certification. The final AL automatic check results were not explicitly supplied. Phase 2 begins at the baseline commit 1da4a5cbcf4cd790aa9a0968dc2f0403a70cfd64. See [core contracts](core-2.01-a.md).

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/maxcraft-ui", "crates/maxcraft-theme", "crates/maxcraft-i18n"]
+members = ["crates/maxcraft-ui", "crates/maxcraft-theme", "crates/maxcraft-i18n", "crates/maxcraft-core"]
 resolver = "2"
 
 [workspace.package]
@@ -13,6 +13,7 @@ egui = "=0.31.1"
 maxcraft-ui = { path = "crates/maxcraft-ui" }
 maxcraft-theme = { path = "crates/maxcraft-theme" }
 maxcraft-i18n = { path = "crates/maxcraft-i18n" }
+maxcraft-core = { path = "crates/maxcraft-core" }
 
 [package]
 name = "maxcraft"

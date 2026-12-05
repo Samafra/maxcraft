@@ -7,11 +7,13 @@
 - maxcraft-theme: centralized provisional colors, visual sizes and egui configuration; no engine dependency.
 - maxcraft-i18n: dependency-free UTF-8 catalog, locale selection and English fallback.
 
-## Future engine crates (planned, not implemented)
+- maxcraft-core: initial dependency-free typed identifiers, structured errors and checked 2D/3D vector math (2.01.A); see [core contracts](core-2.01-a.md).
+
+## Engine crates (core started; remaining crates planned)
 
 | Crate | Responsibility |
 |---|---|
-| maxcraft-core | IDs, math, shared types, commands, undo/redo contracts |
+| maxcraft-core | IDs and vector math implemented in 2.01.A; remaining math, shared types, commands and undo/redo pending |
 | maxcraft-scene | Scene graph, hierarchy, transforms, selection, layers |
 | maxcraft-geometry | Meshes, splines, primitives, topology, modeling |
 | maxcraft-modifiers | Non-destructive modifier stack |
@@ -39,4 +41,4 @@ Run local checks with cargo fmt --all -- --check, cargo check --workspace, cargo
 
 ## Integrated UI audit gate
 
-See [phase 1 final audit](phase-1-final-audit.md) for the current gate, outstanding UI and platform checks, and engine-dependent boundaries. The [integrated UI audit](integrated-ui-audit.md) is historical. The root app, UI, theme and i18n remain the only workspace components; planned engines remain unimplemented.
+See [phase 1 final audit](phase-1-final-audit.md) for the current gate, outstanding UI and platform checks, and engine-dependent boundaries. The [integrated UI audit](integrated-ui-audit.md) is historical. The audit is historical. Phase 2 has started with maxcraft-core; the remaining twelve engine/service crates are not implemented.
