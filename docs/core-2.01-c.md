@@ -21,3 +21,7 @@ Run core and workspace checks, tests and Clippy with --locked. Formatting diagno
 ## Next
 
 After user acceptance, the initial core foundation A/B/C is complete for starting 2.02.A maxcraft-scene. Further engine requirements may extend core. Real scene, geometry and rendering, and wiring Undo/Redo to actual domain operations, remain pending.
+
+## Acceptance
+
+The user confirmed 18/18 checks for 2.01.C, including all 58 core tests, workspace checks, Clippy and UI regression checks. Initial core plan A/B/C accepted; 1,701 cumulative checklist confirmations (1,647 phase 1 and 54 phase 2). Specific WebAssembly, visual certification and unavailable physical-platform checks remain pending. See [2.02.A](scene-2.02-a.md).

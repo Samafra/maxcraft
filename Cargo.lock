@@ -1241,6 +1241,13 @@ name = "maxcraft-i18n"
 version = "0.1.0"
 
 [[package]]
+name = "maxcraft-scene"
+version = "0.1.0"
+dependencies = [
+ "maxcraft-core",
+]
+
+[[package]]
 name = "maxcraft-theme"
 version = "0.1.0"
 dependencies = [

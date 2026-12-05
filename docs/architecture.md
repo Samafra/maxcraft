@@ -9,12 +9,14 @@
 
 - maxcraft-core: dependency-free typed identifiers, structured errors, checked vectors (2.01.A) spatial transforms (2.01.B), and typed commands with bounded snapshot history (2.01.C); see [core contracts](core-2.01-a.md), [spatial math](core-2.01-b.md), and [history contracts](core-2.01-c.md).
 
-## Engine crates (core started; remaining crates planned)
+- maxcraft-scene: in-memory document and node registry (2.02.A), depends only on core. See [scene contracts](scene-2.02-a.md).
+
+## Engine crates (core foundation accepted; scene started)
 
 | Crate | Responsibility |
 |---|---|
 | maxcraft-core | Initial IDs, checked math, transforms, bounds, commands and transactional history implemented in A/B/C; domain integration pending |
-| maxcraft-scene | Scene graph, hierarchy, transforms, selection, layers |
+| maxcraft-scene | In-memory document and node registry in 2.02.A; hierarchy, layers, selection, commands and UI integration pending |
 | maxcraft-geometry | Meshes, splines, primitives, topology, modeling |
 | maxcraft-modifiers | Non-destructive modifier stack |
 | maxcraft-viewport | Cameras, picking, navigation, interactive GPU rendering |
@@ -41,4 +43,4 @@ Run local checks with cargo fmt --all -- --check, cargo check --workspace, cargo
 
 ## Integrated UI audit gate
 
-See [phase 1 final audit](phase-1-final-audit.md) for the current gate, outstanding UI and platform checks, and engine-dependent boundaries. The [integrated UI audit](integrated-ui-audit.md) is historical. The audit is historical. Phase 2 has started with maxcraft-core; the remaining twelve engine/service crates are not implemented.
+See [phase 1 final audit](phase-1-final-audit.md) for the current gate, outstanding UI and platform checks, and engine-dependent boundaries. The [integrated UI audit](integrated-ui-audit.md) is historical. The audit is historical. The initial core plan is accepted; maxcraft-scene development has started. The remaining eleven engine/service crates are not implemented.

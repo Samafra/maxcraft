@@ -1,0 +1,9 @@
+[package]
+name = "maxcraft-scene"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Platform-independent in-memory scene document and node registry"
+
+[dependencies]
+maxcraft-core.workspace = true
