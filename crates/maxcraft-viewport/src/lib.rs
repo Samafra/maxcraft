@@ -8,11 +8,13 @@ mod clip;
 mod error;
 mod framing;
 mod navigation;
+mod surface;
 mod wireframe;
 
 pub use camera::{Camera, Projection, ScreenPoint, ScreenRay, ScreenSegment, ViewProjection, ViewportSize};
-pub use clip::{clip_segment, ClipPoint};
+pub use clip::{clip_segment, clip_triangle, ClipPoint, ClippedPolygon, MAX_CLIPPED_TRIANGLE_VERTICES};
 pub use error::{ViewportError, ViewportResult};
 pub use framing::{Framing, MIN_FRAME_SPAN};
 pub use navigation::{orbit_direction, target_plane_offset};
+pub use surface::{project_surface, ScreenTriangle, ScreenVertex, SurfaceTriangle, MAX_SURFACE_CORNERS, MAX_SURFACE_FACE_CORNERS, MAX_SURFACE_INPUT_TRIANGLES, MAX_SURFACE_OUTPUT_TRIANGLES, MAX_SURFACE_TRIANGULATION_WORK, MAX_SURFACE_VERTICES};
 pub use wireframe::{project_wireframe, WireEdge, MAX_WIREFRAME_CORNERS, MAX_WIREFRAME_VERTICES};

@@ -207,3 +207,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.05.C.2.B — Independent camera banks and screen framing
 
 2.05.C.2.A accepted 66/66. Real/sample source-specific orientation, optical and screen pose, Home, saved view, shading, cube reversal and session history. Common display/layout settings remain shared. Optional validated preview bank in preferences, legacy relative-pose migration. Real screen transform affects only XY after optical projection (homogeneous equivalent before final clipping), preserving depth and inverse mapping. See [contracts](viewport-2.05-c-2-b.md). Local validation pending.
+
+## Phase 2.05.D.1 — Surface triangle projection
+
+2.05.C.2.B accepted 76/76. Independent surface projection of real polygon faces, deterministic triangulation, homogeneous six-plane triangle clipping, screen triangles with facing, depth, reciprocal w and source face/triangle identity. No surface drawing, back-face culling, normals/lighting, rasterization, depth testing or shaded mode claim. Wireframe UI unchanged. See [contracts](viewport-2.05-d-1.md). Local validation pending.

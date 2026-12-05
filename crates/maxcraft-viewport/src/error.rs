@@ -1,9 +1,11 @@
 use maxcraft_core::CoreError;
+use maxcraft_geometry::GeometryError;
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ViewportError {
     Math(CoreError),
+    Geometry(GeometryError),
     InvalidViewportSize,
     InvalidDepthRange,
     InvalidProjection,
@@ -23,10 +25,17 @@ impl From<CoreError> for ViewportError {
     }
 }
 
+impl From<GeometryError> for ViewportError {
+    fn from(error: GeometryError) -> Self {
+        Self::Geometry(error)
+    }
+}
+
 impl ViewportError {
     pub const fn code(self) -> &'static str {
         match self {
             Self::Math(error) => error.code(),
+            Self::Geometry(error) => error.code(),
             Self::InvalidViewportSize => "viewport.invalid_size",
             Self::InvalidDepthRange => "viewport.invalid_depth_range",
             Self::InvalidProjection => "viewport.invalid_projection",
@@ -50,6 +59,7 @@ impl std::error::Error for ViewportError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Math(error) => Some(error),
+            Self::Geometry(error) => Some(error),
             _ => None,
         }
     }

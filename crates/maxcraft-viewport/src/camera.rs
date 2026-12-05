@@ -225,7 +225,7 @@ impl ViewProjection {
         self.to_screen(clip).map(Some)
     }
 
-    fn to_screen(self, clip: ClipPoint) -> ViewportResult<ScreenPoint> {
+    pub(crate) fn to_screen(self, clip: ClipPoint) -> ViewportResult<ScreenPoint> {
         let [x,y,z,w] = clip.to_array();
         if w <= 0.0 {
             return Err(ViewportError::CoordinateRange);
