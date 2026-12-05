@@ -27,3 +27,7 @@ Check startup, stable viewports, scene/layer explorer, real transforms/history, 
 ## Next gate
 
 Extend primitive generators to circular/rotational meshes (Cylinder and Cone), then spherical meshes, with explicit pole, cap and seam topology contracts before scene attachment.
+
+## Acceptance update
+
+User confirmed 55/55 checks. Cumulative accepted checklist: 2,460 (1,647 phase 1; 813 phase 2). Proceed to 2.03.D.

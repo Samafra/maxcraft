@@ -1,6 +1,6 @@
 //! Structured errors with stable codes for future UI localization.
 
-use crate::{Axis, FaceIndex, VertexIndex};
+use crate::{Axis, FaceIndex, RadiusEnd, VertexIndex};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,6 +32,10 @@ pub enum GeometryError {
     PrimitiveLimitExceeded,
     PrimitiveCoordinateRange { axis: Axis },
     PrimitiveAllocationFailed,
+    InvalidRadius { end: RadiusEnd },
+    ZeroRadii,
+    InvalidSides,
+    InvalidCapSegments,
 }
 
 pub type GeometryResult<T> = Result<T, GeometryError>;
@@ -55,6 +59,10 @@ impl GeometryError {
             Self::PrimitiveLimitExceeded => "geometry.primitive_limit_exceeded",
             Self::PrimitiveCoordinateRange { .. } => "geometry.primitive_coordinate_range",
             Self::PrimitiveAllocationFailed => "geometry.primitive_allocation_failed",
+            Self::InvalidRadius { .. } => "geometry.invalid_radius",
+            Self::ZeroRadii => "geometry.zero_radii",
+            Self::InvalidSides => "geometry.invalid_sides",
+            Self::InvalidCapSegments => "geometry.invalid_cap_segments",
         }
     }
 }

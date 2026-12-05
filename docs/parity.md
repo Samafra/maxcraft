@@ -155,3 +155,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.03.C — parametric Box and Plane
 
 2.03.B accepted 54/54. Independent quad generators use shared lattice vertices, outward box winding, positive-Z plane winding and bounded face counts; see [primitive contracts](geometry-2.03-c.md). Local validation pending. UI, scene attachment and rendering remain separate; exact reference behavior is not certified.
+
+## Phase 2.03.D — Cylinder and Cone
+
+2.03.C accepted 55/55. Closed rotational polygon meshes support equal/unequal radii, either pointed end, shared seam indices and radial cap subdivision; see [revolution contracts](geometry-2.03-d.md). Local validation pending. No scene or UI integration, no verified reference parity.
