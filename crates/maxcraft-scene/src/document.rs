@@ -6,10 +6,12 @@ use maxcraft_core::{id::{LayerTag, NodeTag}, IdAllocator, LayerId, Matrix4, Node
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
 mod selection;
+mod history;
+pub use history::{SceneCommand, SceneCommandOutcome, SceneHistory};
 pub use selection::{NameMatch, SelectionFilter, SelectionMode, SelectionQuery};
 
 /// Independent snapshot of logical scene data. No allocator, shared mutable
-/// aliases or external resources are copied. The future history layer can
+/// aliases or external resources are copied. The history layer can
 /// preserve this state without rewinding the owning document's ID allocator.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneState {
@@ -180,6 +182,145 @@ impl SceneState {
         self.layers.get_mut(&id).ok_or(SceneError::LayerNotFound(id))
     }
 
+    fn rename(&mut self, name: &str) -> SceneResult<()> {
+        self.name = checked_name(name)?;
+        Ok(())
+    }
+
+    fn rename_node(&mut self, id: NodeId, name: &str) -> SceneResult<()> {
+        let name = checked_name(name)?;
+        self.node_mut(id)?.rename(name);
+        Ok(())
+    }
+
+    fn set_node_transform(&mut self, id: NodeId, transform: Transform) -> SceneResult<()> {
+        self.node_mut(id)?.set_transform(transform);
+        Ok(())
+    }
+
+    fn set_node_kind(&mut self, id: NodeId, kind: NodeKind) -> SceneResult<()> {
+        self.node_mut(id)?.set_kind(kind);
+        self.prune_selection();
+        Ok(())
+    }
+
+    fn rename_layer(&mut self, id: LayerId, name: &str) -> SceneResult<()> {
+        self.require_layer(id)?;
+        if id == self.default_layer {
+            return Err(SceneError::DefaultLayerProtected);
+        }
+        let name = checked_name(name)?;
+        if self.layer_by_name(&name).is_some_and(|layer| layer.id() != id) {
+            return Err(SceneError::DuplicateLayerName);
+        }
+        self.layer_mut(id)?.rename(name);
+        Ok(())
+    }
+
+    fn set_current_layer(&mut self, id: LayerId) -> SceneResult<()> {
+        self.require_layer(id)?;
+        self.current_layer = id;
+        Ok(())
+    }
+
+    fn set_layer_properties(&mut self, id: LayerId, properties: LayerProperties) -> SceneResult<()> {
+        self.layer_mut(id)?.set_properties(properties);
+        self.prune_selection();
+        Ok(())
+    }
+
+    fn set_node_layer(&mut self, node: NodeId, layer: LayerId) -> SceneResult<()> {
+        self.require_layer(layer)?;
+        self.node_mut(node)?.set_layer(layer);
+        self.prune_selection();
+        Ok(())
+    }
+
+    fn set_node_properties(&mut self, id: NodeId, properties: NodeProperties) -> SceneResult<()> {
+        self.node_mut(id)?.set_properties(properties);
+        self.prune_selection();
+        Ok(())
+    }
+
+    fn remove_layer(&mut self, id: LayerId) -> SceneResult<Layer> {
+        self.require_layer(id)?;
+        if id == self.default_layer {
+            return Err(SceneError::DefaultLayerProtected);
+        }
+        if id == self.current_layer {
+            return Err(SceneError::CurrentLayerProtected);
+        }
+        if self.nodes().any(|node| node.layer() == id) {
+            return Err(SceneError::LayerNotEmpty(id));
+        }
+        self.layers.remove(&id).ok_or(SceneError::LayerNotFound(id))
+    }
+
+    fn set_parent(&mut self, id: NodeId, parent: Option<NodeId>) -> SceneResult<()> {
+        self.require_node(id)?;
+        if let Some(parent) = parent {
+            if id == parent || self.ancestors(parent)?.contains(&id) {
+                return Err(SceneError::HierarchyCycle(id));
+            }
+        }
+        self.node_mut(id)?.set_parent(parent);
+        Ok(())
+    }
+
+    fn remove_node(&mut self, id: NodeId) -> SceneResult<Node> {
+        if !self.children(id)?.is_empty() {
+            return Err(SceneError::NodeHasChildren(id));
+        }
+        let removed = self.nodes.remove(&id).ok_or(SceneError::NodeNotFound(id))?;
+        self.forget_deleted_nodes();
+        Ok(removed)
+    }
+
+    fn remove_subtree(&mut self, id: NodeId) -> SceneResult<Vec<Node>> {
+        let descendants = self.descendants(id)?;
+        let removed = std::iter::once(id).chain(descendants)
+            .filter_map(|node| self.nodes.remove(&node))
+            .collect();
+        self.forget_deleted_nodes();
+        Ok(removed)
+    }
+
+    fn clear_nodes(&mut self) {
+        self.nodes.clear();
+        self.forget_deleted_nodes();
+    }
+
+    // IDs are allocated by the document or history session, never by snapshots.
+    fn insert_node(&mut self, id: NodeId, name: String, kind: NodeKind, transform: Transform) -> SceneResult<()> {
+        let layer = self.current_layer;
+        self.require_layer(layer)?;
+        match self.nodes.entry(id) {
+            Entry::Vacant(entry) => {
+                entry.insert(Node::new(id, name, kind, transform, layer));
+                Ok(())
+            }
+            Entry::Occupied(_) => Err(SceneError::DuplicateNode(id)),
+        }
+    }
+
+    fn checked_layer_name(&self, name: &str) -> SceneResult<String> {
+        let name = checked_name(name)?;
+        if self.layer_by_name(&name).is_some() {
+            return Err(SceneError::DuplicateLayerName);
+        }
+        Ok(name)
+    }
+
+    fn insert_layer(&mut self, id: LayerId, name: String, properties: LayerProperties) -> SceneResult<()> {
+        match self.layers.entry(id) {
+            Entry::Vacant(entry) => {
+                entry.insert(Layer::new(id, name, properties));
+                Ok(())
+            }
+            Entry::Occupied(_) => Err(SceneError::DuplicateLayer(id)),
+        }
+    }
+
     fn node_mut(&mut self, id: NodeId) -> SceneResult<&mut Node> {
         self.nodes.get_mut(&id).ok_or(SceneError::NodeNotFound(id))
     }
@@ -224,13 +365,17 @@ impl Scene {
         })
     }
 
+    /// Transfer the document and its allocators into a transactional session.
+    pub fn into_history(self, capacity: usize) -> SceneHistory {
+        SceneHistory::new(self, capacity)
+    }
+
     pub fn state(&self) -> &SceneState {
         &self.state
     }
 
     pub fn rename(&mut self, name: &str) -> SceneResult<()> {
-        self.state.name = checked_name(name)?;
-        Ok(())
+        self.state.rename(name)
     }
 
     /// Inspect the allocator high-water mark without allowing caller mutation.
@@ -249,35 +394,22 @@ impl Scene {
     ) -> SceneResult<NodeId> {
         let name = checked_name(name)?;
         let id = self.node_ids.allocate()?;
-        // Never overwrite an existing entity, even if a future allocator
-        // integration violates the invariant. An allocated ID stays consumed.
-        let layer = self.state.current_layer;
-        match self.state.nodes.entry(id) {
-            Entry::Vacant(entry) => {
-                entry.insert(Node::new(id, name, kind, transform, layer));
-                Ok(id)
-            }
-            Entry::Occupied(_) => Err(SceneError::DuplicateNode(id)),
-        }
+        self.state.insert_node(id, name, kind, transform)?;
+        Ok(id)
     }
 
     pub fn rename_node(&mut self, id: NodeId, name: &str) -> SceneResult<()> {
-        let name = checked_name(name)?;
-        self.state.node_mut(id)?.rename(name);
-        Ok(())
+        self.state.rename_node(id, name)
     }
 
     pub fn set_node_transform(&mut self, id: NodeId, transform: Transform) -> SceneResult<()> {
-        self.state.node_mut(id)?.set_transform(transform);
-        Ok(())
+        self.state.set_node_transform(id, transform)
     }
 
     /// Change category metadata only; this does not convert geometry or
     /// allocate a camera/light payload.
     pub fn set_node_kind(&mut self, id: NodeId, kind: NodeKind) -> SceneResult<()> {
-        self.state.node_mut(id)?.set_kind(kind);
-        self.state.prune_selection();
-        Ok(())
+        self.state.set_node_kind(id, kind)
     }
 
     pub fn next_layer_raw(&self) -> Option<u64> {
@@ -287,74 +419,38 @@ impl Scene {
     /// Validate names before allocation; names are unique after trimming.
     /// New layers are not automatically made current.
     pub fn create_layer(&mut self, name: &str, properties: LayerProperties) -> SceneResult<LayerId> {
-        let name = checked_name(name)?;
-        if self.state.layer_by_name(&name).is_some() {
-            return Err(SceneError::DuplicateLayerName);
-        }
+        let name = self.state.checked_layer_name(name)?;
         let id = self.layer_ids.allocate()?;
-        match self.state.layers.entry(id) {
-            Entry::Vacant(entry) => {
-                entry.insert(Layer::new(id, name, properties));
-                Ok(id)
-            }
-            Entry::Occupied(_) => Err(SceneError::DuplicateLayer(id)),
-        }
+        self.state.insert_layer(id, name, properties)?;
+        Ok(id)
     }
 
     pub fn rename_layer(&mut self, id: LayerId, name: &str) -> SceneResult<()> {
-        self.state.require_layer(id)?;
-        if id == self.state.default_layer {
-            return Err(SceneError::DefaultLayerProtected);
-        }
-        let name = checked_name(name)?;
-        if self.state.layer_by_name(&name).is_some_and(|layer| layer.id() != id) {
-            return Err(SceneError::DuplicateLayerName);
-        }
-        self.state.layer_mut(id)?.rename(name);
-        Ok(())
+        self.state.rename_layer(id, name)
     }
 
     pub fn set_current_layer(&mut self, id: LayerId) -> SceneResult<()> {
-        self.state.require_layer(id)?;
-        self.state.current_layer = id;
-        Ok(())
+        self.state.set_current_layer(id)
     }
 
     pub fn set_layer_properties(&mut self, id: LayerId, properties: LayerProperties) -> SceneResult<()> {
-        self.state.layer_mut(id)?.set_properties(properties);
-        self.state.prune_selection();
-        Ok(())
+        self.state.set_layer_properties(id, properties)
     }
 
     /// Move only the specified node. Does not move children or change
     /// its transform, local property flags, or individual color override.
     pub fn set_node_layer(&mut self, node: NodeId, layer: LayerId) -> SceneResult<()> {
-        self.state.require_layer(layer)?;
-        self.state.node_mut(node)?.set_layer(layer);
-        self.state.prune_selection();
-        Ok(())
+        self.state.set_node_layer(node, layer)
     }
 
     pub fn set_node_properties(&mut self, id: NodeId, properties: NodeProperties) -> SceneResult<()> {
-        self.state.node_mut(id)?.set_properties(properties);
-        self.state.prune_selection();
-        Ok(())
+        self.state.set_node_properties(id, properties)
     }
 
     /// Only empty, non-current, non-default layers can be removed.
     /// Move their members and switch current layer explicitly first.
     pub fn remove_layer(&mut self, id: LayerId) -> SceneResult<Layer> {
-        self.state.require_layer(id)?;
-        if id == self.state.default_layer {
-            return Err(SceneError::DefaultLayerProtected);
-        }
-        if id == self.state.current_layer {
-            return Err(SceneError::CurrentLayerProtected);
-        }
-        if self.state.nodes().any(|node| node.layer() == id) {
-            return Err(SceneError::LayerNotEmpty(id));
-        }
-        self.state.layers.remove(&id).ok_or(SceneError::LayerNotFound(id))
+        self.state.remove_layer(id)
     }
 
     /// Link, unlink or reparent while preserving the node's local TRS.
@@ -362,43 +458,25 @@ impl Scene {
     /// touching any state. Preserve-world reparenting needs a separate
     /// affine local transform contract and is not approximated here.
     pub fn set_parent(&mut self, id: NodeId, parent: Option<NodeId>) -> SceneResult<()> {
-        self.state.require_node(id)?;
-        if let Some(parent) = parent {
-            if id == parent || self.state.ancestors(parent)?.contains(&id) {
-                return Err(SceneError::HierarchyCycle(id));
-            }
-        }
-        self.state.node_mut(id)?.set_parent(parent);
-        Ok(())
+        self.state.set_parent(id, parent)
     }
 
     /// Remove one leaf (root or child). Never implicitly delete or detach
     /// descendants; callers must explicitly choose remove_subtree instead.
     pub fn remove_node(&mut self, id: NodeId) -> SceneResult<Node> {
-        if !self.state.children(id)?.is_empty() {
-            return Err(SceneError::NodeHasChildren(id));
-        }
-        let removed = self.state.nodes.remove(&id).ok_or(SceneError::NodeNotFound(id))?;
-        self.state.forget_deleted_nodes();
-        Ok(removed)
+        self.state.remove_node(id)
     }
 
     /// Explicit recursive deletion, returned in deterministic preorder
     /// (starting node first). Compute the complete removal set before
     /// mutation; public invariants ensure every listed node exists.
     pub fn remove_subtree(&mut self, id: NodeId) -> SceneResult<Vec<Node>> {
-        let descendants = self.state.descendants(id)?;
-        let removed = std::iter::once(id).chain(descendants)
-            .filter_map(|node| self.state.nodes.remove(&node))
-            .collect();
-        self.state.forget_deleted_nodes();
-        Ok(removed)
+        self.state.remove_subtree(id)
     }
 
     /// Empty the node registry, retaining all layers, current layer and both allocators.
     pub fn clear_nodes(&mut self) {
-        self.state.nodes.clear();
-        self.state.forget_deleted_nodes();
+        self.state.clear_nodes()
     }
 }
 

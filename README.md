@@ -2,9 +2,9 @@
 
 Independent cross-platform 3D creation application written in Rust, targeting workflow parity with Autodesk 3ds Max. Not affiliated with Autodesk.
 
-## Status: 0.1.0 — approved UI prototype; phase 2.02.D scene selection
+## Status: 0.1.0 — approved UI prototype; phase 2.02.E scene commands
 
-Dark workspace with a menu subset, toolbar, panel docking and layout persistence, drawn viewport previews, timeline counter, session settings and editor drafts, and relative interface scaling. The initial independent core library provides typed IDs, checked vector math, rotations, matrices, transforms, bounds and transactional command history; the initial scene library provides an independent in-memory document, node registry, parent-child hierarchy, world transforms, layers, resolved object properties, selection and named sets. No geometry evaluation, 3D renderer, scene file operations or scene-to-UI integration yet. The grids are 2D previews. See [phase 1 final audit](docs/phase-1-final-audit.md) and [parity inventory](docs/parity.md).
+Dark workspace with a menu subset, toolbar, panel docking and layout persistence, drawn viewport previews, timeline counter, session settings and editor drafts, and relative interface scaling. The initial independent core library provides typed IDs, checked vector math, rotations, matrices, transforms, bounds and transactional command history; the initial scene library provides an independent in-memory document, node registry, parent-child hierarchy, world transforms, layers, resolved object properties, selection, named sets and transactional scene commands. No geometry evaluation, 3D renderer, scene file operations or scene-to-UI integration yet. The grids are 2D previews. See [phase 1 final audit](docs/phase-1-final-audit.md) and [parity inventory](docs/parity.md).
 
 ## Architecture and languages
 

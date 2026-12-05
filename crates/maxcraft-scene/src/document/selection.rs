@@ -176,84 +176,74 @@ impl SceneState {
     }
 }
 
-impl Scene {
-    pub fn set_selection_locked(&mut self, locked: bool) {
-        self.state.selection.locked = locked;
+impl SceneState {
+    pub(super) fn set_selection_locked(&mut self, locked: bool) {
+        self.selection.locked = locked;
     }
 
-    /// A filter change can shrink the current selection, so it is blocked
-    /// while locked. Relaxing a filter never auto-selects old members.
-    pub fn set_selection_filter(&mut self, filter: SelectionFilter) -> SceneResult<()> {
-        self.state.require_unlocked()?;
-        self.state.selection.filter = filter;
-        self.state.prune_selection();
+    pub(super) fn set_selection_filter(&mut self, filter: SelectionFilter) -> SceneResult<()> {
+        self.require_unlocked()?;
+        self.selection.filter = filter;
+        self.prune_selection();
         Ok(())
     }
 
-    /// Strict explicit batch operation: deduplicate IDs and validate the
-    /// entire batch before mutation. Remove only requires existing nodes;
-    /// other modes require eligibility. An empty Replace clears selection.
-    pub fn select_nodes(&mut self, mode: SelectionMode, ids: &[NodeId]) -> SceneResult<()> {
-        self.state.require_unlocked()?;
+    pub(super) fn select_nodes(&mut self, mode: SelectionMode, ids: &[NodeId]) -> SceneResult<()> {
+        self.require_unlocked()?;
         let ids: BTreeSet<_> = ids.iter().copied().collect();
         for &id in &ids {
-            self.state.require_node(id)?;
-            if mode != SelectionMode::Remove && !self.state.is_selectable(id)? {
+            self.require_node(id)?;
+            if mode != SelectionMode::Remove && !self.is_selectable(id)? {
                 return Err(SceneError::NodeNotSelectable(id));
             }
         }
-        self.state.apply_valid_selection(mode, ids);
+        self.apply_valid_selection(mode, ids);
         Ok(())
     }
 
-    /// Bulk queries skip ineligible matches. Invalid query references are
-    /// still errors and leave the selection untouched.
-    pub fn select_query(&mut self, mode: SelectionMode, query: SelectionQuery<'_>) -> SceneResult<()> {
-        self.state.require_unlocked()?;
-        let matches = self.state.query_nodes(query)?;
-        let eligible = self.state.eligible_ids(matches)?;
-        self.state.apply_valid_selection(mode, eligible);
+    pub(super) fn select_query(&mut self, mode: SelectionMode, query: SelectionQuery<'_>) -> SceneResult<()> {
+        self.require_unlocked()?;
+        let matches = self.query_nodes(query)?;
+        let eligible = self.eligible_ids(matches)?;
+        self.apply_valid_selection(mode, eligible);
         Ok(())
     }
 
-    pub fn select_all(&mut self) -> SceneResult<()> {
+    pub(super) fn select_all(&mut self) -> SceneResult<()> {
         self.select_query(SelectionMode::Replace, SelectionQuery::All)
     }
 
-    pub fn invert_selection(&mut self) -> SceneResult<()> {
+    pub(super) fn invert_selection(&mut self) -> SceneResult<()> {
         self.select_query(SelectionMode::Toggle, SelectionQuery::All)
     }
 
-    pub fn clear_selection(&mut self) -> SceneResult<()> {
+    pub(super) fn clear_selection(&mut self) -> SceneResult<()> {
         self.select_nodes(SelectionMode::Replace, &[])
     }
 
-    /// Named sets capture the current selection by ID. Creating, editing or
-    /// deleting a saved set does not modify active selection and is permitted
-    /// while locked. Only recall is subject to the lock.
-    pub fn create_selection_set(&mut self, name: &str) -> SceneResult<()> {
+    pub(super) fn create_selection_set(&mut self, name: &str) -> SceneResult<()> {
         let name = checked_name(name)?;
-        match self.state.selection.named.entry(name) {
+        match self.selection.named.entry(name) {
             Entry::Vacant(entry) => {
-                entry.insert(self.state.selection.selected.clone());
+                entry.insert(self.selection.selected.clone());
                 Ok(())
             }
             Entry::Occupied(_) => Err(SceneError::DuplicateSelectionSetName),
         }
     }
 
-    pub fn update_selection_set(&mut self, name: &str) -> SceneResult<()> {
+    pub(super) fn update_selection_set(&mut self, name: &str) -> SceneResult<()> {
         let name = checked_name(name)?;
-        let selection = &mut self.state.selection;
+        let selection = &mut self.selection;
         let ids = selection.named.get_mut(&name).ok_or(SceneError::SelectionSetNotFound)?;
         ids.clone_from(&selection.selected);
         Ok(())
     }
 
-    pub fn rename_selection_set(&mut self, name: &str, new_name: &str) -> SceneResult<()> {
+    pub(super) fn rename_selection_set(&mut self, name: &str, new_name: &str) -> SceneResult<()> {
         let name = checked_name(name)?;
         let new_name = checked_name(new_name)?;
-        let sets = &mut self.state.selection.named;
+        let sets = &mut self.selection.named;
         if !sets.contains_key(&name) {
             return Err(SceneError::SelectionSetNotFound);
         }
@@ -268,19 +258,79 @@ impl Scene {
         Ok(())
     }
 
-    pub fn remove_selection_set(&mut self, name: &str) -> SceneResult<BTreeSet<NodeId>> {
+    pub(super) fn remove_selection_set(&mut self, name: &str) -> SceneResult<BTreeSet<NodeId>> {
         let name = checked_name(name)?;
-        self.state.selection.named.remove(&name).ok_or(SceneError::SelectionSetNotFound)
+        self.selection.named.remove(&name).ok_or(SceneError::SelectionSetNotFound)
+    }
+
+    pub(super) fn recall_selection_set(&mut self, name: &str, mode: SelectionMode) -> SceneResult<()> {
+        self.require_unlocked()?;
+        let name = checked_name(name)?;
+        let ids = self.selection_set(&name).ok_or(SceneError::SelectionSetNotFound)?;
+        let eligible = self.eligible_ids(ids.iter().copied())?;
+        self.apply_valid_selection(mode, eligible);
+        Ok(())
+    }
+}
+
+impl Scene {
+    pub fn set_selection_locked(&mut self, locked: bool) {
+        self.state.set_selection_locked(locked)
+    }
+
+    /// A filter change can shrink the current selection, so it is blocked
+    /// while locked. Relaxing a filter never auto-selects old members.
+    pub fn set_selection_filter(&mut self, filter: SelectionFilter) -> SceneResult<()> {
+        self.state.set_selection_filter(filter)
+    }
+
+    /// Strict explicit batch operation: deduplicate IDs and validate the
+    /// entire batch before mutation. Remove only requires existing nodes;
+    /// other modes require eligibility. An empty Replace clears selection.
+    pub fn select_nodes(&mut self, mode: SelectionMode, ids: &[NodeId]) -> SceneResult<()> {
+        self.state.select_nodes(mode, ids)
+    }
+
+    /// Bulk queries skip ineligible matches. Invalid query references are
+    /// still errors and leave the selection untouched.
+    pub fn select_query(&mut self, mode: SelectionMode, query: SelectionQuery<'_>) -> SceneResult<()> {
+        self.state.select_query(mode, query)
+    }
+
+    pub fn select_all(&mut self) -> SceneResult<()> {
+        self.state.select_all()
+    }
+
+    pub fn invert_selection(&mut self) -> SceneResult<()> {
+        self.state.invert_selection()
+    }
+
+    pub fn clear_selection(&mut self) -> SceneResult<()> {
+        self.state.clear_selection()
+    }
+
+    /// Named sets capture the current selection by ID. Creating, editing or
+    /// deleting a saved set does not modify active selection and is permitted
+    /// while locked. Only recall is subject to the lock.
+    pub fn create_selection_set(&mut self, name: &str) -> SceneResult<()> {
+        self.state.create_selection_set(name)
+    }
+
+    pub fn update_selection_set(&mut self, name: &str) -> SceneResult<()> {
+        self.state.update_selection_set(name)
+    }
+
+    pub fn rename_selection_set(&mut self, name: &str, new_name: &str) -> SceneResult<()> {
+        self.state.rename_selection_set(name, new_name)
+    }
+
+    pub fn remove_selection_set(&mut self, name: &str) -> SceneResult<BTreeSet<NodeId>> {
+        self.state.remove_selection_set(name)
     }
 
     /// Recall eligible members only. Temporarily hidden/frozen/filtered
     /// members remain saved; deleted IDs have already been pruned.
     pub fn recall_selection_set(&mut self, name: &str, mode: SelectionMode) -> SceneResult<()> {
-        self.state.require_unlocked()?;
-        let name = checked_name(name)?;
-        let ids = self.state.selection_set(&name).ok_or(SceneError::SelectionSetNotFound)?;
-        let eligible = self.state.eligible_ids(ids.iter().copied())?;
-        self.state.apply_valid_selection(mode, eligible);
-        Ok(())
+        self.state.recall_selection_set(name, mode)
     }
 }
