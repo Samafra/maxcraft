@@ -41,6 +41,10 @@ pub enum GeometryError {
     InvalidAnnularRadii,
     InvalidSectionSegments,
     AnnularCoordinateRange,
+    InvalidTeapotRadius,
+    NoTeapotParts,
+    InvalidTeapotSegments,
+    TeapotCoordinateRange,
 }
 
 pub type GeometryResult<T> = Result<T, GeometryError>;
@@ -73,6 +77,10 @@ impl GeometryError {
             Self::InvalidAnnularRadii => "geometry.invalid_annular_radii",
             Self::InvalidSectionSegments => "geometry.invalid_section_segments",
             Self::AnnularCoordinateRange => "geometry.annular_coordinate_range",
+            Self::InvalidTeapotRadius => "geometry.invalid_teapot_radius",
+            Self::NoTeapotParts => "geometry.no_teapot_parts",
+            Self::InvalidTeapotSegments => "geometry.invalid_teapot_segments",
+            Self::TeapotCoordinateRange => "geometry.teapot_coordinate_range",
         }
     }
 }

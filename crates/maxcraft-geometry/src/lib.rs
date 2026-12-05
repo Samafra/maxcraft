@@ -9,6 +9,7 @@ mod polygon;
 mod primitives;
 mod revolution;
 mod sphere;
+mod teapot;
 mod topology;
 
 pub use error::{GeometryError, GeometryResult};
@@ -24,3 +25,5 @@ pub use revolution::{ConeParams, CylinderParams, RadiusEnd};
 pub use sphere::{GeoSphereBase, GeoSphereParams, SphereParams};
 
 pub use annular::{TorusParams, TubeParams};
+
+pub use teapot::{TeapotPart, TeapotParts, TeapotParams};

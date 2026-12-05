@@ -171,3 +171,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.03.G — Pyramid
 
 2.03.F accepted 63/63. Rectangular pyramid with independent axis subdivisions, shared base and lateral boundaries, and a single apex; see [pyramid contracts](geometry-2.03-g.md). Local validation pending. No scene or UI integration, no verified reference parity.
+
+## Phase 2.03.H — Teapot
+
+2.03.G accepted 51/51. Original procedural teapot with four independently selectable tessellated shells; see [teapot contracts](geometry-2.03-h.md). Not the reference teapot control-point dataset; no Boolean union, scene/UI integration or verified shape/parameter parity. Local validation pending.

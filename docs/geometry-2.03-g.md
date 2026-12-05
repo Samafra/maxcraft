@@ -25,3 +25,7 @@ Check startup, four stable viewports, scene/layer explorer, real transforms/hist
 ## Next gate
 
 Teapot: original documented parametric patch model, with explicit component topology and tessellation semantics, not a claim of exact reference geometry. Then audit the basic generators before scene attachment.
+
+## Acceptance update
+
+User confirmed 51/51 checks. Cumulative accepted checklist: 2,692 (1,647 phase 1; 1,045 phase 2). Proceed to 2.03.H.
