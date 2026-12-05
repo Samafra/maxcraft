@@ -25,6 +25,11 @@ impl Locale {
         }
     }
 
+    /// Persist the stable language code, never the translated display name.
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|locale| locale.code() == code)
+    }
+
     fn lookup(self, key: &str) -> Option<&'static str> {
         let catalog = match self {
             Self::En => return None,
@@ -54,6 +59,15 @@ mod tests {
         assert_eq!(Locale::En.text("File"), "File");
         assert_eq!(Locale::Es.text("File"), "Archivo");
         assert_eq!(Locale::Es.text("unknown"), "unknown");
+    }
+
+    #[test]
+    fn stable_locale_codes_round_trip_and_reject_unknown_values() {
+        for locale in Locale::ALL {
+            assert_eq!(Locale::from_code(locale.code()), Some(locale));
+        }
+        assert_eq!(Locale::from_code(""), None);
+        assert_eq!(Locale::from_code("unknown"), None);
     }
 
     #[test]

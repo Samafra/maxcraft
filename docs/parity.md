@@ -135,3 +135,7 @@ The historical entries above describe their respective increments. Current statu
 ## Named workspace profiles 1.14.B
 
 Named profiles, selector, management and backward-compatible separate storage added; see [workspace inventory](workspace-inventory.md). Physical interaction and platform validation pending.
+
+## Current gate — 1.14.AL
+
+The earlier entries are historical and do not describe the latest acceptance state. See [phase 1 final audit](phase-1-final-audit.md) for current measured coverage, user-reported checks, locale persistence and outstanding visual/platform/engine work. No full reference parity is certified.

@@ -31,7 +31,7 @@ Dependencies point toward core and domain libraries, never toward UI. Separate i
 
 Current colors are inherited from the initial scaffold, not sampled from 3ds Max. Font is the existing egui default. Widths are logical points. A visual audit must document reference capture, DPI, viewport size, theme, font license, token value and comparison. Do not silently substitute proprietary assets or assert exact parity. The initial Spanish catalog is a working draft, not verified Autodesk terminology.
 
-The language menu is Customize > Language. English is the default and fallback; Spanish can be selected at runtime. Locale persistence and formal namespaced command IDs are pending. Existing canonical labels are stable lookup keys and are never replaced by localized strings in dispatch. New languages add a catalog and locale variant with coverage tests. Browser page title and native title localization remain pending.
+The language menu is Customize > Language. English is the default and fallback; Spanish can be selected at runtime. Locale persistence uses the global stable language code in workspace v4; 351 explicit namespaced command IDs coexist with the legacy dispatch keys. Existing canonical labels are stable lookup keys and are never replaced by localized strings in dispatch. New languages add a catalog and locale variant with coverage tests. Browser page title and native title localization remain pending.
 
 ## Validation without Actions
 
@@ -39,4 +39,4 @@ Run local checks with cargo fmt --all -- --check, cargo check --workspace, cargo
 
 ## Integrated UI audit gate
 
-See [integrated UI audit](integrated-ui-audit.md) for remaining UI-only blocks and engine-dependent boundaries. The root app, UI, theme and i18n remain the only workspace components; planned engines remain unimplemented.
+See [phase 1 final audit](phase-1-final-audit.md) for the current gate, outstanding UI and platform checks, and engine-dependent boundaries. The [integrated UI audit](integrated-ui-audit.md) is historical. The root app, UI, theme and i18n remain the only workspace components; planned engines remain unimplemented.

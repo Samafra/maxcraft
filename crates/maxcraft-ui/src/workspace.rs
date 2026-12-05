@@ -79,25 +79,31 @@ impl Workspace {
         writer: impl FnMut(&str) -> bool + 'static,
     ) -> Self {
         let mut workspace = Self::new(cc);
+        workspace.load_layout(stored);
+        workspace.profiles.theme.apply(&cc.egui_ctx);
+        workspace.layout_writer = Some(Box::new(writer));
+        workspace
+    }
+
+    fn load_layout(&mut self, stored: Option<&str>) {
         if let Some(value) = stored {
             if let Some(profiles) = Profiles::decode(value) {
                 if let Some((docking, visible)) = profiles.active_layout() {
-                    workspace.profiles = profiles;
-                    workspace.dialogs.restore_commands(workspace.profiles.commands.clone());
-                    workspace.docking = docking;
-                    workspace.restore_view_preferences();
-                    workspace.apply_visibility(visible);
+                    self.profiles = profiles;
+                    self.locale = self.profiles.locale;
+                    self.dialogs.restore_commands(self.profiles.commands.clone());
+                    self.docking = docking;
+                    self.restore_view_preferences();
+                    self.apply_visibility(visible);
                 }
             } else {
                 // Preserve unreadable or future-version data. Do not silently overwrite it.
-                workspace.layout_storage_error = true;
-                workspace.layout_storage_blocked = true;
+                self.layout_storage_error = true;
+                self.layout_storage_blocked = true;
             }
         }
-        workspace.profiles.theme.apply(&cc.egui_ctx);
-        workspace.last_layout = workspace.profiles.encode();
-        workspace.layout_writer = Some(Box::new(writer));
-        workspace
+        // Migrating an old record does not write until a preference changes.
+        self.last_layout = self.profiles.encode();
     }
 
     fn visibility(&self) -> [bool; 5] {
@@ -140,6 +146,7 @@ impl Workspace {
         self.capture_view_preferences();
         self.profiles.capture(self.docking.encode(self.visibility()));
         self.profiles.commands = self.dialogs.customization().commands.clone();
+        self.profiles.locale = self.locale;
         let encoded = self.profiles.encode();
         if encoded != self.last_layout {
             if let Some(writer) = self.layout_writer.as_mut() {
@@ -1673,6 +1680,7 @@ impl Workspace {
                                 for language in Locale::ALL {
                                     if ui.selectable_label(self.locale == language, language.native_name()).clicked() {
                                         self.locale = language;
+                                        ctx.request_repaint();
                                         ui.close_menu();
                                     }
                                 }
@@ -2038,6 +2046,41 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_changes_persist_without_writing_invalid_storage() {
+        use std::{cell::RefCell, rc::Rc};
+        let writes = Rc::new(RefCell::new(Vec::<String>::new()));
+        let mut workspace = Workspace::initial();
+        workspace.load_layout(None);
+        let captured = Rc::clone(&writes);
+        workspace.layout_writer = Some(Box::new(move |value| {
+            captured.borrow_mut().push(value.to_owned());
+            true
+        }));
+        workspace.locale = Locale::Es;
+        workspace.persist_layout();
+        assert_eq!(writes.borrow().len(), 1);
+        let stored = writes.borrow()[0].clone();
+        let mut reopened = Workspace::initial();
+        reopened.load_layout(Some(&stored));
+        assert_eq!(reopened.locale, Locale::Es);
+        assert_eq!(reopened.profiles.locale, Locale::Es);
+        workspace.persist_layout();
+        assert_eq!(writes.borrow().len(), 1);
+
+        let mut blocked = Workspace::initial();
+        blocked.load_layout(Some("unreadable workspace"));
+        let captured = Rc::clone(&writes);
+        blocked.layout_writer = Some(Box::new(move |value| {
+            captured.borrow_mut().push(value.to_owned());
+            true
+        }));
+        blocked.locale = Locale::Es;
+        blocked.persist_layout();
+        assert!(blocked.layout_storage_blocked && blocked.layout_storage_error);
+        assert_eq!(writes.borrow().len(), 1);
+    }
 
     #[test]
     fn expert_mode_preserves_panel_visibility_and_profile_display() {

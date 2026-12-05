@@ -374,6 +374,7 @@ mod tests {
             assert!(keys.insert(label));
             assert_eq!(id(label), Some(identity));
             assert_eq!(key(identity), Some(label));
+            assert!(maxcraft_i18n::Locale::Es.has_translation(label), "{label}");
         }
         fn check(entries: &[crate::menus::Entry]) {
             for entry in entries {

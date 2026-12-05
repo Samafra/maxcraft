@@ -1,7 +1,9 @@
 //! Named workspace profiles. Each record contains an independently validated docking layout.
 use crate::docking::Docking;
+use maxcraft_i18n::Locale;
 
-const HEADER: &str = "maxcraft-workspaces-v3";
+const HEADER: &str = "maxcraft-workspaces-v4";
+const V3_HEADER: &str = "maxcraft-workspaces-v3";
 const V2_HEADER: &str = "maxcraft-workspaces-v2";
 const LEGACY_HEADER: &str = "maxcraft-workspaces-v1";
 
@@ -77,6 +79,7 @@ pub(crate) struct Profiles {
     entries: Vec<Profile>,
     active: usize,
     pub(crate) theme: ThemeChoice,
+    pub(crate) locale: Locale,
     pub(crate) commands: crate::customization::CommandSettings,
 }
 
@@ -88,7 +91,7 @@ impl Default for Profiles {
 
 impl Profiles {
     fn from_legacy(layout: String) -> Self {
-        Self { entries: vec![Profile { name: DEFAULT_NAME.to_owned(), layout, project_bar: ProjectBar::default(), saved_project_bar: ProjectBar::default() }], active: 0, theme: ThemeChoice::default(), commands: Default::default() }
+        Self { entries: vec![Profile { name: DEFAULT_NAME.to_owned(), layout, project_bar: ProjectBar::default(), saved_project_bar: ProjectBar::default() }], active: 0, theme: ThemeChoice::default(), locale: Locale::default(), commands: Default::default() }
     }
 
     pub(crate) fn decode(value: &str) -> Option<Self> {
@@ -97,7 +100,8 @@ impl Profiles {
         }
         let mut lines = value.lines();
         let version = match lines.next()? {
-            HEADER => 3,
+            HEADER => 4,
+            V3_HEADER => 3,
             V2_HEADER => 2,
             LEGACY_HEADER => 1,
             _ => {
@@ -108,7 +112,8 @@ impl Profiles {
         let active = lines.next()?.parse::<usize>().ok()?;
         let theme = if version >= 2 { ThemeChoice::decode(lines.next()?)? } else { ThemeChoice::default() };
         let commands = if version >= 3 { crate::customization::CommandSettings::decode(lines.next()?)? } else { Default::default() };
-        let mut profiles = Self { entries: Vec::new(), active, theme, commands };
+        let locale = if version >= 4 { Locale::from_code(lines.next()?)? } else { Locale::default() };
+        let mut profiles = Self { entries: Vec::new(), active, theme, locale, commands };
         for line in lines {
             let (name, rest) = line.split_once('\t')?;
             let (layout, project_bar, saved_project_bar) = if version >= 2 {
@@ -133,7 +138,7 @@ impl Profiles {
 
     pub(crate) fn encode(&self) -> String {
         use std::fmt::Write as _;
-        let mut result = format!("{HEADER}\n{}\n{}\n{}\n", self.active, self.theme.label(), self.commands.encode());
+        let mut result = format!("{HEADER}\n{}\n{}\n{}\n{}\n", self.active, self.theme.label(), self.commands.encode(), self.locale.code());
         for entry in &self.entries {
             let _ = writeln!(result, "{}\t{}\t{}\t{}", entry.name, entry.layout, entry.project_bar.encode(), entry.saved_project_bar.encode());
         }
@@ -348,12 +353,39 @@ mod tests {
     }
 
     #[test]
+    fn v3_migration_and_v4_locale_preserve_theme_commands_and_profiles() {
+        let mut profiles = Profiles { locale: Locale::Es, theme: ThemeChoice::Dark, ..Default::default() };
+        let (docking, visible) = profiles.active_layout().unwrap();
+        let layout = docking.encode(visible);
+        profiles.set_project_bar(ProjectBar { visible: true, placement: ToolbarPlacement::Bottom });
+        assert!(profiles.create("Modelado", layout.clone()));
+        let mut restored = Profiles::decode(&profiles.encode()).unwrap();
+        assert_eq!(restored.locale, Locale::Es);
+        assert_eq!(restored.theme, ThemeChoice::Dark);
+        assert_eq!(restored.commands, profiles.commands);
+        assert_eq!(restored.project_bar(), profiles.project_bar());
+        assert_eq!(restored.active(), 1);
+        assert!(restored.activate(0, layout).is_some());
+        assert_eq!(restored.locale, Locale::Es);
+        let old = profiles.encode().lines().enumerate().filter_map(|(index, line)| {
+            match index { 0 => Some(V3_HEADER), 4 => None, _ => Some(line) }
+        }).collect::<Vec<_>>().join("\n");
+        let migrated = Profiles::decode(&old).unwrap();
+        assert_eq!(migrated.locale, Locale::En);
+        assert_eq!(migrated.commands, profiles.commands);
+        assert_eq!(migrated.theme, profiles.theme);
+        assert_eq!(migrated.project_bar(), profiles.project_bar());
+        assert_eq!(migrated.count(), 2);
+        assert!(Profiles::decode(&profiles.encode().replace("\nes\n", "\nunknown\n")).is_none());
+    }
+
+    #[test]
     fn invalid_storage_is_rejected_without_partial_profiles() {
         let p = Profiles::default();
         let encoded = p.encode();
-        assert!(Profiles::decode(&encoded.replace("v3\n0", "v3\n99")).is_none());
+        assert!(Profiles::decode(&encoded.replace("v4\n0", "v4\n99")).is_none());
         assert!(Profiles::decode(&(encoded.clone() + "Broken\tinvalid\n")).is_none());
         assert!(Profiles::decode(&encoded.replace(DEFAULT_NAME, "Other")).is_none());
-        assert!(Profiles::decode(&(encoded.clone() + encoded.lines().nth(4).unwrap())).is_none());
+        assert!(Profiles::decode(&(encoded.clone() + encoded.lines().nth(5).unwrap())).is_none());
     }
 }
