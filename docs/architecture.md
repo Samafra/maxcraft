@@ -7,13 +7,13 @@
 - maxcraft-theme: centralized provisional colors, visual sizes and egui configuration; no engine dependency.
 - maxcraft-i18n: dependency-free UTF-8 catalog, locale selection and English fallback.
 
-- maxcraft-core: dependency-free typed identifiers, structured errors, checked vectors (2.01.A) and spatial transforms (2.01.B); see [core contracts](core-2.01-a.md) and [spatial math](core-2.01-b.md).
+- maxcraft-core: dependency-free typed identifiers, structured errors, checked vectors (2.01.A) spatial transforms (2.01.B), and typed commands with bounded snapshot history (2.01.C); see [core contracts](core-2.01-a.md), [spatial math](core-2.01-b.md), and [history contracts](core-2.01-c.md).
 
 ## Engine crates (core started; remaining crates planned)
 
 | Crate | Responsibility |
 |---|---|
-| maxcraft-core | IDs, vectors, quaternions, matrices, transforms and bounds implemented in A/B; commands and undo/redo pending |
+| maxcraft-core | Initial IDs, checked math, transforms, bounds, commands and transactional history implemented in A/B/C; domain integration pending |
 | maxcraft-scene | Scene graph, hierarchy, transforms, selection, layers |
 | maxcraft-geometry | Meshes, splines, primitives, topology, modeling |
 | maxcraft-modifiers | Non-destructive modifier stack |

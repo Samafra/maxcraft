@@ -27,3 +27,7 @@ cargo fmt -p maxcraft-core -- --check
 ```
 
 Cargo and rustc are not available in the authoring environment. No claim these checks ran here. Formatting remains a separate read-only diagnostic. Target-specific builds, exact reference and UI regressions require local verification. Next 2.01.C: typed commands and bounded transactional history.
+
+## Acceptance
+
+The user confirmed all 20 checks of 2.01.B, including 37 core tests (15 unit, 21 integration and one compile-fail doctest), workspace checks, Clippy and UI regression checks. Cumulative checklist confirmations: 1,683. Specific WASM and unavailable-platform checks remain pending. See [2.01.C](core-2.01-c.md).

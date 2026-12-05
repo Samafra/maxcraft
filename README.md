@@ -2,9 +2,9 @@
 
 Independent cross-platform 3D creation application written in Rust, targeting workflow parity with Autodesk 3ds Max. Not affiliated with Autodesk.
 
-## Status: 0.1.0 — approved UI prototype; phase 2.01.B spatial mathematics
+## Status: 0.1.0 — approved UI prototype; phase 2.01.C transactional core
 
-Dark workspace with a menu subset, toolbar, panel docking and layout persistence, drawn viewport previews, timeline counter, session settings and editor drafts, and relative interface scaling. The initial independent core library provides typed IDs, checked vector math, rotations, matrices, transforms and bounds; no 3D renderer, scene engine or scene file operations yet. The grids are 2D previews. See [phase 1 final audit](docs/phase-1-final-audit.md) and [parity inventory](docs/parity.md).
+Dark workspace with a menu subset, toolbar, panel docking and layout persistence, drawn viewport previews, timeline counter, session settings and editor drafts, and relative interface scaling. The initial independent core library provides typed IDs, checked vector math, rotations, matrices, transforms, bounds and transactional command history; no 3D renderer, scene engine or scene file operations yet. The grids are 2D previews. See [phase 1 final audit](docs/phase-1-final-audit.md) and [parity inventory](docs/parity.md).
 
 ## Architecture and languages
 
