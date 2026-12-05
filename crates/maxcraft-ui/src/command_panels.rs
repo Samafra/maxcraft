@@ -56,15 +56,24 @@ fn disabled_axes(ui: &mut egui::Ui, locale: Locale, initial: bool) {
     });
 }
 
-fn modify(ui: &mut egui::Ui, locale: Locale) {
-    ui.label(locale.text("No object selected"));
+fn selection_label(ui: &mut egui::Ui, locale: Locale, real_count: Option<usize>) {
+    if let Some(count) = real_count {
+        ui.label(format!("{}: {}", locale.text("Selected scene nodes"), count));
+    } else {
+        ui.label(locale.text("No object selected"));
+    }
+}
+
+fn modify(ui: &mut egui::Ui, locale: Locale, real_count: Option<usize>) {
+    selection_label(ui, locale, real_count);
     ui.add_enabled(false, egui::Button::new(locale.text("Modifier List")));
     rollout(ui, locale, "Modifier Stack", |ui| {
-        ui.weak(locale.text("Modifier stack - no object selected"));
+        let message = if real_count.is_some_and(|count| count > 0) { "Real modifier stack not connected" } else { "Modifier stack - no object selected" };
+        ui.weak(locale.text(message));
         ui.horizontal_wrapped(|ui| {
             for key in STACK {
                 let response = ui.add_enabled(false, egui::Button::new(locale.text(key)));
-                response.on_disabled_hover_text(locale.text("No object selected"));
+                response.on_disabled_hover_text(locale.text(message));
             }
         });
     });
@@ -74,12 +83,12 @@ impl Panels {
     pub(crate) fn selected_utility(&self) -> Option<&'static str> { self.utility }
     pub(crate) fn pivot_tab(&self) -> bool { self.hierarchy == 0 }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, panel: usize) {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, panel: usize, real_count: Option<usize>) {
         ui.push_id(("command_panel_page", panel), |ui| {
             match panel {
-                1 => modify(ui, locale),
-                2 => self.hierarchy(ui, locale),
-                3 => self.motion(ui, locale),
+                1 => modify(ui, locale, real_count),
+                2 => self.hierarchy(ui, locale, real_count),
+                3 => self.motion(ui, locale, real_count),
                 4 => self.display(ui, locale),
                 5 => self.utilities(ui, locale),
                 _ => {}
@@ -87,9 +96,9 @@ impl Panels {
         });
     }
 
-    fn hierarchy(&mut self, ui: &mut egui::Ui, locale: Locale) {
+    fn hierarchy(&mut self, ui: &mut egui::Ui, locale: Locale, real_count: Option<usize>) {
         tabs(ui, locale, HIERARCHY, &mut self.hierarchy);
-        ui.weak(locale.text("No object selected"));
+        selection_label(ui, locale, real_count);
         match self.hierarchy {
             0 => {
                 rollout(ui, locale, "Adjust Pivot", |ui| {
@@ -121,9 +130,9 @@ impl Panels {
         }
     }
 
-    fn motion(&mut self, ui: &mut egui::Ui, locale: Locale) {
+    fn motion(&mut self, ui: &mut egui::Ui, locale: Locale, real_count: Option<usize>) {
         tabs(ui, locale, MOTION, &mut self.motion);
-        ui.weak(locale.text("No object selected"));
+        selection_label(ui, locale, real_count);
         if self.motion == 0 {
             rollout(ui, locale, "Assign Controller", |ui| {
                 disabled_buttons(ui, locale, &["Assign Controller", "Position", "Rotation", "Scale"]);

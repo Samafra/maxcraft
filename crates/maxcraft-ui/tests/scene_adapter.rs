@@ -269,3 +269,65 @@ fn history_error_label_uses_one_based_position_and_preserves_diagnostic() {
     assert_eq!(history_error_text(Locale::Es, &HistoryError::EmptyTransaction), "Transacción de escena vacía");
     assert_eq!(error.code(), "core.history.command_rejected");
 }
+
+
+#[test]
+fn scene_audit_large_document_projections_and_history_agree() {
+    let mut scene = adapter(64);
+    let layer_id = layer(&mut scene, "Large");
+    scene.execute(C::SetCurrentLayer { id: layer_id }).unwrap();
+    let names: Vec<_> = (0..256).map(|i| format!("Node{i:03}")).collect();
+    let create: Vec<_> = names.iter().map(|name| C::CreateNode {
+        name, kind: NodeKind::Geometry, transform: Transform::IDENTITY,
+    }).collect();
+    let outcomes = scene.execute_group(key("maxcraft.audit.create_nodes"), &create).unwrap();
+    let ids: Vec<_> = outcomes.into_iter().map(|outcome| match outcome {
+        Outcome::NodeCreated(id) => id,
+        _ => panic!("expected node identity"),
+    }).collect();
+    let links: Vec<_> = ids.windows(2).map(|pair| C::SetParent { id: pair[1], parent: Some(pair[0]) }).collect();
+    scene.execute_group(key("maxcraft.audit.link_nodes"), &links).unwrap();
+    scene.execute(C::SelectAll).unwrap();
+    scene.execute(C::CreateSelectionSet { name: "All nodes" }).unwrap();
+    let before = scene.state().clone();
+    assert_eq!(scene.summary().node_count, 256);
+    assert_eq!(scene.summary().selection_count, 256);
+    assert_eq!(scene.layer_rows().iter().find(|row| row.id == layer_id).unwrap().node_count, 256);
+    let rows = scene.node_rows(SelectionQuery::All).unwrap();
+    assert!(rows.iter().all(|row| row.selected && row.selectable));
+    assert_eq!(scene.state().descendants(ids[0]).unwrap().len(), 255);
+    scene.execute(C::SetLayerProperties { id: layer_id, properties: LayerProperties {
+        hidden: true, ..Default::default()
+    }}).unwrap();
+    assert_eq!(scene.summary().selection_count, 0);
+    assert!(scene.node_rows(SelectionQuery::All).unwrap().iter().all(|row| row.effective.hidden && !row.selectable && !row.selected));
+    assert_eq!(scene.state().selection_set("All nodes").unwrap().len(), 256);
+    scene.undo();
+    assert_eq!(scene.state(), &before);
+    scene.redo();
+    assert_eq!(scene.summary().selection_count, 0);
+}
+
+#[test]
+fn scene_audit_group_rollback_and_capacity_keep_authoritative_state() {
+    let mut scene = adapter(2);
+    let a = node(&mut scene, "A", NodeKind::Geometry);
+    let b = node(&mut scene, "B", NodeKind::Geometry);
+    scene.execute(C::SetParent { id: b, parent: Some(a) }).unwrap();
+    let before = scene.state().clone();
+    let summary = scene.summary();
+    let result = scene.execute_group(key("maxcraft.audit.invalid"), &[
+        C::RenameNode { id: b, name: "Changed" },
+        C::SetParent { id: a, parent: Some(b) },
+    ]);
+    assert!(result.is_err());
+    assert_eq!(scene.state(), &before);
+    assert_eq!(scene.summary(), summary);
+    assert!(scene.undo().is_some());
+    assert!(scene.undo().is_some());
+    assert!(scene.undo().is_none());
+    assert_eq!(scene.summary().node_count, 1);
+    assert!(scene.redo().is_some());
+    assert!(scene.redo().is_some());
+    assert_eq!(scene.state(), &before);
+}

@@ -170,9 +170,8 @@ impl Toolbar {
                         || (key == "Ribbon" && ribbon);
                     let flyout = FLYOUTS.iter().position(|(item, _)| *item == key);
                     let label = flyout.map_or(key, |index| FLYOUTS[index].1[self.choices[index]]);
-                    let response = if crate::sample_objects::Objects::managed(key) || crate::viewport_operations::Tool::for_action(label).is_some(){
-                        ui.add_enabled_ui(enabled(label),|ui|icons::button(ui,key,locale.text(label),active,Vec2::splat(theme::TOOL_BUTTON_SIZE))).inner
-                    }else{icons::button(ui,key,locale.text(label),active,Vec2::splat(theme::TOOL_BUTTON_SIZE))};
+                    let response = ui.add_enabled_ui(enabled(label), |ui|
+                        icons::button(ui, key, locale.text(label), active, Vec2::splat(theme::TOOL_BUTTON_SIZE))).inner;
                     if response.clicked() {
                         if mode {
                             self.mode = key;

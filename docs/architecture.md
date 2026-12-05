@@ -3,7 +3,7 @@
 ## Current Cargo workspace
 
 - Root maxcraft: native/web entry points and runtime setup.
-- maxcraft-ui: workspace, command catalog and UI interaction; depends on theme, i18n, core and scene. Phase 2.02.F.1 adds a workspace-owned scene adapter; F.2 connects Scene Explorer to real nodes with a separate sample mode; F.3 connects real layer management and object property drafts; F.4 connects real selection, filters, lock and named sets; F.5 connects local numeric transforms, hierarchical link/unlink and document history.
+- maxcraft-ui: workspace, command catalog and UI interaction; depends on theme, i18n, core and scene. Phase 2.02.F.1 adds a workspace-owned scene adapter; F.2 connects Scene Explorer to real nodes with a separate sample mode; F.3 connects real layer management and object property drafts; F.4 connects real selection, filters, lock and named sets; F.5 connects local numeric transforms, hierarchical link/unlink and document history; F.6 audits and consolidates command availability and source isolation.
 - maxcraft-theme: centralized provisional colors, visual sizes and egui configuration; no engine dependency.
 - maxcraft-i18n: dependency-free UTF-8 catalog, locale selection and English fallback.
 
@@ -16,7 +16,7 @@
 | Crate | Responsibility |
 |---|---|
 | maxcraft-core | Initial IDs, checked math, transforms, bounds, commands and transactional history implemented in A/B/C; integrated with scene commands in 2.02.E |
-| maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, real Scene Explorer in F.2, layers and property editing in F.3, selection in F.4, numeric local transforms and real history in F.5; integration audit pending |
+| maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, real Scene Explorer in F.2, layers and property editing in F.3, selection in F.4, numeric local transforms and real history in F.5; cross-component integration audit in F.6 (local acceptance pending) |
 | maxcraft-geometry | Meshes, splines, primitives, topology, modeling |
 | maxcraft-modifiers | Non-destructive modifier stack |
 | maxcraft-viewport | Cameras, picking, navigation, interactive GPU rendering |
@@ -56,3 +56,5 @@ See [real layers and properties](scene-2.02-f3.md) for layer membership, RGB8 in
 See [real selection tools](scene-2.02-f4.md) for command routing, modifier clicks, live filter, lock and named set editor.
 
 See [real transforms and history](scene-2.02-f5.md) for numeric XYZ entry, grouped edits and history routing.
+
+See [scene integration audit and contracts](scene-2.02-f6.md) for verified source boundaries, known limitations and the next geometry gate.

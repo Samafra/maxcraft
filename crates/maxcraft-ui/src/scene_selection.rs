@@ -30,6 +30,14 @@ pub(crate) fn select_node(scene: &mut SceneAdapter, id: NodeId, mode: SelectionM
     if scene.state().selection_locked() || !scene.state().is_selectable(id).unwrap_or(false) {
         return None;
     }
+    let selected = scene.state().is_selected(id);
+    let unchanged = match mode {
+        SelectionMode::Replace => selected && scene.state().selection_count() == 1,
+        SelectionMode::Add => selected,
+        SelectionMode::Remove => !selected,
+        SelectionMode::Toggle => false,
+    };
+    if unchanged { return None; }
     scene.execute(SceneCommand::SelectNodes { mode, ids: &[id] }).err()
 }
 
@@ -80,6 +88,7 @@ impl SelectionUi {
     pub(crate) fn close(&mut self) {
         self.page = None;
         self.confirm_delete = false;
+        self.error = None;
     }
 
     pub(crate) fn dispatch(&mut self, scene: &mut SceneAdapter, key: &str, name: &str) {
@@ -270,6 +279,24 @@ mod tests {
             name, kind, transform: Transform::IDENTITY,
         }).unwrap() else { panic!("expected node"); };
         id
+    }
+
+    #[test]
+    fn scene_audit_unchanged_row_click_preserves_redo() {
+        let mut scene = SceneAdapter::initial();
+        let a = node(&mut scene, "A", NodeKind::Geometry);
+        let b = node(&mut scene, "B", NodeKind::Geometry);
+        select_node(&mut scene, a, SelectionMode::Replace);
+        select_node(&mut scene, b, SelectionMode::Add);
+        scene.undo();
+        let summary = scene.summary();
+        assert!(summary.redo_key.is_some());
+        select_node(&mut scene, a, SelectionMode::Replace);
+        select_node(&mut scene, a, SelectionMode::Add);
+        select_node(&mut scene, b, SelectionMode::Remove);
+        assert_eq!(scene.summary(), summary);
+        scene.redo();
+        assert_eq!(scene.state().selection_count(), 2);
     }
 
     #[test]

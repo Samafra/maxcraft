@@ -11,6 +11,47 @@ use maxcraft_theme as theme;
 
 type LayoutWriter = Box<dyn FnMut(&str) -> bool>;
 
+/// One capability policy for menus, toolbar, search, shortcuts and quad
+/// commands. Real operations never fall through to a sample mutation.
+struct CommandAvailability<'a> {
+    scene: &'a crate::SceneAdapter,
+    explorer: &'a crate::scene_explorer::Explorer,
+    sample: &'a crate::viewport_selection::Sample,
+    sample_visible: bool,
+    edit_open: bool,
+}
+
+impl CommandAvailability<'_> {
+    fn enabled(&self, key: &str) -> bool {
+        if self.edit_open { return false; }
+        let samples = self.explorer.is_samples();
+        if !samples {
+            if crate::scene_edit::handles(key) {
+                return crate::scene_edit::enabled(self.scene, key);
+            }
+            if crate::scene_selection::handles(key) {
+                return crate::scene_selection::enabled(self.scene, key);
+            }
+            match key {
+                "Manage Layers" => return true,
+                "Object Properties" => return self.explorer.can_inspect_real(self.scene),
+                _ => {}
+            }
+        }
+        // Unmigrated preview operations are intentionally unavailable in
+        // real mode, even when the sample visibility preference is enabled.
+        if crate::viewport_operations::Tool::for_action(key).is_some() || key == "Set Working Pivot from Selection" {
+            samples && self.sample_visible && self.sample.has_selection()
+        } else if crate::sample_objects::Objects::managed(key) {
+            samples && self.sample_visible && self.sample.management_enabled(key)
+        } else if matches!(key, "Select All" | "Select None" | "Select Invert" | "Reset Selection Sample") {
+            samples && self.sample_visible
+        } else {
+            crate::menu_ui::enabled(key)
+        }
+    }
+}
+
 pub struct Workspace {
     panel: usize,
     category: usize,
@@ -145,6 +186,7 @@ impl Workspace {
         self.create_drafts.auto_grid = preferences.reference.auto_grid;
         self.type_in.cancel();
         self.real_edit.close();
+        self.real_selection.close();
         self.operations.restore(preferences.operations);
         self.object_dialog=None;
         self.selection_samples = Default::default();
@@ -348,7 +390,7 @@ impl Workspace {
     // offset fields apply a single-axis delta when edited.
     fn bottom_controls(&mut self, ui: &mut egui::Ui, locale: Locale, editable: bool) {
         let index = self.active_view;
-        let active = self.views[index].display.enabled && self.views[index].selection.sample;
+        let active = self.explorer.is_samples() && self.views[index].display.enabled && self.views[index].selection.sample;
         let isolated = self.selection_samples[index].management_enabled("End Isolate Selection");
         let isolate = if isolated { "End Isolate Selection" } else { "Isolate Selection" };
         if ui.add_enabled(editable && active && self.selection_samples[index].management_enabled(isolate),
@@ -358,7 +400,7 @@ impl Workspace {
         let real = !self.explorer.is_samples();
         let locked = if real { self.scene_adapter.state().selection_locked() } else { self.selection_samples[index].selection_locked() };
         let can_lock = real || (active && (locked || self.selection_samples[index].has_selection()));
-        if ui.add_enabled(editable && can_lock,
+        if ui.add_enabled(editable && !self.real_edit.is_open() && can_lock,
             egui::Button::new(locale.text(if locked { "Unlock Selection" } else { "Lock Selection" }))).clicked() {
             if real {
                 self.real_selection.run(&mut self.scene_adapter, maxcraft_scene::SceneCommand::SetSelectionLocked { locked: !locked });
@@ -436,26 +478,24 @@ impl Workspace {
         }
     }
 
+    fn command_availability(&self, index: usize) -> CommandAvailability<'_> {
+        CommandAvailability {
+            scene: &self.scene_adapter,
+            explorer: &self.explorer,
+            sample: &self.selection_samples[index],
+            sample_visible: self.views[index].display.enabled && self.views[index].selection.sample,
+            edit_open: self.real_edit.is_open(),
+        }
+    }
+
     fn sample_operation_enabled(&self, label: &str) -> bool {
-        let index = self.active_view;
-        if !self.explorer.is_samples() && crate::scene_edit::handles(label) {
-            crate::scene_edit::enabled(&self.scene_adapter, label) && !self.real_edit.is_open()
-        } else if !self.explorer.is_samples() && crate::scene_selection::handles(label) {
-            crate::scene_selection::enabled(&self.scene_adapter, label)
-        } else if !self.explorer.is_samples() && label == "Manage Layers" {
-            true
-        } else if !self.explorer.is_samples() && label == "Object Properties" {
-            self.explorer.has_real_focus(&self.scene_adapter)
-        } else if crate::viewport_operations::Tool::for_action(label).is_some() {
-            self.views[index].display.enabled && self.views[index].selection.sample
-                && self.selection_samples[index].has_selection()
-        } else if crate::sample_objects::Objects::managed(label) {
-            self.views[index].display.enabled && self.views[index].selection.sample && self.selection_samples[index].management_enabled(label)
-        } else { crate::menu_ui::enabled(label) }
+        self.command_availability(self.active_view).enabled(label)
     }
 
     fn dispatch(&mut self, label: &'static str) {
         if self.operations.is_open() || self.object_dialog.is_some() || self.real_edit.is_open() { return; }
+        if matches!(label, "Select All" | "Select None" | "Select Invert" | "Set Working Pivot from Selection" | "Reset Selection Sample")
+            && !self.sample_operation_enabled(label) { return; }
         if !self.explorer.is_samples() && crate::scene_edit::handles(label) {
             if !self.type_in.is_open() && !self.dialogs.is_open()
                 && !self.viewport_configuration.is_open() && !self.profile_manager_open {
@@ -489,7 +529,7 @@ impl Workspace {
                 if label == "Manage Layers" {
                     self.explorer.show_layers();
                 } else {
-                    self.explorer.show_real_properties();
+                    self.explorer.show_real_properties_for(&self.scene_adapter);
                 }
                 self.pending_action = None;
                 self.navigation_mode = Mode::None;
@@ -611,7 +651,7 @@ impl Workspace {
                     "Reset Working Pivot" => reference.reset_pivot(),
                     "Set Working Pivot from Selection" => {
                         let index = self.active_view;
-                        let selected = self.selection_samples[index].selected_frame().filter(|_| self.views[index].selection.sample && self.views[index].display.enabled);
+                        let selected = self.selection_samples[index].selected_frame().filter(|_| self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled);
                         if let Some(frame) = selected { reference.set_pivot(frame); }
                     }
                     _ => { reference.activate(label); }
@@ -643,7 +683,7 @@ impl Workspace {
                 settings.gizmo = !settings.gizmo;
             }
             "Reset Selection Sample" => self.selection_samples[self.active_view] = Default::default(),
-            "Select All" | "Select None" | "Select Invert" if self.views[self.active_view].selection.sample => {
+            "Select All" | "Select None" | "Select Invert" if self.explorer.is_samples() && self.views[self.active_view].selection.sample && self.views[self.active_view].display.enabled => {
                 self.selection_samples[self.active_view].select_action(label, self.toolbar.selection_tools().filter);
             }
             "Placement" => self.toolbar.select_mode("Select and Place"),
@@ -811,7 +851,9 @@ impl Workspace {
                     let shortcut = self.dialogs.customization().shortcut(label);
                     let clicked = if crate::viewport_operations::Tool::for_action(label).is_some()
                         || crate::sample_objects::Objects::managed(label)
-                        || (!self.explorer.is_samples() && (crate::scene_selection::handles(label) || crate::scene_edit::handles(label))) {
+                        || crate::scene_selection::handles(label)
+                        || crate::scene_edit::handles(label)
+                        || matches!(label, "Set Working Pivot from Selection" | "Reset Selection Sample") {
                         crate::menu_ui::action_with_enabled(ui,label,locale.text(label),checked,shortcut,self.sample_operation_enabled(label))
                     } else if matches!(label, "Projects Toolbar" | "Dock Projects Toolbar Top" | "Dock Projects Toolbar Bottom" | "Float Projects Toolbar") {
                         crate::menu_ui::action_with_enabled(ui,label,locale.text(label),checked,shortcut,!self.docking.locked())
@@ -871,7 +913,14 @@ impl Workspace {
         let filter=self.toolbar.selection_tools().filter;
         let sample=active.then_some(&mut self.selection_samples[index]);
         let enabled=self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open() && !self.real_edit.is_open();
+        let was_samples = self.explorer.is_samples();
         let manage=ui.add_enabled_ui(enabled,|ui|self.explorer.show(ui,locale,&mut self.maximized,sample,filter,&mut self.scene_adapter)).inner;
+        if was_samples != self.explorer.is_samples() {
+            for sample in &mut self.selection_samples { sample.cancel(); }
+            self.real_selection.close();
+            self.real_edit.close();
+            self.region_start = None;
+        }
         if manage {self.dispatch("Manage Layers");}
     }
 
@@ -887,6 +936,9 @@ impl Workspace {
         });
         ui.separator();
         if self.panel == 0 {
+            if !self.explorer.is_samples() {
+                ui.weak(locale.text("Geometry previews require 2D samples; real nodes use Scene Explorer"));
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
                 for (index, name) in menus::CATEGORIES.iter().enumerate() {
@@ -940,13 +992,17 @@ impl Workspace {
                 });
                 egui::CollapsingHeader::new(locale.text("Name and Color")).default_open(true).show(ui, |ui| {
                     let _ = self.name_and_color(ui);
-                    ui.label(locale.text("No object selected"));
+                    if self.explorer.is_samples() {
+                        ui.label(locale.text("No object selected"));
+                    } else {
+                        ui.label(format!("{}: {}", locale.text("Selected scene nodes"), self.scene_adapter.state().selection_count()));
+                    }
                 });
                 if let Some(kind)=self.primitive.filter(|_|self.category==1 && self.geometry_group=="Splines").and_then(crate::sample_splines::Kind::for_key){
                     let index=self.active_view;
-                    let enabled=self.views[index].selection.sample && self.views[index].display.enabled
+                    let enabled=self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled
                         && self.selection_samples[index].can_create_spline()
-                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open()
+                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open() && !self.real_edit.is_open()
                         && !self.dialogs.is_open() && !self.viewport_configuration.is_open() && !self.profile_manager_open;
                     let created=self.create_drafts.splines.show(ui,locale,kind,enabled)
                         .is_some_and(|spline|self.selection_samples[index].create_spline(spline,self.toolbar.selection_tools().filter));
@@ -957,9 +1013,9 @@ impl Workspace {
                     if !enabled{ui.weak(locale.text("Enable a sample with room on a visible unfrozen layer."));}
                 }else if let Some(key)=self.primitive.filter(|key|self.category==0 && self.geometry_group=="Compound Objects" && crate::sample_compounds::KINDS.contains(key)){
                     let index=self.active_view;
-                    let active=self.views[index].selection.sample && self.views[index].display.enabled;
+                    let active=self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled;
                     let enabled=active && self.selection_samples[index].can_create_spline()
-                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open()
+                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open() && !self.real_edit.is_open()
                         && !self.dialogs.is_open() && !self.viewport_configuration.is_open() && !self.profile_manager_open;
                     let candidates=if active{self.selection_samples[index].compound_operands()}else{Vec::new()};
                     let created=self.create_drafts.compounds.show(ui,locale,key,index,&candidates,enabled)
@@ -968,9 +1024,9 @@ impl Workspace {
                     if !enabled{ui.weak(locale.text("Enable a sample with room on a visible unfrozen layer."));}
                 }else if let Some(key)=self.primitive.filter(|key|crate::sample_lights_cameras::supports(key,self.category)){
                     let index=self.active_view;
-                    let active=self.views[index].selection.sample && self.views[index].display.enabled;
+                    let active=self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled;
                     let enabled=active && self.selection_samples[index].can_create_spline()
-                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open()
+                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open() && !self.real_edit.is_open()
                         && !self.dialogs.is_open() && !self.viewport_configuration.is_open() && !self.profile_manager_open;
                     let candidates=if active{self.selection_samples[index].compound_operands()}else{Vec::new()};
                     let created=self.create_drafts.devices.show(ui,locale,key,index,&candidates,enabled)
@@ -979,9 +1035,9 @@ impl Workspace {
                     if !enabled{ui.weak(locale.text("Enable a sample with room on a visible unfrozen layer."));}
                 }else if let Some(key)=self.primitive.filter(|key|crate::sample_utilities::supports(key,self.category)){
                     let index=self.active_view;
-                    let active=self.views[index].selection.sample && self.views[index].display.enabled;
+                    let active=self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled;
                     let enabled=active && self.selection_samples[index].can_create_spline()
-                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open()
+                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open() && !self.real_edit.is_open()
                         && !self.dialogs.is_open() && !self.viewport_configuration.is_open() && !self.profile_manager_open;
                     let candidates=if active{self.selection_samples[index].compound_operands()}else{Vec::new()};
                     let created=self.create_drafts.utilities.show(ui,locale,key,index,&candidates,enabled)
@@ -990,9 +1046,9 @@ impl Workspace {
                     if !enabled{ui.weak(locale.text("Enable a sample with room on a visible unfrozen layer."));}
                 }else{
                     let index=self.active_view;
-                    let enabled=self.views[index].selection.sample && self.views[index].display.enabled
+                    let enabled=self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled
                         && self.selection_samples[index].can_create_spline()
-                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open()
+                        && self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open() && !self.real_edit.is_open()
                         && !self.dialogs.is_open() && !self.viewport_configuration.is_open() && !self.profile_manager_open;
                     let created=self.create_drafts.show(ui,locale,self.primitive,self.category,self.geometry_group,enabled)
                         .is_some_and(|primitive|self.selection_samples[index].create_primitive(primitive,self.toolbar.selection_tools().filter));
@@ -1004,23 +1060,31 @@ impl Workspace {
             });
         } else {
             let index=self.active_view;
-            if self.panel==1 && self.views[index].selection.sample && self.views[index].display.enabled {
-                let editable=self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open() && !self.dialogs.is_open() && !self.viewport_configuration.is_open();
+            if self.panel==1 && self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled {
+                let editable=self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open() && !self.real_edit.is_open() && !self.dialogs.is_open() && !self.viewport_configuration.is_open();
                 ui.push_id(("sample_modify",index),|ui|self.selection_samples[index].modify_panel(ui,locale,editable));
                 return;
             }
-            self.other_panels.show(ui, locale, self.panel);
+            let real_count = (!self.explorer.is_samples()).then(|| self.scene_adapter.state().selection_count());
+            self.other_panels.show(ui, locale, self.panel, real_count);
+            if self.panel == 1 && real_count.is_some_and(|count| count > 0) {
+                for key in ["Object Properties", "Transform Type-In"] {
+                    if ui.add_enabled(self.sample_operation_enabled(key), egui::Button::new(locale.text(key))).clicked() {
+                        self.dispatch(key);
+                    }
+                }
+            }
             // Reuse existing preview state. These sections are collapsed by
             // default, so the established command-panel layout stays intact.
             let editable = self.object_dialog.is_none() && !self.operations.is_open()
-                && !self.type_in.is_open() && !self.dialogs.is_open()
+                && !self.type_in.is_open() && !self.real_edit.is_open() && !self.dialogs.is_open()
                 && !self.viewport_configuration.is_open() && !self.profile_manager_open;
             if self.panel == 2 && self.other_panels.pivot_tab() {
                 egui::CollapsingHeader::new(locale.text("Working Pivot")).show(ui, |ui| {
                     let mut reference = self.dialogs.reference_settings();
                     ui.add_enabled_ui(editable, |ui| {
                         reference.pivot_ui(ui, locale);
-                        if ui.add_enabled(self.views[index].selection.sample && self.views[index].display.enabled && self.selection_samples[index].has_selection(),
+                        if ui.add_enabled(self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled && self.selection_samples[index].has_selection(),
                             egui::Button::new(locale.text("Set Working Pivot from Selection"))).clicked() {
                             if let Some(frame) = self.selection_samples[index].selected_frame() { reference.set_pivot(frame); }
                         }
@@ -1061,7 +1125,7 @@ impl Workspace {
                 });
             }
             if self.panel == 5 && self.other_panels.selected_utility() == Some("Measure") {
-                if self.views[index].selection.sample && self.views[index].display.enabled {
+                if self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled {
                     self.selection_samples[index].measure_ui(ui, locale);
                 } else {
                     ui.weak(locale.text("Show Selection Sample"));
@@ -1074,7 +1138,7 @@ impl Workspace {
                         self.dispatch(key);
                     }
                 }
-            } else if self.views[index].selection.sample && self.views[index].display.enabled && matches!(self.panel,2|4){
+            } else if self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled && matches!(self.panel,2|4){
                 ui.separator();
                 ui.label(locale.text("Sample operations only; no scene objects."));
                 if self.panel==2 {self.selection_samples[index].hierarchy_summary(ui,locale);}
@@ -1336,10 +1400,12 @@ impl Workspace {
         if enabled && self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
             crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), preview_pose, display.grid_color(), (grid_settings,reference));
         }
-        if enabled && self.views[index].visual.show_sample && !self.views[index].selection.sample {
+        if enabled && self.views[index].visual.show_sample && (!self.explorer.is_samples() || !self.views[index].selection.sample) {
             crate::viewport_styles::viewport_sample(&painter, rect, locale, self.views[index].shading, self.views[index].visual);
         }
-        if enabled && self.views[index].selection.sample {
+        // The visibility preference is retained, but sample geometry is only
+        // evaluated in its explicit mode (Sample::show can prune selection).
+        if enabled && self.explorer.is_samples() && self.views[index].selection.sample {
             let tools = self.toolbar.selection_tools();
             let (gizmo_enabled, gizmo_size) = self.dialogs.customization().gizmo_preferences();
             let settings = &mut self.views[index].selection;
@@ -1351,7 +1417,7 @@ impl Workspace {
         } else {
             self.selection_samples[index].cancel();
         }
-        if enabled && !self.views[index].selection.sample && self.active_view == index {
+        if enabled && (!self.explorer.is_samples() || !self.views[index].selection.sample) && self.active_view == index {
             reference.paint_pivot(&painter,rect,locale);
         }
         if enabled && display.safe_frames {
@@ -1837,21 +1903,19 @@ impl Workspace {
             if self.main_toolbar {
                 let previous = self.toolbar.selection_tools();
                 let index=self.active_view;
-                let sample=&self.selection_samples[index];
-                let active=self.views[index].selection.sample && self.views[index].display.enabled;
                 // The toolbar's persisted filter remains the sample preference.
                 // Real filtering is a document command, independent of profiles.
                 let real = !self.explorer.is_samples();
                 let mut real_filter = real.then(|| (self.scene_adapter.state().selection_filter(), self.scene_adapter.state().selection_locked()));
-                let action = ui.add_enabled_ui(!self.operations.is_open() && self.object_dialog.is_none() && !self.real_edit.is_open(), |ui| self.toolbar.show(ui, locale, self.scene, self.ribbon, &mut real_filter, |key| {
-                    if real && crate::scene_edit::handles(key) { crate::scene_edit::enabled(&self.scene_adapter, key) }
-                    else if real && crate::scene_selection::handles(key) { crate::scene_selection::enabled(&self.scene_adapter, key) }
-                    else if real && key == "Manage Layers" { true }
-                    else if real && key == "Object Properties" { self.explorer.has_real_focus(&self.scene_adapter) }
-                    else if crate::sample_objects::Objects::managed(key){active && sample.management_enabled(key)}
-                    else if crate::viewport_operations::Tool::for_action(key).is_some(){active && sample.has_selection()}
-                    else{true}
-                })).inner;
+                let availability = CommandAvailability {
+                    scene: &self.scene_adapter,
+                    explorer: &self.explorer,
+                    sample: &self.selection_samples[index],
+                    sample_visible: self.views[index].selection.sample && self.views[index].display.enabled,
+                    edit_open: self.real_edit.is_open(),
+                };
+                let action = ui.add_enabled_ui(!self.operations.is_open() && self.object_dialog.is_none() && !self.real_edit.is_open(), |ui|
+                    self.toolbar.show(ui, locale, self.scene, self.ribbon, &mut real_filter, |key| availability.enabled(key))).inner;
                 if let Some((filter, _)) = real_filter {
                     self.real_selection.set_filter(&mut self.scene_adapter, filter);
                 }
@@ -1871,9 +1935,9 @@ impl Workspace {
             if self.ribbon {
                 ui.separator();
                 let index=self.active_view;
-                let sample_active=self.views[index].selection.sample && self.views[index].display.enabled;
+                let sample_active=self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled;
                 let editable=self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open() && !self.dialogs.is_open()
-                    && !self.viewport_configuration.is_open() && !self.profile_manager_open;
+                    && !self.viewport_configuration.is_open() && !self.profile_manager_open && !self.real_edit.is_open();
                 let context=if sample_active{self.selection_samples[index].ribbon_context(editable)}else{Default::default()};
                 if let Some(action) = self.ribbon_ui.show(ui, locale,&context) {
                     if sample_active && context.enabled.contains(&action){
@@ -2079,31 +2143,26 @@ impl Workspace {
                 _ => self.toolbar.checked(key),
             }
         }, |index, key| {
-            let active = self.views[index].selection.sample && self.views[index].display.enabled;
-            let sample = &self.selection_samples[index];
-            if !self.explorer.is_samples() && crate::scene_edit::handles(key) { crate::scene_edit::enabled(&self.scene_adapter, key) && !self.real_edit.is_open() }
-            else if !self.explorer.is_samples() && crate::scene_selection::handles(key) { crate::scene_selection::enabled(&self.scene_adapter, key) }
-            else if !self.explorer.is_samples() && key == "Object Properties" { self.explorer.has_real_focus(&self.scene_adapter) }
-            else if !self.explorer.is_samples() && key == "Manage Layers" { true }
-            else if crate::viewport_operations::Tool::for_action(key).is_some() { active && sample.has_selection() }
-            else if crate::sample_objects::Objects::managed(key) { active && sample.management_enabled(key) }
-            else { crate::menu_ui::enabled(key) }
+            CommandAvailability {
+                scene: &self.scene_adapter,
+                explorer: &self.explorer,
+                sample: &self.selection_samples[index],
+                sample_visible: self.views[index].selection.sample && self.views[index].display.enabled,
+                edit_open: self.real_edit.is_open(),
+            }.enabled(key)
         }) {
             self.active_view = index;
             self.dispatch(action);
         }
-        let index=self.active_view;
-        let sample_active=self.views[index].selection.sample && self.views[index].display.enabled;
-        let sample=&self.selection_samples[index];
-        if let Some(action) = self.search.show(ctx, locale, self.dialogs.customization(), |key| {
-            if !self.explorer.is_samples() && crate::scene_edit::handles(key) { crate::scene_edit::enabled(&self.scene_adapter, key) && !self.real_edit.is_open() }
-            else if !self.explorer.is_samples() && crate::scene_selection::handles(key) { crate::scene_selection::enabled(&self.scene_adapter, key) }
-            else if !self.explorer.is_samples() && key == "Object Properties" { self.explorer.has_real_focus(&self.scene_adapter) }
-            else if !self.explorer.is_samples() && key == "Manage Layers" { true }
-            else if crate::viewport_operations::Tool::for_action(key).is_some(){sample_active && sample.has_selection()}
-            else if crate::sample_objects::Objects::managed(key){sample_active && sample.management_enabled(key)}
-            else{crate::menu_ui::enabled(key)}
-        }) {
+        let index = self.active_view;
+        let availability = CommandAvailability {
+            scene: &self.scene_adapter,
+            explorer: &self.explorer,
+            sample: &self.selection_samples[index],
+            sample_visible: self.views[index].selection.sample && self.views[index].display.enabled,
+            edit_open: self.real_edit.is_open(),
+        };
+        if let Some(action) = self.search.show(ctx, locale, self.dialogs.customization(), |key| availability.enabled(key)) {
             self.dispatch(action);
         }
         let before_time = self.dialogs.preview_time();
@@ -2194,6 +2253,78 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scene_audit_render_does_not_mutate_real_document_or_hidden_samples() {
+        use maxcraft_core::Transform;
+        use maxcraft_scene::{NodeKind, SceneCommand};
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut workspace = Workspace::initial();
+        let index = workspace.active_view;
+        workspace.views[index].selection.sample = true;
+        workspace.views[index].display.enabled = true;
+        workspace.selection_samples[index].select_action("Select All", 0);
+        let samples = workspace.selection_samples[index].selected_count();
+        let names: Vec<_> = (0..96).map(|i| format!("Node{i:03}")).collect();
+        let commands: Vec<_> = names.iter().map(|name| SceneCommand::CreateNode {
+            name, kind: NodeKind::Geometry, transform: Transform::IDENTITY,
+        }).collect();
+        workspace.scene_adapter_mut().execute_group(maxcraft_core::CommandKey::new("maxcraft.audit.create_nodes").unwrap(), &commands).unwrap();
+        workspace.dispatch("Select All");
+        let before = workspace.scene_adapter().state().clone();
+        let summary = workspace.scene_adapter().summary();
+        for locale in Locale::ALL {
+            workspace.locale = locale;
+            for frame in 0..4 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 720.0))),
+                    events: vec![egui::Event::PointerMoved(Pos2::new(350.0 + frame as f32 * 25.0, 310.0))],
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| { workspace.render(ctx); });
+                assert_eq!(workspace.scene_adapter().state(), &before);
+                assert_eq!(workspace.scene_adapter().summary(), summary);
+                assert_eq!(workspace.selection_samples[index].selected_count(), samples);
+            }
+        }
+    }
+
+    #[test]
+    fn scene_audit_command_availability_and_sample_isolation() {
+        use maxcraft_core::Transform;
+        use maxcraft_scene::{NodeKind, SceneCommand};
+        let mut workspace = Workspace::initial();
+        let index = workspace.active_view;
+        workspace.views[index].selection.sample = true;
+        workspace.views[index].display.enabled = true;
+        workspace.selection_samples[index].select_action("Select All", 0);
+        let sample_count = workspace.selection_samples[index].selected_count();
+        assert!(sample_count > 0);
+        assert!(!workspace.sample_operation_enabled("Hide Selection"));
+        assert!(!workspace.sample_operation_enabled("Set Working Pivot from Selection"));
+        workspace.dispatch("Hide Selection");
+        workspace.dispatch("Reset Selection Sample");
+        assert_eq!(workspace.selection_samples[index].selected_count(), sample_count);
+        workspace.scene_adapter_mut().execute(SceneCommand::CreateNode {
+            name: "Real", kind: NodeKind::Geometry, transform: Transform::IDENTITY,
+        }).unwrap();
+        workspace.dispatch("Select All");
+        assert_eq!(workspace.scene_adapter().state().selection_count(), 1);
+        assert!(workspace.sample_operation_enabled("Object Properties"));
+        workspace.dispatch("Object Properties");
+        assert!(workspace.explorer.has_real_focus(&workspace.scene_adapter));
+        let before = workspace.scene_adapter().state().clone();
+        workspace.explorer.set_samples(true);
+        assert!(workspace.sample_operation_enabled("Hide Selection"));
+        workspace.dispatch("Select None");
+        assert_eq!(workspace.selection_samples[index].selected_count(), 0);
+        assert_eq!(workspace.scene_adapter().state(), &before);
+        workspace.explorer.set_samples(false);
+        workspace.dispatch("Undo");
+        assert_eq!(workspace.scene_adapter().state().selection_count(), 0);
+        assert_eq!(workspace.selection_samples[index].selected_count(), 0);
+    }
 
     #[test]
     fn real_edit_dispatch_routes_history_and_dialogs_without_samples() {

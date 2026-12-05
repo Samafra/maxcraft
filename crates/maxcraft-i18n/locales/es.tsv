@@ -1548,3 +1548,6 @@ Apply the same offset to each selected node	Aplicar el mismo cambio relativo a c
 Set the same values on each selected node	Establecer los mismos valores en cada nodo seleccionado
 Link and Unlink preserve local transforms; world transforms may change	Vincular y desvincular conservan las transformaciones locales; las mundiales pueden cambiar
 Choose parent node	Elegir nodo padre
+Geometry previews require 2D samples; real nodes use Scene Explorer	Las vistas de geometría de muestra requieren Muestras 2D; los nodos reales usan el explorador de escena
+Real modifier stack not connected	Pila de modificadores reales aún no conectada
+Selection sample enabled; switch to 2D samples to use it	Muestra de selección activada; cambia a Muestras 2D para utilizarla

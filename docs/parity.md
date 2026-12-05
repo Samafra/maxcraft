@@ -139,3 +139,7 @@ Named profiles, selector, management and backward-compatible separate storage ad
 ## Current gate — 1.14.AL
 
 The earlier entries are historical and do not describe the latest acceptance state. See [phase 1 final audit](phase-1-final-audit.md) for current measured coverage, user-reported checks, locale persistence and outstanding visual/platform/engine work. No full reference parity is certified.
+
+## Phase 2.02 — scene integration audit
+
+The historical phase-1 rows above are not current functional claims. F.1–F.5 have user-confirmed local acceptance (32, 66+8, 84, 99, 101 checks). F.6 source audit and fixes are ready for local validation; see [scene integration audit](scene-2.02-f6.md). Real metadata nodes, hierarchy, layers, selection, sets, numeric local transforms and transactional history are implemented. Exact 3ds Max parity, full command migration, geometry, picking, world/pivot transforms, persistence, platform builds and rendering remain unverified or pending. No proprietary assets or Actions.

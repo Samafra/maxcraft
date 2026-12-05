@@ -28,3 +28,7 @@ cargo run --locked
 ```
 
 Next F.6: synchronization and integration audit.
+
+## Acceptance
+
+User confirmed 101/101 checks for F.5. Cumulative checklist confirmations: 2,191. See [F.6](scene-2.02-f6.md).

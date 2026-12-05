@@ -114,18 +114,35 @@ pub(crate) struct Explorer {
     search: String,
     filters: [bool; 7],
     columns: Columns,
+    real_layer_search: String,
+    other_search: String,
+    other_filters: [bool; 7],
+    other_columns: Columns,
 }
 
 impl Explorer {
     fn reset_filters(&mut self) {
+        if !self.samples && self.real_by_layer {
+            self.real_layer_search.clear();
+            return;
+        }
         self.search.clear();
         self.filters = [false; 7];
-        self.real.empty_filter = false;
+        if !self.samples { self.real.empty_filter = false; }
         self.columns.search_properties = false;
     }
 
     pub(crate) fn is_samples(&self) -> bool {
         self.samples
+    }
+
+    pub(crate) fn set_samples(&mut self, samples: bool) {
+        if samples != self.samples {
+            std::mem::swap(&mut self.search, &mut self.other_search);
+            std::mem::swap(&mut self.filters, &mut self.other_filters);
+            std::mem::swap(&mut self.columns, &mut self.other_columns);
+            self.samples = samples;
+        }
     }
 
     fn layer_mode(&self) -> bool {
@@ -144,8 +161,19 @@ impl Explorer {
         self.real.has_focus(scene)
     }
 
-    pub(crate) fn show_real_properties(&mut self) {
-        self.samples = false;
+    pub(crate) fn can_inspect_real(&self, scene: &SceneAdapter) -> bool {
+        self.has_real_focus(scene) || scene.state().selection_count() == 1
+    }
+
+    pub(crate) fn show_real_properties_for(&mut self, scene: &SceneAdapter) {
+        if let Some(id) = scene.state().selected_nodes().next().filter(|_| !self.has_real_focus(scene) && scene.state().selection_count() == 1) {
+            self.real.focus_node(id);
+        }
+        self.show_real_properties();
+    }
+
+    fn show_real_properties(&mut self) {
+        self.set_samples(false);
         self.real_by_layer = false;
         self.real.request_properties();
     }
@@ -155,9 +183,14 @@ impl Explorer {
         ui.heading(locale.text(if self.layer_mode() { "Layer Explorer" } else { "Scene Explorer" }));
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.samples, false, locale.text("Real scene"));
-            ui.selectable_value(&mut self.samples, true, locale.text("2D samples"));
+            let mut samples = self.samples;
+            ui.selectable_value(&mut samples, false, locale.text("Real scene"));
+            ui.selectable_value(&mut samples, true, locale.text("2D samples"));
+            self.set_samples(samples);
         });
+        if !self.samples && sample.is_some() {
+            ui.weak(locale.text("Selection sample enabled; switch to 2D samples to use it"));
+        }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
             if crate::icons::button(ui, "Hierarchy", locale.text("Sort by Hierarchy"), !self.layer_mode(), Vec2::splat(theme::EXPLORER_BUTTON_SIZE)).clicked() {
@@ -167,11 +200,20 @@ impl Explorer {
                 self.show_layers();
             }
             if crate::icons::button(ui, "Clear Search", locale.text("Clear Search"), false, Vec2::splat(theme::EXPLORER_BUTTON_SIZE)).clicked() {
-                self.search.clear();
+                if !self.samples && self.real_by_layer {
+                    self.real_layer_search.clear();
+                } else {
+                    self.search.clear();
+                }
             }
         });
         let width = (ui.available_width() - theme::NAME_FIELD_PADDING).max(0.0);
-        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(locale.text(if !self.samples && self.real_by_layer { "Search layers and nodes" } else { "Search Objects" })).desired_width(width).clip_text(true));
+        let (search, hint) = if !self.samples && self.real_by_layer {
+            (&mut self.real_layer_search, "Search layers and nodes")
+        } else {
+            (&mut self.search, "Search Objects")
+        };
+        ui.add(egui::TextEdit::singleline(search).hint_text(locale.text(hint)).desired_width(width).clip_text(true));
         // The real layer list has its own search and inspector. Category
         // filters and hierarchy columns belong to the node tree.
         if self.samples || !self.real_by_layer {
@@ -190,7 +232,7 @@ impl Explorer {
             ui.horizontal_wrapped(|ui| {
                 if ui.button(locale.text("Show All Categories")).clicked() {
                     self.filters = [false; 7];
-                    self.real.empty_filter = false;
+                    if !self.samples { self.real.empty_filter = false; }
                 }
                 if ui.button(locale.text("Reset Explorer Filters")).clicked() {
                     self.reset_filters();
@@ -220,7 +262,7 @@ impl Explorer {
         }
         ui.separator();
         if !self.samples && self.real_by_layer {
-            if let Some(id) = self.real_layers.show(ui, locale, scene, &self.search) {
+            if let Some(id) = self.real_layers.show(ui, locale, scene, &self.real_layer_search) {
                 self.real.focus_node(id);
                 self.show_real_properties();
             }
@@ -304,6 +346,39 @@ mod tests {
         assert_eq!(scene.summary().selection_count, 0);
         scene.execute(SceneCommand::RemoveNode { id }).unwrap();
         assert!(!explorer.has_real_focus(&scene));
+    }
+
+    #[test]
+    fn scene_audit_explorer_filters_are_independent() {
+        let mut filters = [false; 7];
+        filters[0] = true;
+        let mut explorer = Explorer {
+            search: "Real".to_owned(),
+            filters,
+            columns: Columns { sort: 2, ..Default::default() },
+            ..Default::default()
+        };
+        explorer.real.empty_filter = true;
+        explorer.show_layers();
+        explorer.real_layer_search = "Layer".to_owned();
+        explorer.reset_filters();
+        assert!(explorer.real_layer_search.is_empty());
+        assert_eq!(explorer.search, "Real");
+        assert!(explorer.real.empty_filter);
+        explorer.set_samples(true);
+        assert!(explorer.search.is_empty());
+        assert_eq!(explorer.filters, [false; 7]);
+        assert_eq!(explorer.columns.sort, 0);
+        explorer.search = "Sample".to_owned();
+        explorer.reset_filters();
+        assert!(explorer.real.empty_filter);
+        explorer.search = "Sample2".to_owned();
+        explorer.set_samples(false);
+        assert_eq!(explorer.search, "Real");
+        assert!(explorer.filters[0]);
+        assert_eq!(explorer.columns.sort, 2);
+        explorer.set_samples(true);
+        assert_eq!(explorer.search, "Sample2");
     }
 
     #[test]
