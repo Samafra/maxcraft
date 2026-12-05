@@ -7,6 +7,7 @@ mod error;
 mod mesh;
 mod polygon;
 mod primitives;
+mod primitive;
 mod revolution;
 mod sphere;
 mod teapot;
@@ -27,3 +28,5 @@ pub use sphere::{GeoSphereBase, GeoSphereParams, SphereParams};
 pub use annular::{TorusParams, TubeParams};
 
 pub use teapot::{TeapotPart, TeapotParts, TeapotParams};
+
+pub use primitive::{EvaluatedPrimitive, PrimitiveEstimate, PrimitiveKind, PrimitiveParams};

@@ -11,7 +11,7 @@
 
 - maxcraft-scene: in-memory document, nodes, hierarchy, layers, selection and transactional commands (2.02.A/B/C/D/E), depends only on core. See [scene contracts](scene-2.02-a.md), [hierarchy](scene-2.02-b.md), [layers](scene-2.02-c.md) and [selection](scene-2.02-d.md) and [scene history](scene-2.02-e.md).
 
-- maxcraft-geometry: independent polygon mesh foundation and deterministic topology diagnostics (2.03.A); depends only on core. See [mesh contracts](geometry-2.03-a.md) [polygon evaluation](geometry-2.03-b.md) [primitive generators](geometry-2.03-c.md) [revolution generators](geometry-2.03-d.md) [spherical generators](geometry-2.03-e.md) [annular generators](geometry-2.03-f.md) [pyramid generator](geometry-2.03-g.md) and [teapot generator](geometry-2.03-h.md).
+- maxcraft-geometry: independent polygon mesh foundation and deterministic topology diagnostics (2.03.A); depends only on core. See [mesh contracts](geometry-2.03-a.md) [polygon evaluation](geometry-2.03-b.md) [primitive generators](geometry-2.03-c.md) [revolution generators](geometry-2.03-d.md) [spherical generators](geometry-2.03-e.md) [annular generators](geometry-2.03-f.md) [pyramid generator](geometry-2.03-g.md) [teapot generator](geometry-2.03-h.md) and [unified primitive contract](geometry-2.03-i.md).
 
 ## Engine crates (core and initial scene accepted; geometry started)
 
@@ -19,7 +19,7 @@
 |---|---|
 | maxcraft-core | Initial IDs, checked math, transforms, bounds, commands and transactional history implemented in A/B/C; integrated with scene commands in 2.02.E |
 | maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, real Scene Explorer in F.2, layers and property editing in F.3, selection in F.4, numeric local transforms and real history in F.5; cross-component integration audit in F.6 (118 user-confirmed checks) |
-| maxcraft-geometry | Validated polygon meshes, bounds and edge incidence (2.03.A; 42 accepted checks), polygon evaluation and triangulation (2.03.B; 54 accepted checks), Box and Plane generators (2.03.C; 55 accepted checks), Cylinder and Cone generators (2.03.D; 60 accepted checks), Sphere and GeoSphere generators (2.03.E; 58 accepted checks), Tube and Torus generators (2.03.F; 63 accepted checks), Pyramid generator (2.03.G; 51 accepted checks), original Teapot generator (2.03.H; local acceptance pending); parameter parity, other primitives, splines and modeling pending |
+| maxcraft-geometry | Validated polygon meshes, bounds and edge incidence (2.03.A; 42 accepted checks), polygon evaluation and triangulation (2.03.B; 54 accepted checks), Box and Plane generators (2.03.C; 55 accepted checks), Cylinder and Cone generators (2.03.D; 60 accepted checks), Sphere and GeoSphere generators (2.03.E; 58 accepted checks), Tube and Torus generators (2.03.F; 63 accepted checks), Pyramid generator (2.03.G; 51 accepted checks), original Teapot generator (2.03.H; 52 accepted checks), unified primitive contract (2.03.I; local acceptance pending); parameter parity, other primitives, splines and modeling pending |
 | maxcraft-modifiers | Non-destructive modifier stack |
 | maxcraft-viewport | Cameras, picking, navigation, interactive GPU rendering |
 | maxcraft-materials | Materials, node graphs, maps and UV data |

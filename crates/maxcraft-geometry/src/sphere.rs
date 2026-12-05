@@ -26,7 +26,7 @@ impl Default for SphereParams {
 }
 
 impl SphereParams {
-    pub fn generate(self) -> GeometryResult<Mesh> {
+    pub(crate) fn checked_face_count(self) -> GeometryResult<usize> {
         validate_radius(self.radius)?;
         let s = self.longitude_segments;
         let l = self.latitude_segments;
@@ -36,7 +36,12 @@ impl SphereParams {
         if l < 2 {
             return Err(GeometryError::InvalidLatitudeSegments);
         }
-        let count = bounded_product(s, l)?;
+        bounded_product(s, l)
+    }
+
+    pub fn generate(self) -> GeometryResult<Mesh> {
+        let count = self.checked_face_count()?;
+        let (s, l) = (self.longitude_segments, self.latitude_segments);
         let mut points = Vec::new();
         let mut faces = Vec::new();
         reserve(&mut points, count - s + 2)?;
@@ -121,7 +126,7 @@ impl Default for GeoSphereParams {
 type Tri = [usize; 3];
 
 impl GeoSphereParams {
-    pub fn generate(self) -> GeometryResult<Mesh> {
+    pub(crate) fn checked_face_count(self) -> GeometryResult<usize> {
         validate_radius(self.radius)?;
         // Fail early even for usize::MAX subdivisions; the count grows by four
         // and the workload cap is reached after only a few iterations.
@@ -129,6 +134,11 @@ impl GeoSphereParams {
         for _ in 0..self.subdivisions {
             count = bounded_product(count, 4)?;
         }
+        Ok(count)
+    }
+
+    pub fn generate(self) -> GeometryResult<Mesh> {
+        let count = self.checked_face_count()?;
         let (raw, mut triangles) = seed(self.base);
         let mut points = Vec::new();
         reserve(&mut points, count / 2 + 2)?;

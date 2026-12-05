@@ -34,22 +34,29 @@ impl Default for CylinderParams {
 }
 
 impl CylinderParams {
-    /// A cylinder is the equal-radius case of the same generator.
-    pub fn generate(self) -> GeometryResult<Mesh> {
+    fn as_cone(self) -> GeometryResult<ConeParams> {
         if !self.radius.is_finite() || self.radius <= 0.0 {
             return Err(GeometryError::InvalidRadius {
                 end: RadiusEnd::Bottom,
             });
         }
-        ConeParams {
+        Ok(ConeParams {
             bottom_radius: self.radius,
             top_radius: self.radius,
             height: self.height,
             sides: self.sides,
             height_segments: self.height_segments,
             cap_segments: self.cap_segments,
-        }
-        .generate()
+        })
+    }
+
+    pub(crate) fn checked_face_count(self) -> GeometryResult<usize> {
+        self.as_cone()?.checked_face_count()
+    }
+
+    /// A cylinder is the equal-radius case of the same generator.
+    pub fn generate(self) -> GeometryResult<Mesh> {
+        self.as_cone()?.generate()
     }
 }
 
@@ -79,7 +86,7 @@ impl Default for ConeParams {
 }
 
 impl ConeParams {
-    pub fn generate(self) -> GeometryResult<Mesh> {
+    pub(crate) fn checked_face_count(self) -> GeometryResult<usize> {
         self.validate()?;
         // Each nonzero end has cap_segments rows of faces, including
         // a triangle fan. A pointed end has no separate cap.
@@ -88,14 +95,16 @@ impl ConeParams {
         } else {
             2
         };
-        let faces = self
-            .cap_segments
+        self.cap_segments
             .checked_mul(caps)
             .and_then(|n| n.checked_add(self.height_segments))
             .and_then(|n| n.checked_mul(self.sides))
             .filter(|&n| n <= MAX_PRIMITIVE_FACES)
-            .ok_or(GeometryError::PrimitiveLimitExceeded)?;
+            .ok_or(GeometryError::PrimitiveLimitExceeded)
+    }
 
+    pub fn generate(self) -> GeometryResult<Mesh> {
+        let faces = self.checked_face_count()?;
         let mut builder = Builder::new(self.sides, faces)?;
         let mut previous = None;
         let mut bottom = None;

@@ -38,12 +38,17 @@ impl Default for PlaneParams {
 }
 
 impl PlaneParams {
-    /// Generate a new mesh; neither parameters nor an existing mesh change.
-    pub fn generate(self) -> GeometryResult<Mesh> {
+    pub(crate) fn checked_face_count(self) -> GeometryResult<usize> {
         validate_axis(self.width, self.x_segments, Axis::X)?;
         validate_axis(self.length, self.y_segments, Axis::Y)?;
         let faces = product(self.x_segments, self.y_segments)?;
         check_limit(faces)?;
+        Ok(faces)
+    }
+
+    /// Generate a new mesh; neither parameters nor an existing mesh change.
+    pub fn generate(self) -> GeometryResult<Mesh> {
+        let faces = self.checked_face_count()?;
         let vertices = product(self.x_segments + 1, self.y_segments + 1)?;
         let coordinates = [
             coordinates(self.width, self.x_segments, Axis::X, true)?,
@@ -82,7 +87,7 @@ impl Default for BoxParams {
 }
 
 impl BoxParams {
-    pub fn generate(self) -> GeometryResult<Mesh> {
+    pub(crate) fn checked_face_count(self) -> GeometryResult<usize> {
         let (x, y, z) = (self.x_segments, self.y_segments, self.z_segments);
         validate_axis(self.width, x, Axis::X)?;
         validate_axis(self.length, y, Axis::Y)?;
@@ -96,7 +101,12 @@ impl BoxParams {
             .ok_or(GeometryError::PrimitiveLimitExceeded)?;
         let faces = product(2, half_faces)?;
         check_limit(faces)?;
+        Ok(faces)
+    }
 
+    pub fn generate(self) -> GeometryResult<Mesh> {
+        let faces = self.checked_face_count()?;
+        let (x, y, z) = (self.x_segments, self.y_segments, self.z_segments);
         // A subdivided closed box has V = F + 2. Interior lattice vertices
         // are never created: only the six exterior grids are visited.
         let coordinates = [
@@ -275,9 +285,7 @@ impl Default for PyramidParams {
 }
 
 impl PyramidParams {
-    /// Generate a fresh mesh, sharing the base perimeter, every lateral
-    /// corner and the unique apex by index rather than positional welding.
-    pub fn generate(self) -> GeometryResult<Mesh> {
+    pub(crate) fn checked_face_count(self) -> GeometryResult<(usize, usize)> {
         let (x, y, z) = (self.x_segments, self.y_segments, self.z_segments);
         validate_axis(self.width, x, Axis::X)?;
         validate_axis(self.length, y, Axis::Y)?;
@@ -294,7 +302,14 @@ impl PyramidParams {
             .checked_add(product(perimeter, z)?)
             .ok_or(GeometryError::PrimitiveLimitExceeded)?;
         check_limit(faces)?;
+        Ok((faces, perimeter))
+    }
 
+    /// Generate a fresh mesh, sharing the base perimeter, every lateral
+    /// corner and the unique apex by index rather than positional welding.
+    pub fn generate(self) -> GeometryResult<Mesh> {
+        let (faces, perimeter) = self.checked_face_count()?;
+        let (x, y, z) = (self.x_segments, self.y_segments, self.z_segments);
         // All remaining arithmetic is bounded by the checked face budget.
         // Euler: V = F - perimeter/2 + 2 for this closed triangle/quad shell.
         let mut points = Vec::new();

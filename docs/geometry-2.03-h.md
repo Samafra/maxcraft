@@ -27,3 +27,7 @@ Check startup, four stable viewports, scene/layer explorer, real transforms/hist
 ## Next gate
 
 Audit all ten generators and introduce a unified typed primitive descriptor and evaluation contract (2.03.I), including documented gaps in reference parameter parity. Then integrate geometry into scene with transactional commands, without converting legacy preview samples implicitly.
+
+## Acceptance update
+
+User confirmed 52/52 checks. Cumulative accepted checklist: 2,744 (1,647 phase 1; 1,097 phase 2). Proceed to 2.03.I.

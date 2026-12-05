@@ -45,6 +45,8 @@ pub enum GeometryError {
     NoTeapotParts,
     InvalidTeapotSegments,
     TeapotCoordinateRange,
+    PrimitiveKindMismatch,
+    PrimitiveEstimateMismatch,
 }
 
 pub type GeometryResult<T> = Result<T, GeometryError>;
@@ -81,6 +83,8 @@ impl GeometryError {
             Self::NoTeapotParts => "geometry.no_teapot_parts",
             Self::InvalidTeapotSegments => "geometry.invalid_teapot_segments",
             Self::TeapotCoordinateRange => "geometry.teapot_coordinate_range",
+            Self::PrimitiveKindMismatch => "geometry.primitive_kind_mismatch",
+            Self::PrimitiveEstimateMismatch => "geometry.primitive_estimate_mismatch",
         }
     }
 }

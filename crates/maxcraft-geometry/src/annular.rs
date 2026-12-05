@@ -33,7 +33,7 @@ impl Default for TubeParams {
 }
 
 impl TubeParams {
-    pub fn generate(self) -> GeometryResult<Mesh> {
+    pub(crate) fn checked_face_count(self) -> GeometryResult<(usize, usize)> {
         validate_radii(self.outer_radius, self.inner_radius)?;
         if !self.height.is_finite() || self.height <= 0.0 {
             return Err(GeometryError::InvalidDimension { axis: Axis::Z });
@@ -54,6 +54,11 @@ impl TubeParams {
             .and_then(|n| n.checked_mul(2))
             .ok_or(GeometryError::PrimitiveLimitExceeded)?;
         let count = bounded_product(self.sides, rings)?;
+        Ok((count, rings))
+    }
+
+    pub fn generate(self) -> GeometryResult<Mesh> {
+        let (count, rings) = self.checked_face_count()?;
         let mut profile = Vec::new();
         reserve(&mut profile, rings)?;
 
@@ -111,7 +116,7 @@ impl Default for TorusParams {
 }
 
 impl TorusParams {
-    pub fn generate(self) -> GeometryResult<Mesh> {
+    pub(crate) fn checked_face_count(self) -> GeometryResult<usize> {
         validate_radii(self.major_radius, self.minor_radius)?;
         validate_sides(self.major_segments)?;
         if self.minor_segments < 3 {
@@ -124,7 +129,11 @@ impl TorusParams {
         if !outer.is_finite() || outer <= self.major_radius || inner >= self.major_radius {
             return Err(GeometryError::AnnularCoordinateRange);
         }
+        Ok(count)
+    }
 
+    pub fn generate(self) -> GeometryResult<Mesh> {
+        let count = self.checked_face_count()?;
         let mut profile = Vec::new();
         reserve(&mut profile, self.minor_segments)?;
         for i in 0..self.minor_segments {
