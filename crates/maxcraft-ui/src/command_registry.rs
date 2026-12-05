@@ -352,6 +352,7 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ("maxcraft.command.xref_scene", "XRef Scene"),
     ("maxcraft.command.zoom", "Zoom"),
     ("maxcraft.command.zoom_extents", "Zoom Extents"),
+    ("maxcraft.command.zoom_extents_selected", "Zoom Extents Selected"),
 ];
 
 pub(crate) fn id(key: &str) -> Option<&'static str> {

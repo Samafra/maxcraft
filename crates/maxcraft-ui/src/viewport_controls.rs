@@ -95,7 +95,7 @@ impl ViewState {
 
     pub(crate) fn set_kind(&mut self, kind: ViewKind) {
         if self.kind != kind {
-            self.pose = Pose::default();
+            self.pose = self.pose.reset_direction();
         }
         self.kind = kind;
         self.shading = if kind == ViewKind::Perspective { "Default Shading" } else { "Wireframe" };
@@ -187,7 +187,7 @@ fn edge_points(vertices: &[Pos2; 7]) -> [Pos2; 9] {
 fn snap_direction(state: &mut ViewState, direction: [i32; 3]) {
     let sign = if state.cube_reverse { -1 } else { 1 };
     state.set_kind(ViewKind::Orthographic);
-    state.pose = Pose::default();
+    state.pose = state.pose.reset_direction();
     state.pose.snap(direction.map(|value| sign * value));
 }
 

@@ -2,6 +2,8 @@
 use crate::viewport_controls::{ViewKind, ViewState};
 use eframe::egui::{Rect, Vec2};
 use maxcraft_theme as theme;
+use maxcraft_core::Vec3;
+use maxcraft_viewport::Framing;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -50,11 +52,13 @@ pub(crate) struct Pose {
     yaw: i32,
     tilt: i32,
     depth: i32,
+    // Finite f64 values stored by bits so persisted preferences retain Eq.
+    framing: Option<[u64; 4]>,
 }
 
 impl Default for Pose {
     fn default() -> Self {
-        Self { zoom: 1000, x: 0, y: 0, yaw: 0, tilt: 480, depth: 1000 }
+        Self { zoom: 1000, x: 0, y: 0, yaw: 0, tilt: 480, depth: 1000, framing: None }
     }
 }
 
@@ -65,6 +69,26 @@ impl Pose {
     pub(crate) fn camera_components(self) -> [f64; 6] {
         [self.zoom, self.x, self.y, self.yaw, self.tilt, self.depth]
             .map(|value| f64::from(value) / 1000.0)
+    }
+
+    // Only the real-scene adapter consumes this optional world-space frame.
+    pub(crate) fn framing(self) -> Option<Framing> {
+        let [x, y, z, span] = self.framing?.map(f64::from_bits);
+        Framing::new(Vec3::new(x, y, z).ok()?, span).ok()
+    }
+
+    pub(crate) fn set_framing(&mut self, frame: Framing) {
+        let [x, y, z] = frame.center().to_array();
+        self.framing = Some([x, y, z, frame.span()].map(f64::to_bits));
+        self.zoom = 1000;
+        self.x = 0;
+        self.y = 0;
+    }
+
+    // Retain the fitted world target and scale when changing view direction.
+    // The existing preview pose still resets exactly as before without a frame.
+    pub(crate) fn reset_direction(self) -> Self {
+        Self { framing: self.framing, ..Self::default() }
     }
 
     pub(crate) fn scale(self) -> f32 { self.zoom as f32 / 1000.0 }
@@ -100,15 +124,30 @@ impl Pose {
     }
 
     pub(crate) fn encode(self) -> String {
-        format!("{},{},{},{},{},{}", self.zoom, self.x, self.y, self.yaw, self.tilt, self.depth)
+        let legacy = format!("{},{},{},{},{},{}", self.zoom, self.x, self.y, self.yaw, self.tilt, self.depth);
+        if let Some(frame) = self.framing() {
+            let [x, y, z] = frame.center().to_array();
+            format!("{legacy},{x},{y},{z},{}", frame.span())
+        } else {
+            legacy
+        }
     }
 
     pub(crate) fn decode(value: &str) -> Option<Self> {
         let mut f = value.split(',');
-        let p = Self {
+        let mut p = Self {
             zoom: f.next()?.parse().ok()?, x: f.next()?.parse().ok()?, y: f.next()?.parse().ok()?,
             yaw: f.next()?.parse().ok()?, tilt: f.next()?.parse().ok()?, depth: f.next()?.parse().ok()?,
+            framing: None,
         };
+        // Old records end after six integers. New optional values use the
+        // existing comma-separated format (including saved/home poses).
+        if let Some(x) = f.next() {
+            let center = Vec3::new(x.parse().ok()?, f.next()?.parse().ok()?, f.next()?.parse().ok()?).ok()?;
+            let frame = Framing::new(center, f.next()?.parse().ok()?).ok()?;
+            let [x, y, z] = frame.center().to_array();
+            p.framing = Some([x, y, z, frame.span()].map(f64::to_bits));
+        }
         if f.next().is_some() || !(125..=8000).contains(&p.zoom) || !(-4000..=4000).contains(&p.x)
             || !(-4000..=4000).contains(&p.y) || !(0..6284).contains(&p.yaw)
             || !(100..=900).contains(&p.tilt) || !(250..=2000).contains(&p.depth) {
@@ -234,6 +273,49 @@ mod tests {
         assert_eq!(pose.scale(), 8.0);
         assert_eq!(Pose::decode(&pose.encode()), Some(pose));
         assert!(Pose::decode("0,0,0,0,480,1000").is_none());
+    }
+
+    #[test]
+    fn framing_round_trip_preserves_legacy_and_rejects_bad_suffixes() {
+        let legacy = "1000,0,0,0,480,1000";
+        assert_eq!(Pose::decode(legacy), Some(Pose::default()));
+        assert_eq!(Pose::default().encode(), legacy);
+        let mut pose = Pose::default();
+        pose.set_framing(Framing::new(Vec3::new(-1234.5, 0.125, 1e8).unwrap(), 25.75).unwrap());
+        pose.adjust(Mode::Pan, Vec2::new(30.0, -40.0), 400.0);
+        assert_eq!(Pose::decode(&pose.encode()), Some(pose));
+        for suffix in [",1,2,3", ",NaN,0,0,1", ",0,0,0,0", ",0,0,0,inf", ",0,0,0,1,extra"] {
+            assert!(Pose::decode(&format!("{legacy}{suffix}")).is_none());
+        }
+    }
+
+    #[test]
+    fn framing_survives_history_home_saved_and_preferences() {
+        let mut view = ViewState::new(ViewKind::Perspective);
+        let before = Snapshot::from_view(view);
+        let mut history = History::default();
+        history.record(before);
+        let frame = Framing::new(Vec3::new(1000.0, -20.0, 7.0).unwrap(), 30.0).unwrap();
+        view.pose.set_framing(frame);
+        let fitted = Snapshot::from_view(view);
+        view.save_home();
+        view.saved = Some(fitted);
+        let preferences = crate::viewport_configuration::Preferences {
+            views: [view, ViewState::new(ViewKind::Front), ViewState::new(ViewKind::Left), ViewState::new(ViewKind::Top)],
+            ..Default::default()
+        };
+        assert_eq!(crate::viewport_configuration::Preferences::decode(&preferences.encode()), Some(preferences));
+        view.set_kind(ViewKind::Top);
+        assert_eq!(view.pose.framing(), Some(frame));
+        view.reset_home();
+        assert_eq!(Snapshot::from_view(view), fitted);
+        assert_eq!(history.undo(fitted), Some(before));
+        before.apply(&mut view);
+        assert!(view.pose.framing().is_none());
+        assert_eq!(history.redo(before), Some(fitted));
+        fitted.apply(&mut view);
+        assert_eq!(view.pose.framing(), Some(frame));
+        assert_eq!(Snapshot::decode(&fitted.encode()), Some(fitted));
     }
 
     #[test]

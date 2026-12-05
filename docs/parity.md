@@ -195,3 +195,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.05.B — Real scene wireframe in Quad View
 
 2.05.A accepted 64/64 after formatting correction. All eight view orientations project actual mesh polygon edges and world transforms; effective layer/node visibility, geometry filter, color, frozen/selected display and Undo/Redo. Real mode reports Wireframe only; sample styling remains separate. Initial pose mapping and real world grid, no picking, depth buffer, exact reference camera, full scene fit or GPU rendering. See [contracts](viewport-2.05-b.md). Local validation pending.
+
+## Phase 2.05.C.1 — World-space framing
+
+2.05.B accepted 106/106 at d511f8faf35c. Real Zoom Extents, Zoom Extents All and Zoom Extents Selected use visible real mesh bounds, fitted targets, adaptive clipping, camera history and backward-compatible pose records. Navigation refinement and precise ViewCube/FOV/gesture parity remain a subsequent gate. See [contracts](viewport-2.05-c-1.md). Local validation pending.

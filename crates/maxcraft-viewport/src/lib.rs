@@ -6,9 +6,11 @@
 mod camera;
 mod clip;
 mod error;
+mod framing;
 mod wireframe;
 
 pub use camera::{Camera, Projection, ScreenPoint, ScreenRay, ScreenSegment, ViewProjection, ViewportSize};
 pub use clip::{clip_segment, ClipPoint};
 pub use error::{ViewportError, ViewportResult};
+pub use framing::{Framing, MIN_FRAME_SPAN};
 pub use wireframe::{project_wireframe, WireEdge, MAX_WIREFRAME_CORNERS, MAX_WIREFRAME_VERTICES};

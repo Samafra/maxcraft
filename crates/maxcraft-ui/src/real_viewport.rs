@@ -4,12 +4,12 @@
 use crate::viewport_controls::{ViewKind, ViewState};
 use crate::viewport_precision::GridSettings;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
-use maxcraft_core::{NodeId, Vec3};
+use maxcraft_core::{Bounds, NodeId, Vec3};
 use maxcraft_i18n::Locale;
 use maxcraft_scene::SceneState;
 use maxcraft_theme as theme;
 use maxcraft_viewport::{
-    project_wireframe, Camera, Projection, ScreenSegment, ViewProjection, ViewportError,
+    project_wireframe, Camera, Framing, Projection, ScreenSegment, ViewProjection, ViewportError,
     ViewportResult, ViewportSize, WireEdge, MAX_WIREFRAME_CORNERS, MAX_WIREFRAME_VERTICES,
 };
 
@@ -26,7 +26,9 @@ fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProject
     let [zoom, offset_x, offset_y, _, _, _] = framing.camera_components();
     let [_, _, _, yaw, tilt, depth] = pose.camera_components();
     let extent = size.width().min(size.height());
-    let span = DEFAULT_SPAN / zoom;
+    let base_span = pose.framing().map_or(DEFAULT_SPAN, Framing::span);
+    let center = pose.framing().map_or(Vec3::ZERO, Framing::center);
+    let span = base_span / zoom;
     let vertical = span * size.height() / extent;
     // Canonical axes match the tested look-at conventions. Oblique views
     // reuse the existing yaw/tilt controls, not a second mutable camera.
@@ -50,16 +52,23 @@ fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProject
     let forward = direction.try_scale(-1.0)?;
     let right = forward.cross(up)?.normalized()?;
     let up = right.cross(forward)?.normalized()?;
-    let target = right.try_scale(-offset_x * span)?
+    let target = center.try_add(right.try_scale(-offset_x * span)?)?
         .try_add(up.try_scale(offset_y * span)?)?;
     let (projection, distance) = if view.kind == ViewKind::Perspective {
         let fov_y = (50.0 * depth).clamp(15.0, 100.0).to_radians();
         (Projection::Perspective { fov_y }, vertical / (2.0 * (fov_y * 0.5).tan()))
     } else {
-        (Projection::Orthographic { height: vertical }, 100.0)
+        (Projection::Orthographic { height: vertical }, if pose.framing().is_some() { (base_span * 2.0).max(100.0) } else { 100.0 })
     };
     let eye = target.try_add(direction.try_scale(distance)?)?;
-    Camera::look_at(eye, target, up, projection, NEAR, FAR)?.prepare(size)
+    // Fitted scenes may be much larger or smaller than the original preview.
+    // Keep both clipping planes finite and the near/far ratio representable.
+    let (near, far) = if pose.framing().is_some() {
+        let far = FAR.max(distance * 4.0 + base_span * 2.0);
+        let near = (distance * 1e-4).max(far * 1e-12).min(distance * 0.1);
+        (near, far)
+    } else { (NEAR, FAR) };
+    Camera::look_at(eye, target, up, projection, near, far)?.prepare(size)
 }
 
 #[derive(Debug)]
@@ -97,6 +106,54 @@ impl Budget {
         self.vertices = vertices;
         true
     }
+}
+
+/// Read exact world-space bounds of eligible real meshes. Do not frame
+/// hidden objects, metadata nodes or objects excluded by the Geometry filter.
+/// Failure or an exceeded work budget rejects the fit, not a partial subset.
+fn fit_bounds(state: &SceneState, selected_only: bool) -> ViewportResult<Option<Bounds>> {
+    let mut bounds: Option<Bounds> = None;
+    let mut budget = Budget::default();
+    for node in state.nodes() {
+        let Some(geometry) = node.geometry() else { continue; };
+        if selected_only && !state.is_selected(node.id()) { continue; }
+        let props = state.effective_properties(node.id()).map_err(|_| ViewportError::CoordinateRange)?;
+        if props.hidden { continue; }
+        let estimate = geometry.estimate();
+        if !budget.admit(3 * estimate.triangle_faces + 4 * estimate.quad_faces, estimate.vertices) {
+            return Err(ViewportError::WorkLimitExceeded);
+        }
+        let b = state.world_bounds(node.id()).map_err(|_| ViewportError::CoordinateRange)?
+            .ok_or(ViewportError::CoordinateRange)?;
+        bounds = Some(bounds.map_or(b, |current| current.union(b)));
+    }
+    Ok(bounds)
+}
+
+/// Candidate only; callers record and commit the view after successful fit.
+/// Using a conservative sphere means the same frame can survive resize and
+/// orientation changes. Check corners in a square view to reject gross
+/// numerical failures before changing the current camera.
+pub(crate) fn fit_view(view: ViewState, scene: &SceneState, selected_only: bool) -> ViewportResult<Option<ViewState>> {
+    if !view.display.enabled || !view.visual.visible(0) { return Ok(None); }
+    let Some(bounds) = fit_bounds(scene, selected_only)? else { return Ok(None); };
+    let frame = Framing::from_bounds(bounds)?;
+    let mut candidate = view;
+    candidate.pose.set_framing(frame);
+    candidate.screen_pose = Default::default();
+    let prepared = camera_for(candidate, ViewportSize::new(400.0, 400.0)?)?;
+    let min = bounds.min();
+    let max = bounds.max();
+    for x in [min.x(), max.x()] {
+        for y in [min.y(), max.y()] {
+            for z in [min.z(), max.z()] {
+                if prepared.project(Vec3::new(x, y, z)?)?.is_none() {
+                    return Err(ViewportError::CoordinateRange);
+                }
+            }
+        }
+    }
+    Ok(Some(candidate))
 }
 
 fn collect(state: &SceneState, view: ViewProjection, geometry_visible: bool) -> Frame {
@@ -592,6 +649,132 @@ mod tests {
         changed.screen_mode = false;
         assert_eq!(camera_for(changed, size()).unwrap(), camera_for(original, size()).unwrap());
         near(center(camera_for(original, size()).unwrap(), Vec3::ZERO).x(), 300.0);
+    }
+
+    #[test]
+    fn fit_remote_objects_in_all_eight_views_and_aspects() {
+        let mut scene = SceneAdapter::initial();
+        let a = create(&mut scene, PrimitiveKind::Box, translation(1000.0, -2000.0, 300.0));
+        let b = create(&mut scene, PrimitiveKind::Sphere, translation(1010.0, -1990.0, 310.0));
+        let before = scene.state().clone();
+        for kind in ViewKind::OPTIONS {
+            let fitted = fit_view(ViewState::new(kind), scene.state(), false).unwrap().unwrap();
+            for (w, h) in [(400.0, 400.0), (800.0, 200.0), (200.0, 800.0)] {
+                let view = camera_for(fitted, ViewportSize::new(w, h).unwrap()).unwrap();
+                for id in [a, b] {
+                    let node = scene.state().node(id).unwrap();
+                    let model = scene.state().world_matrix(id).unwrap();
+                    for &p in node.geometry().unwrap().mesh().vertices() {
+                        assert!(view.project(model.transform_point(p).unwrap()).unwrap().is_some(), "{kind:?}");
+                    }
+                }
+            }
+        }
+        assert_eq!(scene.state(), &before);
+    }
+
+    #[test]
+    fn fit_selected_excludes_other_nodes() {
+        let mut scene = SceneAdapter::initial();
+        let a = create(&mut scene, PrimitiveKind::Box, translation(1000.0, 0.0, 0.0));
+        create(&mut scene, PrimitiveKind::Sphere, translation(-1000.0, 0.0, 0.0));
+        scene.execute(SceneCommand::SelectNodes { mode: SelectionMode::Replace, ids: &[a] }).unwrap();
+        let selected = fit_view(ViewState::new(ViewKind::Top), scene.state(), true).unwrap().unwrap();
+        let all = fit_view(ViewState::new(ViewKind::Top), scene.state(), false).unwrap().unwrap();
+        let frame = selected.pose.framing().unwrap();
+        assert_eq!(frame.center(), scene.state().world_bounds(a).unwrap().unwrap().center().unwrap());
+        assert!(frame.span() < all.pose.framing().unwrap().span());
+    }
+
+    #[test]
+    fn fit_ignores_hidden_and_metadata_but_includes_frozen() {
+        let mut scene = SceneAdapter::initial();
+        let visible = create(&mut scene, PrimitiveKind::Box, translation(100.0, 0.0, 0.0));
+        let hidden = create(&mut scene, PrimitiveKind::Sphere, translation(-10000.0, 0.0, 0.0));
+        scene.execute(SceneCommand::SetNodeProperties { id: hidden, properties: NodeProperties { hidden: true, ..Default::default() } }).unwrap();
+        scene.execute(SceneCommand::SetNodeProperties { id: visible, properties: NodeProperties { frozen: true, ..Default::default() } }).unwrap();
+        scene.execute(SceneCommand::CreateNode { name: "Metadata", kind: NodeKind::Geometry, transform: translation(10000.0, 0.0, 0.0) }).unwrap();
+        assert_eq!(fit_bounds(scene.state(), false).unwrap(), scene.state().world_bounds(visible).unwrap());
+        scene.execute(SceneCommand::SetLayerProperties { id: scene.state().current_layer(), properties: LayerProperties { hidden: true, ..Default::default() } }).unwrap();
+        assert!(fit_bounds(scene.state(), false).unwrap().is_none());
+    }
+
+    #[test]
+    fn fit_empty_filtered_disabled_or_no_selection_is_noop() {
+        let mut scene = SceneAdapter::initial();
+        let state = ViewState::new(ViewKind::Top);
+        assert!(fit_view(state, scene.state(), false).unwrap().is_none());
+        create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        assert!(fit_view(state, scene.state(), true).unwrap().is_none());
+        let mut filtered = state;
+        filtered.visual.set_visible(0, false);
+        assert!(fit_view(filtered, scene.state(), false).unwrap().is_none());
+        let mut disabled = state;
+        disabled.display.enabled = false;
+        assert!(fit_view(disabled, scene.state(), false).unwrap().is_none());
+    }
+
+    #[test]
+    fn fit_resets_pan_and_screen_zoom_without_resetting_orientation() {
+        let mut scene = SceneAdapter::initial();
+        create(&mut scene, PrimitiveKind::Sphere, translation(900.0, 0.0, 0.0));
+        let mut state = ViewState::new(ViewKind::Perspective);
+        state.pose.adjust(Mode::Orbit, Vec2::new(40.0, 20.0), 400.0);
+        state.pose.adjust(Mode::Pan, Vec2::new(50.0, 10.0), 400.0);
+        state.screen_mode = true;
+        state.screen_pose.adjust(Mode::Zoom, Vec2::new(0.0, -60.0), 400.0);
+        let fitted = fit_view(state, scene.state(), false).unwrap().unwrap();
+        let [zoom, x, y, yaw, tilt, depth] = fitted.pose.camera_components();
+        let old = state.pose.camera_components();
+        assert_eq!([zoom, x, y], [1.0, 0.0, 0.0]);
+        assert_eq!([yaw, tilt, depth], [old[3], old[4], old[5]]);
+        assert_eq!(fitted.screen_pose, Default::default());
+        assert!(fitted.screen_mode);
+    }
+
+    #[test]
+    fn orbit_and_view_switch_preserve_fitted_target() {
+        let mut scene = SceneAdapter::initial();
+        create(&mut scene, PrimitiveKind::Box, translation(1000.0, 20.0, -30.0));
+        let mut fitted = fit_view(ViewState::new(ViewKind::Perspective), scene.state(), false).unwrap().unwrap();
+        let target = fitted.pose.framing().unwrap().center();
+        let previous = camera_for(fitted, size()).unwrap();
+        fitted.pose.adjust(Mode::Orbit, Vec2::new(80.0, -40.0), 400.0);
+        let orbited = camera_for(fitted, size()).unwrap();
+        assert_ne!(previous.view_matrix(), orbited.view_matrix());
+        near(center(orbited, target).x(), 300.0);
+        near(center(orbited, target).y(), 200.0);
+        fitted.set_kind(ViewKind::Front);
+        near(center(camera_for(fitted, size()).unwrap(), target).x(), 300.0);
+        near(center(camera_for(fitted, size()).unwrap(), target).y(), 200.0);
+    }
+
+    #[test]
+    fn fit_adapts_clipping_for_large_objects() {
+        let mut scene = SceneAdapter::initial();
+        let transform = Transform::new(v(100_000.0, 0.0, 0.0), Quaternion::IDENTITY, v(100_000.0, 100_000.0, 100_000.0));
+        create(&mut scene, PrimitiveKind::Box, transform);
+        for kind in [ViewKind::Top, ViewKind::Perspective] {
+            let fitted = fit_view(ViewState::new(kind), scene.state(), false).unwrap().unwrap();
+            let frame = collect(scene.state(), camera_for(fitted, size()).unwrap(), true);
+            assert_eq!(frame.objects.len(), 1);
+            assert_eq!(frame.objects[0].edges.len(), 12);
+            assert_eq!(frame.failed, 0);
+        }
+    }
+
+    #[test]
+    fn fit_rejects_bad_world_bounds_without_document_mutation() {
+        let mut scene = SceneAdapter::initial();
+        create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        scene.execute(SceneCommand::CreatePrimitive {
+            name: "Extreme",
+            transform: Transform::new(Vec3::ZERO, Quaternion::IDENTITY, v(f64::MAX, 1.0, 1.0)),
+            params: BoxParams { width: 4.0, ..Default::default() }.into(),
+        }).unwrap();
+        let before = scene.state().clone();
+        assert!(fit_view(ViewState::new(ViewKind::Top), scene.state(), false).is_err());
+        assert_eq!(scene.state(), &before);
     }
 
     #[test]

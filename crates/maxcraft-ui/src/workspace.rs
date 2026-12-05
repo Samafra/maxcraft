@@ -25,6 +25,7 @@ impl CommandAvailability<'_> {
     fn enabled(&self, key: &str) -> bool {
         if self.edit_open { return false; }
         let samples = self.explorer.is_samples();
+        if key == "Zoom Extents Selected" { return !samples; }
         if !samples {
             if crate::scene_edit::handles(key) {
                 return crate::scene_edit::enabled(self.scene, key);
@@ -90,6 +91,7 @@ pub struct Workspace {
     coordinate_offset: bool,
     locale: Locale,
     pending_action: Option<&'static str>,
+    viewport_fit_status: Option<&'static str>,
     object_name: String,
     main_toolbar: bool,
     toolbar: crate::main_toolbar::Toolbar,
@@ -195,6 +197,7 @@ impl Workspace {
         self.navigation_mode = Mode::default();
         self.wheel_open = false;
         self.view_history = Default::default();
+        self.viewport_fit_status = None;
         self.region_start = None;
     }
 
@@ -238,7 +241,7 @@ impl Workspace {
             frame: 0, playing: false, last_playback_time: None,
             preview_view_times: Default::default(),
             explorer: crate::scene_explorer::Explorer::default(), auto_key: false, set_key: false,
-            coordinate_offset: false, locale: Locale::default(), pending_action: None,
+            coordinate_offset: false, locale: Locale::default(), pending_action: None, viewport_fit_status: None,
             object_name: String::new(),
             main_toolbar: true, toolbar: crate::main_toolbar::Toolbar::default(),
             search: crate::command_search::Search::default(),
@@ -472,6 +475,9 @@ impl Workspace {
         if let Some(message) = self.real_selection.error_text(self.locale).filter(|_| !self.explorer.is_samples()) {
             return message;
         }
+        if let Some(key) = self.viewport_fit_status.filter(|_| !self.explorer.is_samples()) {
+            return self.locale.text(key).to_owned();
+        }
         match self.pending_action {
             Some(key) => format!("{} - {}", self.locale.text(key), self.locale.text("not implemented (UI phase)")),
             None if self.playing => self.locale.text("Preview playback").to_owned(),
@@ -496,6 +502,7 @@ impl Workspace {
 
     fn dispatch(&mut self, label: &'static str) {
         if self.operations.is_open() || self.object_dialog.is_some() || self.real_edit.is_open() { return; }
+        self.viewport_fit_status = None;
         if matches!(label, "Select All" | "Select None" | "Select Invert" | "Set Working Pivot from Selection" | "Reset Selection Sample")
             && !self.sample_operation_enabled(label) { return; }
         if !self.explorer.is_samples() && crate::scene_edit::handles(label) {
@@ -764,6 +771,10 @@ impl Workspace {
                 self.record_view(index);
                 self.views[index].screen_pose = Pose::default();
             }
+            "Zoom Extents" | "Zoom Extents All" | "Zoom Extents Selected" if !self.explorer.is_samples() => {
+                self.fit_real_views(label == "Zoom Extents All", label == "Zoom Extents Selected");
+            }
+            "Zoom Extents Selected" => {},
             "Zoom Extents" | "Zoom Extents All" => {
                 for index in 0..4 {
                     if self.views[index].display.enabled && (label == "Zoom Extents All" || index == self.active_view) {
@@ -771,7 +782,9 @@ impl Workspace {
                         if self.views[index].screen_mode {
                             self.views[index].screen_pose = Pose::default();
                         } else {
-                            self.views[index].pose = Pose::default();
+                            // Reset only relative sample framing, retaining
+                            // the real world anchor for a later source switch.
+                            self.views[index].pose = self.views[index].pose.reset_direction();
                         }
                     }
                 }
@@ -919,6 +932,7 @@ impl Workspace {
         let manage=ui.add_enabled_ui(enabled,|ui|self.explorer.show(ui,locale,&mut self.maximized,sample,filter,&mut self.scene_adapter)).inner;
         if was_samples != self.explorer.is_samples() {
             self.real_primitives = Default::default();
+            self.viewport_fit_status = None;
             for sample in &mut self.selection_samples { sample.cancel(); }
             self.real_selection.close();
             self.real_edit.close();
@@ -1263,6 +1277,14 @@ impl Workspace {
                     ui.close_menu();
                 }
             });
+            if !self.explorer.is_samples() {
+                for key in ["Zoom Extents", "Zoom Extents All", "Zoom Extents Selected"] {
+                    if ui.button(locale.text(key)).clicked() {
+                        self.dispatch(key);
+                        ui.close_menu();
+                    }
+                }
+            }
             ui.menu_button(locale.text("Orbit"), |ui| {
                 for key in ["Orbit", "Orbit Horizontal", "Orbit Vertical"] {
                     if ui.button(locale.text(key)).clicked() {
@@ -1333,6 +1355,39 @@ impl Workspace {
         if shading.response.clicked() { self.active_view = index; }
     }
 
+    // Prepare every requested view before recording anything. An error in
+    // any candidate leaves all views and their histories unchanged.
+    fn fit_real_views(&mut self, all: bool, selected_only: bool) {
+        self.navigation_mode = Mode::None;
+        self.region_start = None;
+        let mut candidates = self.views;
+        let mut fitted = false;
+        for (index, candidate) in candidates.iter_mut().enumerate() {
+            if !all && index != self.active_view { continue; }
+            match crate::real_viewport::fit_view(*candidate, self.scene_adapter.state(), selected_only) {
+                Ok(Some(view)) => {
+                    *candidate = view;
+                    fitted = true;
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    self.viewport_fit_status = Some("Cannot frame real geometry");
+                    self.pending_action = None;
+                    return;
+                }
+            }
+        }
+        self.pending_action = None;
+        self.viewport_fit_status = Some(if fitted { "Real geometry framed" } else { "No eligible geometry to frame" });
+        if !fitted { return; }
+        for (index, candidate) in candidates.into_iter().enumerate() {
+            if self.views[index] != candidate {
+                self.record_view(index);
+                self.views[index] = candidate;
+            }
+        }
+    }
+
     fn record_view(&mut self, index: usize) {
         self.view_history[index].record(Snapshot::from_view(self.views[index]));
     }
@@ -1361,6 +1416,7 @@ impl Workspace {
                 pinch.ln() / theme::VIEW_ZOOM_SENSITIVITY
             } else { scroll };
             if scroll != 0.0 {
+                self.viewport_fit_status = None;
                 self.active_view = index;
                 self.record_view(index);
                 let view = &mut self.views[index];
@@ -1371,6 +1427,7 @@ impl Workspace {
         if interactive && mode != Mode::None {
             let response = response.clone().on_hover_cursor(egui::CursorIcon::Grab);
             if response.drag_started_by(egui::PointerButton::Primary) {
+                self.viewport_fit_status = None;
                 self.active_view = index;
                 if mode == Mode::ZoomRegion {
                     self.region_start = response.interact_pointer_pos().map(|pos| pos - ui.input(|input| input.pointer.delta()));
@@ -2411,6 +2468,91 @@ mod tests {
         assert_eq!(workspace.scene_adapter().state(), &before);
         workspace.dispatch("Select None");
         assert_eq!(workspace.scene_adapter().state().selection_count(), 0);
+    }
+
+    #[test]
+    fn real_zoom_extents_dispatch_and_view_history_are_independent() {
+        use maxcraft_core::{Quaternion, Transform, Vec3};
+        use maxcraft_geometry::PrimitiveKind;
+        use maxcraft_scene::SceneCommand;
+        let mut workspace = Workspace::initial();
+        workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+            name: "Remote", transform: Transform::new(Vec3::new(1000.0, -1000.0, 100.0).unwrap(), Quaternion::IDENTITY, Vec3::ONE),
+            params: PrimitiveKind::Box.default_params(),
+        }).unwrap();
+        workspace.active_view = 0;
+        let scene = workspace.scene_adapter().state().clone();
+        let before = workspace.views;
+        workspace.dispatch("Zoom Extents");
+        assert!(workspace.views[0].pose.framing().is_some());
+        assert_eq!(workspace.views[1..], before[1..]);
+        let fitted = workspace.views[0];
+        workspace.dispatch("Undo View Change");
+        assert_eq!(workspace.views[0], before[0]);
+        workspace.dispatch("Redo View Change");
+        assert_eq!(workspace.views[0], fitted);
+        workspace.views[2].display.enabled = false;
+        workspace.dispatch("Zoom Extents All");
+        assert!(workspace.views[1].pose.framing().is_some());
+        assert!(workspace.views[3].pose.framing().is_some());
+        assert!(workspace.views[2].pose.framing().is_none());
+        assert_eq!(workspace.scene_adapter().state(), &scene);
+    }
+
+    #[test]
+    fn real_zoom_extents_without_geometry_leaves_all_views_unchanged() {
+        let mut workspace = Workspace::initial();
+        let before = workspace.views;
+        workspace.dispatch("Zoom Extents Selected");
+        assert_eq!(workspace.views, before);
+        assert_eq!(workspace.viewport_fit_status, Some("No eligible geometry to frame"));
+        workspace.dispatch("Zoom Extents All");
+        assert_eq!(workspace.views, before);
+    }
+
+    #[test]
+    fn real_zoom_extents_failure_preserves_cameras_and_history() {
+        use maxcraft_core::{Quaternion, Transform, Vec3};
+        use maxcraft_geometry::{BoxParams, PrimitiveKind};
+        use maxcraft_scene::SceneCommand;
+        let mut workspace = Workspace::initial();
+        workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+            name: "Box", transform: Transform::IDENTITY, params: PrimitiveKind::Box.default_params(),
+        }).unwrap();
+        workspace.dispatch("Zoom Extents All");
+        let before = workspace.views;
+        workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+            name: "Extreme",
+            transform: Transform::new(Vec3::ZERO, Quaternion::IDENTITY, Vec3::new(f64::MAX, 1.0, 1.0).unwrap()),
+            params: BoxParams { width: 4.0, ..Default::default() }.into(),
+        }).unwrap();
+        let scene = workspace.scene_adapter().state().clone();
+        workspace.dispatch("Zoom Extents All");
+        assert_eq!(workspace.views, before);
+        assert_eq!(workspace.viewport_fit_status, Some("Cannot frame real geometry"));
+        assert_eq!(workspace.scene_adapter().state(), &scene);
+        workspace.dispatch("Undo View Change");
+        assert!(workspace.views[workspace.active_view].pose.framing().is_none());
+    }
+
+    #[test]
+    fn real_zoom_extents_anchor_survives_sample_zoom_extents() {
+        use maxcraft_core::Transform;
+        use maxcraft_geometry::PrimitiveKind;
+        use maxcraft_scene::SceneCommand;
+        let mut workspace = Workspace::initial();
+        workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+            name: "Box", transform: Transform::IDENTITY, params: PrimitiveKind::Box.default_params(),
+        }).unwrap();
+        workspace.dispatch("Zoom Extents");
+        let index = workspace.active_view;
+        let anchor = workspace.views[index].pose.framing();
+        assert!(anchor.is_some());
+        workspace.explorer.set_samples(true);
+        workspace.dispatch("Zoom Extents");
+        assert_eq!(workspace.views[index].pose.framing(), anchor);
+        workspace.explorer.set_samples(false);
+        assert_eq!(workspace.views[index].pose.framing(), anchor);
     }
 
     #[test]

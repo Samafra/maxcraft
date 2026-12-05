@@ -1583,3 +1583,7 @@ Real viewport camera error	Error de cámara del visor real
 Viewport projection failures	Errores de proyección
 Viewport budget omissions	Objetos omitidos por límite
 Grid projection failed	Error de proyección de rejilla
+Zoom Extents Selected	Zoom a extensión de la selección
+Cannot frame real geometry	No se puede encuadrar la geometría real
+Real geometry framed	Geometría real encuadrada
+No eligible geometry to frame	No hay geometría disponible para encuadrar

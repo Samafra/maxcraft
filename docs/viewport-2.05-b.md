@@ -15,3 +15,7 @@ Per-view attempted mesh budget: 262,144 vertices and polygon corners, determinis
 ## Next gate
 
 2.05.C: full real camera navigation, world bounds fit/Zoom Extents, trackpad, ViewCube and per-view framing; follow with depth-aware surface representation and spatial picking.
+
+## Acceptance update
+
+User confirmed 106/106 checks at precision correction d511f8faf35c. Cumulative accepted checklist: 3,108 (1,647 phase 1; 1,461 phase 2). Proceed to 2.05.C.1 world-space framing, then C.2 navigation refinement.
