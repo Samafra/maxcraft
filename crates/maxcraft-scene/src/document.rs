@@ -5,6 +5,9 @@ use crate::{EffectiveProperties, Layer, LayerProperties, Node, NodeKind, NodePro
 use maxcraft_core::{id::{LayerTag, NodeTag}, IdAllocator, LayerId, Matrix4, NodeId, SceneId, Transform};
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
+mod selection;
+pub use selection::{NameMatch, SelectionFilter, SelectionMode, SelectionQuery};
+
 /// Independent snapshot of logical scene data. No allocator, shared mutable
 /// aliases or external resources are copied. The future history layer can
 /// preserve this state without rewinding the owning document's ID allocator.
@@ -16,6 +19,7 @@ pub struct SceneState {
     layers: BTreeMap<LayerId, Layer>,
     default_layer: LayerId,
     current_layer: LayerId,
+    selection: selection::SelectionState,
 }
 
 impl SceneState {
@@ -213,6 +217,7 @@ impl Scene {
                 layers: BTreeMap::from([(default_layer, layer)]),
                 default_layer,
                 current_layer: default_layer,
+                selection: selection::SelectionState::default(),
             },
             node_ids: IdAllocator::new(),
             layer_ids,
@@ -271,6 +276,7 @@ impl Scene {
     /// allocate a camera/light payload.
     pub fn set_node_kind(&mut self, id: NodeId, kind: NodeKind) -> SceneResult<()> {
         self.state.node_mut(id)?.set_kind(kind);
+        self.state.prune_selection();
         Ok(())
     }
 
@@ -316,6 +322,7 @@ impl Scene {
 
     pub fn set_layer_properties(&mut self, id: LayerId, properties: LayerProperties) -> SceneResult<()> {
         self.state.layer_mut(id)?.set_properties(properties);
+        self.state.prune_selection();
         Ok(())
     }
 
@@ -324,11 +331,13 @@ impl Scene {
     pub fn set_node_layer(&mut self, node: NodeId, layer: LayerId) -> SceneResult<()> {
         self.state.require_layer(layer)?;
         self.state.node_mut(node)?.set_layer(layer);
+        self.state.prune_selection();
         Ok(())
     }
 
     pub fn set_node_properties(&mut self, id: NodeId, properties: NodeProperties) -> SceneResult<()> {
         self.state.node_mut(id)?.set_properties(properties);
+        self.state.prune_selection();
         Ok(())
     }
 
@@ -369,7 +378,9 @@ impl Scene {
         if !self.state.children(id)?.is_empty() {
             return Err(SceneError::NodeHasChildren(id));
         }
-        self.state.nodes.remove(&id).ok_or(SceneError::NodeNotFound(id))
+        let removed = self.state.nodes.remove(&id).ok_or(SceneError::NodeNotFound(id))?;
+        self.state.forget_deleted_nodes();
+        Ok(removed)
     }
 
     /// Explicit recursive deletion, returned in deterministic preorder
@@ -377,14 +388,17 @@ impl Scene {
     /// mutation; public invariants ensure every listed node exists.
     pub fn remove_subtree(&mut self, id: NodeId) -> SceneResult<Vec<Node>> {
         let descendants = self.state.descendants(id)?;
-        Ok(std::iter::once(id).chain(descendants)
+        let removed = std::iter::once(id).chain(descendants)
             .filter_map(|node| self.state.nodes.remove(&node))
-            .collect())
+            .collect();
+        self.state.forget_deleted_nodes();
+        Ok(removed)
     }
 
     /// Empty the node registry, retaining all layers, current layer and both allocators.
     pub fn clear_nodes(&mut self) {
         self.state.nodes.clear();
+        self.state.forget_deleted_nodes();
     }
 }
 

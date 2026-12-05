@@ -9,14 +9,14 @@
 
 - maxcraft-core: dependency-free typed identifiers, structured errors, checked vectors (2.01.A) spatial transforms (2.01.B), and typed commands with bounded snapshot history (2.01.C); see [core contracts](core-2.01-a.md), [spatial math](core-2.01-b.md), and [history contracts](core-2.01-c.md).
 
-- maxcraft-scene: in-memory document, node registry, hierarchy and layers (2.02.A/B/C), depends only on core. See [scene contracts](scene-2.02-a.md), [hierarchy](scene-2.02-b.md) and [layers](scene-2.02-c.md).
+- maxcraft-scene: in-memory document, nodes, hierarchy, layers and selection (2.02.A/B/C/D), depends only on core. See [scene contracts](scene-2.02-a.md), [hierarchy](scene-2.02-b.md), [layers](scene-2.02-c.md) and [selection](scene-2.02-d.md).
 
 ## Engine crates (core foundation accepted; scene started)
 
 | Crate | Responsibility |
 |---|---|
 | maxcraft-core | Initial IDs, checked math, transforms, bounds, commands and transactional history implemented in A/B/C; domain integration pending |
-| maxcraft-scene | In-memory document, node registry, hierarchy, layers and properties in 2.02.A/B/C; selection, commands and UI integration pending |
+| maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties and selection in 2.02.A/B/C/D; commands and UI integration pending |
 | maxcraft-geometry | Meshes, splines, primitives, topology, modeling |
 | maxcraft-modifiers | Non-destructive modifier stack |
 | maxcraft-viewport | Cameras, picking, navigation, interactive GPU rendering |

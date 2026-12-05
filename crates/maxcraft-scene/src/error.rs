@@ -18,6 +18,10 @@ pub enum SceneError {
     DefaultLayerProtected,
     CurrentLayerProtected,
     LayerNotEmpty(LayerId),
+    SelectionLocked,
+    NodeNotSelectable(NodeId),
+    SelectionSetNotFound,
+    DuplicateSelectionSetName,
 }
 
 pub type SceneResult<T> = Result<T, SceneError>;
@@ -37,6 +41,10 @@ impl SceneError {
             Self::DefaultLayerProtected => "scene.default_layer_protected",
             Self::CurrentLayerProtected => "scene.current_layer_protected",
             Self::LayerNotEmpty(_) => "scene.layer_not_empty",
+            Self::SelectionLocked => "scene.selection_locked",
+            Self::NodeNotSelectable(_) => "scene.node_not_selectable",
+            Self::SelectionSetNotFound => "scene.selection_set_not_found",
+            Self::DuplicateSelectionSetName => "scene.duplicate_selection_set_name",
         }
     }
 }
@@ -50,7 +58,7 @@ impl From<CoreError> for SceneError {
 impl fmt::Display for SceneError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NodeNotFound(id) | Self::DuplicateNode(id) | Self::HierarchyCycle(id) | Self::NodeHasChildren(id) => {
+            Self::NodeNotFound(id) | Self::DuplicateNode(id) | Self::HierarchyCycle(id) | Self::NodeHasChildren(id) | Self::NodeNotSelectable(id) => {
                 write!(formatter, "{}: {}", self.code(), id.get())
             }
             Self::LayerNotFound(id) | Self::DuplicateLayer(id) | Self::LayerNotEmpty(id) => {

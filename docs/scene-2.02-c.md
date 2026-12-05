@@ -25,3 +25,7 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo fmt -p maxcraft-scene -- --check
 ```
 Cargo/rustc unavailable in authoring environment; no compilation, tests or Clippy claimed. Formatting is a separate read-only diagnostic. UI integration, nested layers, selection, materials and persistence remain pending. Next 2.02.D: selection and scene queries.
+
+## Acceptance
+
+The user confirmed 20/20 checks for 2.02.C, including 59 Scene and 58 Core tests, workspace checks, Clippy, locked dependencies and UI regressions. Cumulative checklist confirmations: 1,758. See [2.02.D](scene-2.02-d.md).
