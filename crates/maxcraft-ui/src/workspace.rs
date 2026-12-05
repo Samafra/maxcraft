@@ -771,6 +771,18 @@ impl Workspace {
         }).response
     }
 
+    // The lateral dock needs a scroll container for the entire explorer,
+    // not just its object table. Keep the docking handle outside this area
+    // and constrain both axes to the remaining panel space.
+    fn side_explorer_scroll(ui: &egui::Ui) -> egui::ScrollArea {
+        let available = ui.available_size().max(Vec2::ZERO);
+        egui::ScrollArea::both()
+            .id_salt("side_explorer_body")
+            .max_width(available.x)
+            .max_height(available.y)
+            .auto_shrink([false, false])
+    }
+
     fn show_explorer(&mut self,ui:&mut egui::Ui,locale:Locale){
         let index=self.active_view;
         let active=self.views[index].selection.sample && self.views[index].display.enabled;
@@ -1888,7 +1900,11 @@ impl Workspace {
                     .width_range(minimum..=max_width)
                     .resizable(!self.docking.locked()).show(ctx, |ui| {
                     self.dock_handle(ui, locale, DockPanel::Explorer);
-                    self.show_explorer(ui, locale);
+                    let width = ui.available_width().max(0.0);
+                    Self::side_explorer_scroll(ui).show(ui, |ui| {
+                        ui.set_max_width(width);
+                        self.show_explorer(ui, locale);
+                    });
                 });
                 if Self::resize_active(ctx, id) {
                     self.docking.remember_dimension(DockPanel::Explorer, false, false, response.response.rect.width().clamp(minimum, max_width));
@@ -2060,6 +2076,59 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lateral_explorer_scrolls_full_content_in_short_panels() {
+        for locale in Locale::ALL {
+            for left in [true, false] {
+                let ctx = egui::Context::default();
+                theme::apply(&ctx);
+                let mut workspace = Workspace::initial();
+                workspace.locale = locale;
+                // Exercise the same bounded scroll builder used by both
+                // lateral docking paths, with the actual explorer content.
+                for frame in 0..3 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            Pos2::ZERO,
+                            Vec2::new(800.0, 220.0),
+                        )),
+                        ..Default::default()
+                    };
+                    let _ = ctx.run(input, |ctx| {
+                        let panel = if left {
+                            egui::SidePanel::left("explorer_scroll_test")
+                        } else {
+                            egui::SidePanel::right("explorer_scroll_test")
+                        };
+                        panel.exact_width(theme::EXPLORER_WIDTH).show(ctx, |ui| {
+                            workspace.dock_handle(ui, locale, DockPanel::Explorer);
+                            let width = ui.available_width().max(0.0);
+                            let height = ui.available_height().max(0.0);
+                            let mut scroll = Workspace::side_explorer_scroll(ui);
+                            if frame == 2 {
+                                // Request the bottom directly; this headless
+                                // test does not depend on OS trackpad events.
+                                scroll = scroll.vertical_scroll_offset(10_000.0);
+                            }
+                            let result = scroll.show(ui, |ui| {
+                                ui.set_max_width(width);
+                                workspace.show_explorer(ui, locale);
+                            });
+                            assert!(result.inner_rect.height() <= height + 1.0);
+                            assert!(result.inner_rect.width() <= width + 1.0);
+                            assert!(result.content_size.y > result.inner_rect.height());
+                            if frame == 2 {
+                                assert!(result.state.offset.y > 0.0);
+                                let bottom = result.content_size.y - result.inner_rect.height();
+                                assert!((result.state.offset.y - bottom).abs() <= 1.0);
+                            }
+                        });
+                    });
+                }
+            }
+        }
+    }
 
     #[test]
     fn functional_scene_starts_empty_independently_of_preview_samples() {
