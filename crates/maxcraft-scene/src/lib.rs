@@ -6,6 +6,9 @@
 mod document;
 mod error;
 mod node;
+mod layer;
+
+pub use layer::{EffectiveProperties, Layer, LayerProperties, NodeProperties, ObjectColor};
 
 pub use document::{Scene, SceneState};
 pub use error::{SceneError, SceneResult};

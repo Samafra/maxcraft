@@ -1,7 +1,7 @@
 //! Named, typed scene nodes. Category metadata is not evaluated geometry.
 
-use crate::{SceneError, SceneResult};
-use maxcraft_core::{NodeId, Transform};
+use crate::{NodeProperties, SceneError, SceneResult};
+use maxcraft_core::{LayerId, NodeId, Transform};
 
 /// Maximum number of Unicode scalar values in a trimmed document or node name.
 pub const MAX_NAME_CHARS: usize = 256;
@@ -69,6 +69,8 @@ pub struct Node {
     kind: NodeKind,
     local_transform: Transform,
     parent: Option<NodeId>,
+    layer: LayerId,
+    properties: NodeProperties,
 }
 
 impl Node {
@@ -77,6 +79,7 @@ impl Node {
         name: String,
         kind: NodeKind,
         local_transform: Transform,
+        layer: LayerId,
     ) -> Self {
         Self {
             id,
@@ -84,6 +87,8 @@ impl Node {
             kind,
             local_transform,
             parent: None,
+            layer,
+            properties: NodeProperties::default(),
         }
     }
 
@@ -106,6 +111,22 @@ impl Node {
     /// None denotes a root node, not an artificial root entity.
     pub const fn parent(&self) -> Option<NodeId> {
         self.parent
+    }
+
+    pub const fn layer(&self) -> LayerId {
+        self.layer
+    }
+
+    pub const fn properties(&self) -> NodeProperties {
+        self.properties
+    }
+
+    pub(crate) fn set_layer(&mut self, layer: LayerId) {
+        self.layer = layer;
+    }
+
+    pub(crate) fn set_properties(&mut self, properties: NodeProperties) {
+        self.properties = properties;
     }
 
     pub(crate) fn set_parent(&mut self, parent: Option<NodeId>) {

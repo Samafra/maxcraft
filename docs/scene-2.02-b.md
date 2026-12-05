@@ -27,3 +27,7 @@ cargo fmt -p maxcraft-scene -- --check
 ```
 
 Cargo/rustc unavailable in authoring environment; no compile, tests, Clippy, rustfmt or target builds executed here. Formatting remains a separate read-only diagnostic. Exact reference and unavailable physical-platform checks remain deferred. Next 2.02.C: layers and object properties.
+
+## Acceptance
+
+The user confirmed 19/19 checks for 2.02.B, including all 38 Scene tests and 58 Core tests, workspace checks, Clippy and UI regression checks. Cumulative checklist confirmations: 1,738. See [2.02.C](scene-2.02-c.md).

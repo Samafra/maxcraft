@@ -1,6 +1,6 @@
 //! Stable scene error codes, independent of presentation language.
 
-use maxcraft_core::{CoreError, NodeId};
+use maxcraft_core::{CoreError, LayerId, NodeId};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -12,6 +12,12 @@ pub enum SceneError {
     Math(CoreError),
     HierarchyCycle(NodeId),
     NodeHasChildren(NodeId),
+    LayerNotFound(LayerId),
+    DuplicateLayer(LayerId),
+    DuplicateLayerName,
+    DefaultLayerProtected,
+    CurrentLayerProtected,
+    LayerNotEmpty(LayerId),
 }
 
 pub type SceneResult<T> = Result<T, SceneError>;
@@ -25,6 +31,12 @@ impl SceneError {
             Self::Identity(error) | Self::Math(error) => error.code(),
             Self::HierarchyCycle(_) => "scene.hierarchy_cycle",
             Self::NodeHasChildren(_) => "scene.node_has_children",
+            Self::LayerNotFound(_) => "scene.layer_not_found",
+            Self::DuplicateLayer(_) => "scene.duplicate_layer",
+            Self::DuplicateLayerName => "scene.duplicate_layer_name",
+            Self::DefaultLayerProtected => "scene.default_layer_protected",
+            Self::CurrentLayerProtected => "scene.current_layer_protected",
+            Self::LayerNotEmpty(_) => "scene.layer_not_empty",
         }
     }
 }
@@ -39,6 +51,9 @@ impl fmt::Display for SceneError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NodeNotFound(id) | Self::DuplicateNode(id) | Self::HierarchyCycle(id) | Self::NodeHasChildren(id) => {
+                write!(formatter, "{}: {}", self.code(), id.get())
+            }
+            Self::LayerNotFound(id) | Self::DuplicateLayer(id) | Self::LayerNotEmpty(id) => {
                 write!(formatter, "{}: {}", self.code(), id.get())
             }
             _ => formatter.write_str(self.code()),

@@ -1,8 +1,8 @@
 //! Document ownership, deterministic node registry and scoped identities.
 
 use crate::node::checked_name;
-use crate::{Node, NodeKind, SceneError, SceneResult};
-use maxcraft_core::{id::NodeTag, IdAllocator, Matrix4, NodeId, SceneId, Transform};
+use crate::{EffectiveProperties, Layer, LayerProperties, Node, NodeKind, NodeProperties, SceneError, SceneResult};
+use maxcraft_core::{id::{LayerTag, NodeTag}, IdAllocator, LayerId, Matrix4, NodeId, SceneId, Transform};
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
 /// Independent snapshot of logical scene data. No allocator, shared mutable
@@ -13,6 +13,9 @@ pub struct SceneState {
     id: SceneId,
     name: String,
     nodes: BTreeMap<NodeId, Node>,
+    layers: BTreeMap<LayerId, Layer>,
+    default_layer: LayerId,
+    current_layer: LayerId,
 }
 
 impl SceneState {
@@ -121,6 +124,58 @@ impl SceneState {
         Ok(world)
     }
 
+    pub const fn default_layer(&self) -> LayerId {
+        self.default_layer
+    }
+
+    pub const fn current_layer(&self) -> LayerId {
+        self.current_layer
+    }
+
+    pub fn layer(&self, id: LayerId) -> Option<&Layer> {
+        self.layers.get(&id)
+    }
+
+    pub fn layers(&self) -> impl ExactSizeIterator<Item = &Layer> + DoubleEndedIterator {
+        self.layers.values()
+    }
+
+    pub fn layer_count(&self) -> usize {
+        self.layers.len()
+    }
+
+    fn require_layer(&self, id: LayerId) -> SceneResult<&Layer> {
+        self.layer(id).ok_or(SceneError::LayerNotFound(id))
+    }
+
+    /// Exact, case-sensitive lookup using a previously normalized name.
+    pub fn layer_by_name(&self, name: &str) -> Option<&Layer> {
+        self.layers().find(|layer| layer.name() == name)
+    }
+
+    /// Membership is independent of the transform hierarchy.
+    pub fn layer_nodes(&self, id: LayerId) -> SceneResult<Vec<NodeId>> {
+        self.require_layer(id)?;
+        Ok(self.nodes().filter(|node| node.layer() == id).map(Node::id).collect())
+    }
+
+    /// Combine individual flags with the object's own layer. Parent nodes
+    /// do not implicitly pass visibility, freezing or color to children.
+    pub fn effective_properties(&self, id: NodeId) -> SceneResult<EffectiveProperties> {
+        let node = self.require_node(id)?;
+        let layer = self.require_layer(node.layer())?.properties();
+        let own = node.properties();
+        Ok(EffectiveProperties {
+            hidden: own.hidden || layer.hidden,
+            frozen: own.frozen || layer.frozen,
+            color: own.color.unwrap_or(layer.color),
+        })
+    }
+
+    fn layer_mut(&mut self, id: LayerId) -> SceneResult<&mut Layer> {
+        self.layers.get_mut(&id).ok_or(SceneError::LayerNotFound(id))
+    }
+
     fn node_mut(&mut self, id: NodeId) -> SceneResult<&mut Node> {
         self.nodes.get_mut(&id).ok_or(SceneError::NodeNotFound(id))
     }
@@ -140,17 +195,27 @@ impl SceneState {
 pub struct Scene {
     state: SceneState,
     node_ids: IdAllocator<NodeTag>,
+    layer_ids: IdAllocator<LayerTag>,
 }
 
 impl Scene {
     pub fn new(id: SceneId, name: &str) -> SceneResult<Self> {
+        let name = checked_name(name)?;
+        let mut layer_ids = IdAllocator::new();
+        // Name "0" is the reserved data name, not the numeric LayerId.
+        let default_layer = layer_ids.allocate()?;
+        let layer = Layer::new(default_layer, "0".to_owned(), LayerProperties::default());
         Ok(Self {
             state: SceneState {
                 id,
-                name: checked_name(name)?,
+                name,
                 nodes: BTreeMap::new(),
+                layers: BTreeMap::from([(default_layer, layer)]),
+                default_layer,
+                current_layer: default_layer,
             },
             node_ids: IdAllocator::new(),
+            layer_ids,
         })
     }
 
@@ -181,9 +246,10 @@ impl Scene {
         let id = self.node_ids.allocate()?;
         // Never overwrite an existing entity, even if a future allocator
         // integration violates the invariant. An allocated ID stays consumed.
+        let layer = self.state.current_layer;
         match self.state.nodes.entry(id) {
             Entry::Vacant(entry) => {
-                entry.insert(Node::new(id, name, kind, transform));
+                entry.insert(Node::new(id, name, kind, transform, layer));
                 Ok(id)
             }
             Entry::Occupied(_) => Err(SceneError::DuplicateNode(id)),
@@ -206,6 +272,80 @@ impl Scene {
     pub fn set_node_kind(&mut self, id: NodeId, kind: NodeKind) -> SceneResult<()> {
         self.state.node_mut(id)?.set_kind(kind);
         Ok(())
+    }
+
+    pub fn next_layer_raw(&self) -> Option<u64> {
+        self.layer_ids.next_raw()
+    }
+
+    /// Validate names before allocation; names are unique after trimming.
+    /// New layers are not automatically made current.
+    pub fn create_layer(&mut self, name: &str, properties: LayerProperties) -> SceneResult<LayerId> {
+        let name = checked_name(name)?;
+        if self.state.layer_by_name(&name).is_some() {
+            return Err(SceneError::DuplicateLayerName);
+        }
+        let id = self.layer_ids.allocate()?;
+        match self.state.layers.entry(id) {
+            Entry::Vacant(entry) => {
+                entry.insert(Layer::new(id, name, properties));
+                Ok(id)
+            }
+            Entry::Occupied(_) => Err(SceneError::DuplicateLayer(id)),
+        }
+    }
+
+    pub fn rename_layer(&mut self, id: LayerId, name: &str) -> SceneResult<()> {
+        self.state.require_layer(id)?;
+        if id == self.state.default_layer {
+            return Err(SceneError::DefaultLayerProtected);
+        }
+        let name = checked_name(name)?;
+        if self.state.layer_by_name(&name).is_some_and(|layer| layer.id() != id) {
+            return Err(SceneError::DuplicateLayerName);
+        }
+        self.state.layer_mut(id)?.rename(name);
+        Ok(())
+    }
+
+    pub fn set_current_layer(&mut self, id: LayerId) -> SceneResult<()> {
+        self.state.require_layer(id)?;
+        self.state.current_layer = id;
+        Ok(())
+    }
+
+    pub fn set_layer_properties(&mut self, id: LayerId, properties: LayerProperties) -> SceneResult<()> {
+        self.state.layer_mut(id)?.set_properties(properties);
+        Ok(())
+    }
+
+    /// Move only the specified node. Does not move children or change
+    /// its transform, local property flags, or individual color override.
+    pub fn set_node_layer(&mut self, node: NodeId, layer: LayerId) -> SceneResult<()> {
+        self.state.require_layer(layer)?;
+        self.state.node_mut(node)?.set_layer(layer);
+        Ok(())
+    }
+
+    pub fn set_node_properties(&mut self, id: NodeId, properties: NodeProperties) -> SceneResult<()> {
+        self.state.node_mut(id)?.set_properties(properties);
+        Ok(())
+    }
+
+    /// Only empty, non-current, non-default layers can be removed.
+    /// Move their members and switch current layer explicitly first.
+    pub fn remove_layer(&mut self, id: LayerId) -> SceneResult<Layer> {
+        self.state.require_layer(id)?;
+        if id == self.state.default_layer {
+            return Err(SceneError::DefaultLayerProtected);
+        }
+        if id == self.state.current_layer {
+            return Err(SceneError::CurrentLayerProtected);
+        }
+        if self.state.nodes().any(|node| node.layer() == id) {
+            return Err(SceneError::LayerNotEmpty(id));
+        }
+        self.state.layers.remove(&id).ok_or(SceneError::LayerNotFound(id))
     }
 
     /// Link, unlink or reparent while preserving the node's local TRS.
@@ -242,7 +382,7 @@ impl Scene {
             .collect())
     }
 
-    /// Empty the registry without rewinding identities or replacing the scene.
+    /// Empty the node registry, retaining all layers, current layer and both allocators.
     pub fn clear_nodes(&mut self) {
         self.state.nodes.clear();
     }
@@ -252,6 +392,31 @@ impl Scene {
 mod tests {
     use super::*;
     use maxcraft_core::CoreError;
+
+    #[test]
+    fn layer_allocator_exhaustion_preserves_state() {
+        let mut scene = Scene::new(SceneId::from_raw(1).unwrap(), "Scene").unwrap();
+        scene.layer_ids.reserve_through(LayerId::from_raw(u64::MAX - 1).unwrap());
+        let last = scene.create_layer("Last", LayerProperties::default()).unwrap();
+        assert_eq!(last.get(), u64::MAX);
+        let before = scene.state().clone();
+        assert_eq!(scene.next_layer_raw(), None);
+        assert_eq!(scene.create_layer("Overflow", LayerProperties::default()), Err(SceneError::Identity(CoreError::IdExhausted)));
+        assert_eq!(scene.state(), &before);
+        scene.remove_layer(last).unwrap();
+        assert_eq!(scene.next_layer_raw(), None);
+    }
+
+    #[test]
+    fn layer_allocator_collision_does_not_replace_existing_layer() {
+        let mut scene = Scene::new(SceneId::from_raw(1).unwrap(), "Scene").unwrap();
+        let id = LayerId::from_raw(2).unwrap();
+        scene.state.layers.insert(id, Layer::new(id, "Original".to_owned(), LayerProperties::default()));
+        let before = scene.state().clone();
+        assert_eq!(scene.create_layer("Collision", LayerProperties::default()), Err(SceneError::DuplicateLayer(id)));
+        assert_eq!(scene.state(), &before);
+        assert_eq!(scene.next_layer_raw(), Some(3));
+    }
 
     #[test]
     fn exhausted_allocator_preserves_scene_and_never_wraps() {
@@ -275,9 +440,10 @@ mod tests {
         let mut scene = Scene::new(SceneId::from_raw(1).unwrap(), "Scene").unwrap();
         let id = NodeId::from_raw(1).unwrap();
         // Deliberately simulate a broken future import/allocator integration.
+        let layer = scene.state.default_layer;
         scene.state.nodes.insert(
             id,
-            Node::new(id, "Original".to_owned(), NodeKind::Empty, Transform::IDENTITY),
+            Node::new(id, "Original".to_owned(), NodeKind::Empty, Transform::IDENTITY, layer),
         );
         let before = scene.state().clone();
         assert_eq!(
