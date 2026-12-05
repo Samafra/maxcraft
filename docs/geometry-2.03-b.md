@@ -25,3 +25,7 @@ Regression: startup, four stable viewports, scene/layer explorer, real transform
 ## Next gate
 
 After acceptance, introduce independent validated primitive mesh generators (start with box and plane), using the structural and geometric contracts. Scene attachment and rendering remain separate gates.
+
+## Acceptance update
+
+User confirmed 54/54 checks. Cumulative accepted checklist: 2,405 (1,647 phase 1; 758 phase 2). Proceed to 2.03.C.

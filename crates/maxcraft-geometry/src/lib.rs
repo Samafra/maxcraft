@@ -5,6 +5,7 @@
 mod error;
 mod mesh;
 mod polygon;
+mod primitives;
 mod topology;
 
 pub use error::{GeometryError, GeometryResult};
@@ -12,3 +13,5 @@ pub use mesh::{FaceIndex, Mesh, VertexIndex};
 pub use topology::{Edge, EdgeKey, EdgeUse, Topology};
 
 pub use polygon::{FaceEvaluation, Triangle};
+
+pub use primitives::{Axis, BoxParams, PlaneParams, MAX_PRIMITIVE_FACES};

@@ -151,3 +151,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.03.B — polygon evaluation
 
 2.03.A accepted 42/42. Simple approximately planar polygons have independent normal/area evaluation, self-intersection diagnostics and deterministic ear clipping; see [polygon evaluation](geometry-2.03-b.md). Local validation pending. No scene mesh attachment or rendering.
+
+## Phase 2.03.C — parametric Box and Plane
+
+2.03.B accepted 54/54. Independent quad generators use shared lattice vertices, outward box winding, positive-Z plane winding and bounded face counts; see [primitive contracts](geometry-2.03-c.md). Local validation pending. UI, scene attachment and rendering remain separate; exact reference behavior is not certified.
