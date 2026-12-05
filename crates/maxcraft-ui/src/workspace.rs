@@ -3,7 +3,7 @@ use crate::menus::{self, Entry};
 use crate::workspace_profiles::{Profiles, ThemeChoice, ToolbarPlacement};
 use crate::viewport_layout::LayoutKind;
 use crate::viewport_configuration::{Configuration, Preferences, Tab};
-use crate::viewport_navigation::{History, Mode, Pose, Snapshot};
+use crate::viewport_navigation::{CameraState, History, Mode, Pose, Snapshot};
 use crate::viewport_controls::{self, CubeVisibility, ViewKind, ViewState};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_i18n::Locale;
@@ -76,6 +76,10 @@ pub struct Workspace {
     navigation_mode: Mode,
     wheel_open: bool,
     view_history: [History; 4],
+    // Only navigation is banked; common presentation settings stay in views.
+    inactive_cameras: [CameraState; 4],
+    inactive_view_history: [History; 4],
+    cameras_are_samples: bool,
     region_start: Option<Pos2>,
     selection_samples: [crate::viewport_selection::Sample; 4],
     type_in: crate::viewport_precision::TypeIn,
@@ -173,13 +177,57 @@ impl Workspace {
         [self.main_toolbar, self.ribbon, self.scene, self.commands, self.track] = values;
     }
 
+    /// Exchange navigation state only, preserving shared display settings
+    /// and each source's independent bounded session history.
+    fn sync_camera_source(&mut self) {
+        let samples = self.explorer.is_samples();
+        if samples == self.cameras_are_samples { return; }
+        let outgoing = self.views.map(CameraState::from_view);
+        for (view, camera) in self.views.iter_mut().zip(self.inactive_cameras) {
+            camera.apply(view);
+        }
+        self.inactive_cameras = outgoing;
+        std::mem::swap(&mut self.view_history, &mut self.inactive_view_history);
+        self.cameras_are_samples = samples;
+        self.navigation_mode = Mode::None;
+        self.region_start = None;
+        self.wheel_open = false;
+        self.viewport_fit_status = None;
+        self.viewport_configuration.cancel();
+    }
+
     fn capture_view_preferences(&mut self) {
-        self.docking.set_view_preferences(Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools(), precision: crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools()), reference: self.dialogs.reference_settings(), operations: self.operations.settings() });
+        self.sync_camera_source();
+        let mut views = self.views;
+        let sample_bank = if self.cameras_are_samples {
+            let samples = views.map(CameraState::from_view);
+            for (view, camera) in views.iter_mut().zip(self.inactive_cameras) {
+                camera.apply(view);
+            }
+            samples
+        } else {
+            self.inactive_cameras
+        };
+        // Avoid rewriting an unchanged legacy profile merely on startup.
+        // Once the banks differ, persist the preview bank explicitly.
+        let sample_cameras = (sample_bank != views.map(CameraState::legacy_sample)).then_some(sample_bank);
+        self.docking.set_view_preferences(Preferences { views, sample_cameras, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools(), precision: crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools()), reference: self.dialogs.reference_settings(), operations: self.operations.settings() });
     }
 
     fn restore_view_preferences(&mut self) {
         let preferences = self.docking.view_preferences();
         self.views = preferences.views;
+        let sample_bank = preferences.sample_cameras.unwrap_or_else(|| preferences.views.map(CameraState::legacy_sample));
+        self.cameras_are_samples = self.explorer.is_samples();
+        if self.cameras_are_samples {
+            self.inactive_cameras = self.views.map(CameraState::from_view);
+            for (view, camera) in self.views.iter_mut().zip(sample_bank) {
+                camera.apply(view);
+            }
+        } else {
+            self.inactive_cameras = sample_bank;
+        }
+        self.inactive_view_history = Default::default();
         self.cube_visibility = preferences.cube;
         self.expert_mode = preferences.expert;
         self.toolbar.restore_selection_tools(preferences.selection_tools);
@@ -233,6 +281,9 @@ impl Workspace {
             navigation_mode: Mode::default(),
             wheel_open: false,
             view_history: Default::default(),
+            inactive_cameras: ViewKind::ALL.map(ViewState::new).map(CameraState::from_view),
+            inactive_view_history: Default::default(),
+            cameras_are_samples: false,
             region_start: None,
             selection_samples: Default::default(),
             type_in: Default::default(),
@@ -501,6 +552,7 @@ impl Workspace {
     }
 
     fn dispatch(&mut self, label: &'static str) {
+        self.sync_camera_source();
         if self.operations.is_open() || self.object_dialog.is_some() || self.real_edit.is_open() { return; }
         self.viewport_fit_status = None;
         if matches!(label, "Select All" | "Select None" | "Select Invert" | "Set Working Pivot from Selection" | "Reset Selection Sample")
@@ -583,7 +635,7 @@ impl Workspace {
         if !crate::menu_ui::enabled(label) { return; }
         if let Some(tab) = Tab::for_action(label) {
             self.viewport_configuration.open(tab, self.active_view, self.docking.viewport(),
-                Preferences { views: self.views, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools(), precision: crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools()), reference: self.dialogs.reference_settings(), operations: self.operations.settings() });
+                Preferences { views: self.views, sample_cameras: None, cube: self.cube_visibility, expert: self.expert_mode, selection_tools: self.toolbar.selection_tools(), precision: crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools()), reference: self.dialogs.reference_settings(), operations: self.operations.settings() });
             self.pending_action = None;
             return;
         }
@@ -782,9 +834,8 @@ impl Workspace {
                         if self.views[index].screen_mode {
                             self.views[index].screen_pose = Pose::default();
                         } else {
-                            // Reset only relative sample framing, retaining
-                            // the real world anchor for a later source switch.
-                            self.views[index].pose = self.views[index].pose.reset_direction();
+                            // The preview bank no longer holds real world anchors.
+                            self.views[index].pose = Pose::default();
                         }
                     }
                 }
@@ -931,6 +982,7 @@ impl Workspace {
         let was_samples = self.explorer.is_samples();
         let manage=ui.add_enabled_ui(enabled,|ui|self.explorer.show(ui,locale,&mut self.maximized,sample,filter,&mut self.scene_adapter)).inner;
         if was_samples != self.explorer.is_samples() {
+            self.sync_camera_source();
             self.real_primitives = Default::default();
             self.viewport_fit_status = None;
             for sample in &mut self.selection_samples { sample.cancel(); }
@@ -1927,6 +1979,7 @@ impl Workspace {
     }
 
     fn render(&mut self, ctx: &egui::Context) -> Rect {
+        self.sync_camera_source();
         let locale = self.locale;
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.navigation_mode = Mode::None;
@@ -2581,9 +2634,150 @@ mod tests {
         assert!(anchor.is_some());
         workspace.explorer.set_samples(true);
         workspace.dispatch("Zoom Extents");
-        assert_eq!(workspace.views[index].pose.framing(), anchor);
+        assert!(workspace.views[index].pose.framing().is_none());
         workspace.explorer.set_samples(false);
+        workspace.sync_camera_source();
         assert_eq!(workspace.views[index].pose.framing(), anchor);
+    }
+
+    #[test]
+    fn camera_source_switch_preserves_pose_home_saved_and_shared_display() {
+        let mut workspace = Workspace::initial();
+        let index = 3;
+        workspace.active_view = index;
+        workspace.views[index].pose.set_framing(maxcraft_viewport::Framing::new(maxcraft_core::Vec3::new(100.0, 50.0, 20.0).unwrap(), 30.0).unwrap());
+        workspace.views[index].screen_mode = true;
+        workspace.views[index].screen_pose.adjust(Mode::Pan, Vec2::new(20.0, 10.0), 400.0);
+        workspace.dispatch("Set Current View as Home");
+        workspace.dispatch("Save Active View");
+        let real = CameraState::from_view(workspace.views[index]);
+        workspace.explorer.set_samples(true);
+        workspace.sync_camera_source();
+        assert!(workspace.views[index].pose.framing().is_none());
+        assert!(!workspace.views[index].screen_mode);
+        assert!(workspace.views[index].saved.is_none());
+        workspace.change_view_kind(index, ViewKind::Left);
+        workspace.views[index].pose.adjust(Mode::Zoom, Vec2::new(0.0, -50.0), 400.0);
+        workspace.views[index].shading = "Graphite";
+        workspace.views[index].grid = false;
+        workspace.dispatch("Set Current View as Home");
+        workspace.dispatch("Save Active View");
+        let samples = CameraState::from_view(workspace.views[index]);
+        workspace.explorer.set_samples(false);
+        workspace.sync_camera_source();
+        assert_eq!(CameraState::from_view(workspace.views[index]), real);
+        assert!(!workspace.views[index].grid);
+        workspace.explorer.set_samples(true);
+        workspace.sync_camera_source();
+        assert_eq!(CameraState::from_view(workspace.views[index]), samples);
+    }
+
+    #[test]
+    fn camera_source_histories_keep_undo_and_redo_independent() {
+        let mut workspace = Workspace::initial();
+        workspace.active_view = 0;
+        let initial = Snapshot::from_view(workspace.views[0]);
+        workspace.change_view_kind(0, ViewKind::Front);
+        let real = Snapshot::from_view(workspace.views[0]);
+        workspace.dispatch("Undo View Change");
+        assert_eq!(Snapshot::from_view(workspace.views[0]), initial);
+        workspace.explorer.set_samples(true);
+        workspace.sync_camera_source();
+        workspace.change_view_kind(0, ViewKind::Right);
+        let samples = Snapshot::from_view(workspace.views[0]);
+        workspace.dispatch("Undo View Change");
+        assert_eq!(Snapshot::from_view(workspace.views[0]), initial);
+        workspace.explorer.set_samples(false);
+        workspace.dispatch("Redo View Change");
+        assert_eq!(Snapshot::from_view(workspace.views[0]), real);
+        workspace.explorer.set_samples(true);
+        workspace.dispatch("Redo View Change");
+        assert_eq!(Snapshot::from_view(workspace.views[0]), samples);
+    }
+
+    #[test]
+    fn camera_banks_capture_canonical_real_even_in_samples_and_restore() {
+        let mut workspace = Workspace::initial();
+        workspace.change_view_kind(0, ViewKind::Back);
+        let real = CameraState::from_view(workspace.views[0]);
+        workspace.explorer.set_samples(true);
+        workspace.sync_camera_source();
+        workspace.change_view_kind(0, ViewKind::Right);
+        workspace.dispatch("Save Active View");
+        let samples = CameraState::from_view(workspace.views[0]);
+        workspace.capture_view_preferences();
+        let prefs = workspace.docking.view_preferences();
+        assert_eq!(CameraState::from_view(prefs.views[0]), real);
+        assert_eq!(prefs.sample_cameras.unwrap()[0], samples);
+        let mut restored = Workspace::initial();
+        restored.docking.set_view_preferences(Preferences::decode(&prefs.encode()).unwrap());
+        restored.restore_view_preferences();
+        assert_eq!(CameraState::from_view(restored.views[0]), real);
+        restored.explorer.set_samples(true);
+        restored.sync_camera_source();
+        assert_eq!(CameraState::from_view(restored.views[0]), samples);
+        restored.restore_view_preferences();
+        assert_eq!(CameraState::from_view(restored.views[0]), samples);
+        restored.explorer.set_samples(false);
+        restored.sync_camera_source();
+        assert_eq!(CameraState::from_view(restored.views[0]), real);
+    }
+
+    #[test]
+    fn camera_banks_restore_legacy_and_do_not_rewrite_unchanged_preferences() {
+        let mut workspace = Workspace::initial();
+        let mut legacy = Preferences::default();
+        legacy.views[0].pose.set_framing(maxcraft_viewport::Framing::new(maxcraft_core::Vec3::new(100.0, 20.0, 10.0).unwrap(), 15.0).unwrap());
+        legacy.views[0].pose.adjust(Mode::Pan, Vec2::new(20.0, 10.0), 400.0);
+        workspace.docking.set_view_preferences(legacy);
+        workspace.restore_view_preferences();
+        workspace.capture_view_preferences();
+        assert_eq!(workspace.docking.view_preferences(), legacy);
+        workspace.explorer.set_samples(true);
+        workspace.sync_camera_source();
+        assert!(workspace.views[0].pose.framing().is_none());
+        assert_eq!(workspace.views[0].pose.camera_components(), legacy.views[0].pose.camera_components());
+    }
+
+    #[test]
+    fn camera_banks_are_independent_across_workspace_profiles() {
+        let mut workspace = Workspace::initial();
+        let current = workspace.docking.encode(workspace.visibility());
+        assert!(workspace.profiles.create("Cameras", current));
+        workspace.change_view_kind(0, ViewKind::Back);
+        let real = CameraState::from_view(workspace.views[0]);
+        workspace.explorer.set_samples(true);
+        workspace.sync_camera_source();
+        workspace.change_view_kind(0, ViewKind::Right);
+        let samples = CameraState::from_view(workspace.views[0]);
+        assert!(workspace.switch_profile(0));
+        assert_eq!(workspace.views[0].kind, ViewKind::Top);
+        assert!(workspace.switch_profile(1));
+        assert_eq!(CameraState::from_view(workspace.views[0]), samples);
+        workspace.explorer.set_samples(false);
+        workspace.sync_camera_source();
+        assert_eq!(CameraState::from_view(workspace.views[0]), real);
+    }
+
+    #[test]
+    fn camera_banks_survive_saved_workspace_round_trip() {
+        let mut workspace = Workspace::initial();
+        workspace.change_view_kind(0, ViewKind::Back);
+        let real = CameraState::from_view(workspace.views[0]);
+        workspace.explorer.set_samples(true);
+        workspace.sync_camera_source();
+        workspace.change_view_kind(0, ViewKind::Right);
+        workspace.dispatch("Save Active View");
+        let samples = CameraState::from_view(workspace.views[0]);
+        workspace.capture_view_preferences();
+        let encoded = workspace.docking.encode(workspace.visibility());
+        let (docking, visible) = Docking::decode(&encoded).unwrap();
+        let mut restored = Workspace::initial();
+        restored.apply_profile_layout(docking, visible);
+        assert_eq!(CameraState::from_view(restored.views[0]), real);
+        restored.explorer.set_samples(true);
+        restored.sync_camera_source();
+        assert_eq!(CameraState::from_view(restored.views[0]), samples);
     }
 
     #[test]

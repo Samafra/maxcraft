@@ -179,6 +179,30 @@ impl ViewProjection {
     pub const fn view_projection_matrix(self) -> Matrix4 { self.combined }
     pub const fn inverse_view_projection_matrix(self) -> Matrix4 { self.inverse }
 
+    /// Replace the post-optical screen transform, in logical viewport units.
+    /// The optical view and projection matrices stay unchanged. Compose an
+    /// affine NDC transform in homogeneous clip space BEFORE clipping: this
+    /// is algebraically identical to scaling/translating after division,
+    /// but also reveals geometry outside the original lateral frustum.
+    /// Z and W are unchanged, preserving near/far and normalized depth.
+    /// The effective combined matrix and inverse include the screen transform.
+    pub fn with_screen_transform(self, scale: f64, offset: Vec2) -> ViewportResult<Self> {
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err(ViewportError::InvalidProjection);
+        }
+        let tx = 2.0 * (offset.x() / self.size.width());
+        let ty = -2.0 * (offset.y() / self.size.height());
+        let screen = Matrix4::from_rows([
+            [scale, 0.0, 0.0, tx],
+            [0.0, scale, 0.0, ty],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ])?;
+        let combined = screen.try_mul(self.projection)?.try_mul(self.view)?;
+        let inverse = combined.inverse()?;
+        Ok(Self { combined, inverse, ..self })
+    }
+
     pub fn world_to_view(self, point: Vec3) -> ViewportResult<Vec3> {
         Ok(self.view.transform_point(point)?)
     }

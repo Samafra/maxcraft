@@ -203,3 +203,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.05.C.2.A — Real camera navigation
 
 2.05.C.1 accepted 83/83. World-space Pan, stable target Orbit, optical FOV distinct from dolly, target-plane Zoom Region, exact cube diagonal directions and backward-compatible pose extensions. Existing trackpad and wheel routes use the new candidate navigation. Separate persistent real/sample camera banks, true 2D screen projection and exact reference behavior pending. See [contracts](viewport-2.05-c-2-a.md).
+
+## Phase 2.05.C.2.B — Independent camera banks and screen framing
+
+2.05.C.2.A accepted 66/66. Real/sample source-specific orientation, optical and screen pose, Home, saved view, shading, cube reversal and session history. Common display/layout settings remain shared. Optional validated preview bank in preferences, legacy relative-pose migration. Real screen transform affects only XY after optical projection (homogeneous equivalent before final clipping), preserving depth and inverse mapping. See [contracts](viewport-2.05-c-2-b.md). Local validation pending.

@@ -115,6 +115,11 @@ impl Pose {
         }
     }
 
+    /// Migration into the preview bank keeps legacy relative values only.
+    pub(crate) fn sample_only(self) -> Self {
+        Self { framing: None, direction: None, lens_reference: None, ..self }
+    }
+
     // Retain the fitted world target and scale when changing view direction.
     // The existing preview pose still resets exactly as before without a frame.
     pub(crate) fn reset_direction(self) -> Self {
@@ -244,6 +249,16 @@ impl Pose {
         }
     }
 
+    /// Screen zoom about the viewport center. Scale the already-applied pan
+    /// with the actual bounded zoom factor; optical pose is not touched.
+    pub(crate) fn zoom_screen(&mut self, delta: Vec2, extent: f32) {
+        let old = self.zoom;
+        self.adjust(Mode::Zoom, delta, extent);
+        let ratio = f64::from(self.zoom) / f64::from(old);
+        self.x = (f64::from(self.x) * ratio).round().clamp(-4000.0, 4000.0) as i32;
+        self.y = (f64::from(self.y) * ratio).round().clamp(-4000.0, 4000.0) as i32;
+    }
+
     pub(crate) fn zoom_region(&mut self, viewport: Rect, region: Rect) {
         let extent = viewport.width().min(viewport.height()).max(1.0);
         let previous = self.scale();
@@ -284,6 +299,88 @@ impl Snapshot {
             None => (Pose::decode(pose)?, Pose::default()),
         };
         Some(Self { kind: *ViewKind::OPTIONS.get(kind.parse::<usize>().ok()?)?, pose, screen })
+    }
+}
+
+/// Navigation-only bank. Display filters, backgrounds, grids and layout
+/// are intentionally common to both sources. Shading is banked so switching
+/// a real camera orientation cannot reset the sample visual style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CameraState {
+    current: Snapshot,
+    home: Snapshot,
+    saved: Option<Snapshot>,
+    screen_mode: bool,
+    cube_reverse: bool,
+    shading: &'static str,
+}
+
+impl CameraState {
+    pub(crate) fn from_view(view: ViewState) -> Self {
+        Self {
+            current: Snapshot::from_view(view),
+            home: Snapshot { kind: view.home, pose: view.home_pose, screen: view.home_screen },
+            saved: view.saved,
+            screen_mode: view.screen_mode,
+            cube_reverse: view.cube_reverse,
+            shading: view.shading,
+        }
+    }
+
+    pub(crate) fn apply(self, view: &mut ViewState) {
+        // Direct assignment deliberately avoids set_kind's reset side effects.
+        view.kind = self.current.kind;
+        view.pose = self.current.pose;
+        view.screen_pose = self.current.screen;
+        view.home = self.home.kind;
+        view.home_pose = self.home.pose;
+        view.home_screen = self.home.screen;
+        view.saved = self.saved;
+        view.screen_mode = self.screen_mode;
+        view.cube_reverse = self.cube_reverse;
+        view.shading = self.shading;
+    }
+
+    /// Older preferences stored one shared bank. Retain the real pose as-is;
+    /// initialize preview navigation from its legacy relative components.
+    pub(crate) fn legacy_sample(view: ViewState) -> Self {
+        let mut camera = Self::from_view(view);
+        let strip = |s: Snapshot| Snapshot { pose: s.pose.sample_only(), screen: s.screen.sample_only(), ..s };
+        camera.current = strip(camera.current);
+        camera.home = strip(camera.home);
+        camera.saved = camera.saved.map(strip);
+        camera
+    }
+
+    pub(crate) fn encode(self) -> String {
+        let saved = self.saved.map_or_else(|| "-".to_owned(), Snapshot::encode);
+        let shading = crate::viewport_controls::SHADING.iter().position(|key| *key == self.shading).unwrap_or(0);
+        format!("{}!{}!{}!{}!{}!{}", self.current.encode(), self.home.encode(), saved,
+            u8::from(self.screen_mode), u8::from(self.cube_reverse), shading)
+    }
+
+    pub(crate) fn decode(value: &str) -> Option<Self> {
+        fn flag(value: &str) -> Option<bool> {
+            match value { "0" => Some(false), "1" => Some(true), _ => None }
+        }
+        let mut fields = value.split('!');
+        let current = Snapshot::decode(fields.next()?)?;
+        let home = Snapshot::decode(fields.next()?)?;
+        let saved = match fields.next()? {
+            "-" => None,
+            value => Some(Snapshot::decode(value)?),
+        };
+        let screen_mode = flag(fields.next()?)?;
+        let cube_reverse = flag(fields.next()?)?;
+        let shading = *crate::viewport_controls::SHADING.get(fields.next()?.parse::<usize>().ok()?)?;
+        if fields.next().is_some() { return None; }
+        let camera = Self { current, home, saved, screen_mode, cube_reverse, shading };
+        // This serialized bank is for the preview source only. Reject world
+        // anchors, exact 3D directions and optical reference lenses.
+        let mut view = ViewState::new(current.kind);
+        camera.apply(&mut view);
+        if Self::legacy_sample(view) != camera { return None; }
+        Some(camera)
     }
 }
 
@@ -393,6 +490,54 @@ mod tests {
         for suffix in [",r,1000,0,0,1", ",r,1000,0,0,0", ",r,1000,NaN,0,0", ",r,2001,-", ",r,1000,-,extra"] {
             assert!(Pose::decode(&format!("{legacy}{suffix}")).is_none());
         }
+    }
+
+    #[test]
+    fn sample_bank_migration_strips_only_real_fields() {
+        let mut view = ViewState::new(ViewKind::Perspective);
+        view.pose.set_framing(Framing::new(Vec3::new(100.0, 20.0, 30.0).unwrap(), 25.0).unwrap());
+        view.pose.set_direction(Vec3::new(1.0, 1.0, 1.0).unwrap().normalized().unwrap());
+        view.pose.lock_lens_distance();
+        view.pose.adjust(Mode::Pan, Vec2::new(40.0, 20.0), 400.0);
+        view.screen_mode = true;
+        view.cube_reverse = true;
+        view.shading = "Graphite";
+        view.save_home();
+        view.saved = Some(Snapshot::from_view(view));
+        let original = view;
+        let bank = CameraState::legacy_sample(view);
+        assert_eq!(CameraState::decode(&bank.encode()), Some(bank));
+        bank.apply(&mut view);
+        assert_eq!(view.pose.camera_components(), original.pose.camera_components());
+        assert!(view.pose.framing().is_none());
+        assert!(view.pose.direction().is_none());
+        assert!(view.home_pose.framing().is_none());
+        assert!(view.saved.unwrap().pose.framing().is_none());
+        assert!(view.screen_mode && view.cube_reverse);
+        assert_eq!(view.shading, "Graphite");
+        assert!(CameraState::decode(&CameraState::from_view(original).encode()).is_none());
+    }
+
+    #[test]
+    fn sample_bank_rejects_bad_flags_shading_and_trailing_fields() {
+        let bank = CameraState::from_view(ViewState::new(ViewKind::Top));
+        let encoded = bank.encode();
+        assert_eq!(CameraState::decode(&encoded), Some(bank));
+        assert!(CameraState::decode(&format!("{encoded}!extra")).is_none());
+        let prefix = encoded.rsplitn(4, '!').last().unwrap();
+        for suffix in ["!2!0!1", "!0!9!1", "!0!0!999"] {
+            assert!(CameraState::decode(&format!("{prefix}{suffix}")).is_none());
+        }
+    }
+
+    #[test]
+    fn screen_zoom_scales_pan_with_actual_bounded_factor() {
+        let mut pose = Pose::default();
+        pose.adjust(Mode::Pan, Vec2::new(40.0, 20.0), 400.0);
+        pose.zoom_screen(Vec2::new(0.0, -10000.0), 400.0);
+        assert_eq!(pose.camera_components()[..3], [8.0, 0.8, 0.4]);
+        pose.zoom_screen(Vec2::new(0.0, -10000.0), 400.0);
+        assert_eq!(pose.camera_components()[..3], [8.0, 0.8, 0.4]);
     }
 
     #[test]

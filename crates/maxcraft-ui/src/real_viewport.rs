@@ -23,8 +23,7 @@ const GRID_MAX_HALF_LINES: i32 = 128;
 
 fn camera_setup(view: ViewState, size: ViewportSize) -> ViewportResult<(Camera, Vec3)> {
     let pose = view.pose;
-    let framing = if view.screen_mode { pose.with_screen(view.screen_pose) } else { pose };
-    let [zoom, offset_x, offset_y, _, _, _] = framing.camera_components();
+    let [zoom, offset_x, offset_y, _, _, _] = pose.camera_components();
     let [_, _, _, yaw, tilt, depth] = pose.camera_components();
     let extent = size.width().min(size.height());
     let base_span = pose.framing().map_or(DEFAULT_SPAN, Framing::span);
@@ -80,16 +79,16 @@ fn camera_setup(view: ViewState, size: ViewportSize) -> ViewportResult<(Camera, 
 }
 
 fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProjection> {
-    camera_setup(view, size)?.0.prepare(size)
+    let optical = camera_setup(view, size)?.0.prepare(size)?;
+    if !view.screen_mode { return Ok(optical); }
+    let [scale, x, y, _, _, _] = view.screen_pose.camera_components();
+    if scale == 1.0 && x == 0.0 && y == 0.0 { return Ok(optical); }
+    let extent = size.width().min(size.height());
+    optical.with_screen_transform(scale, WorldVec2::new(x * extent, y * extent)?)
 }
 
 // Real navigation changes are validated as complete candidate poses.
-// A screen framing overlay is separate from the optical camera operation.
-fn optical_view(mut view: ViewState) -> ViewState {
-    view.screen_mode = false;
-    view
-}
-
+// camera_setup is optical; camera_for additionally applies screen framing.
 fn base_span(view: ViewState) -> f64 {
     view.pose.framing().map_or(DEFAULT_SPAN, Framing::span)
 }
@@ -113,23 +112,27 @@ pub(crate) fn navigate(view: ViewState, mode: Mode, delta: Vec2, rect: Rect) -> 
     let extent = rect.width().min(rect.height());
     let mut candidate = view;
     if view.screen_mode && matches!(mode, Mode::Pan | Mode::Zoom | Mode::ZoomAll) {
-        candidate.screen_pose.adjust(mode, delta, extent);
+        if mode == Mode::Pan {
+            candidate.screen_pose.adjust(mode, delta, extent);
+        } else {
+            candidate.screen_pose.zoom_screen(delta, extent);
+        }
         return checked_candidate(candidate, size);
     }
     match mode {
         Mode::Zoom | Mode::ZoomAll => {
             candidate.pose.adjust(mode, delta, extent);
             if candidate.pose == view.pose { return Ok(view); }
-            let (_, target) = camera_setup(optical_view(view), size)?;
+            let (_, target) = camera_setup(view, size)?;
             candidate.pose.set_target(Framing::new(target, base_span(view))?);
         }
         Mode::Pan => {
-            let (camera, target) = camera_setup(optical_view(view), size)?;
+            let (camera, target) = camera_setup(view, size)?;
             let shift = target_plane_offset(camera, size, target, WorldVec2::new(f64::from(delta.x), f64::from(delta.y))?)?;
             candidate.pose.set_target(Framing::new(target.try_sub(shift)?, base_span(view))?);
         }
         Mode::Orbit | Mode::OrbitHorizontal | Mode::OrbitVertical => {
-            let (camera, target) = camera_setup(optical_view(view), size)?;
+            let (camera, target) = camera_setup(view, size)?;
             let azimuth = if mode == Mode::OrbitVertical { 0.0 } else { f64::from(delta.x) * f64::from(theme::VIEW_ORBIT_SENSITIVITY) };
             let elevation = if mode == Mode::OrbitHorizontal { 0.0 } else { f64::from(delta.y) * theme::REAL_ORBIT_ELEVATION_SENSITIVITY };
             if azimuth == 0.0 && elevation == 0.0 { return Ok(view); }
@@ -142,7 +145,7 @@ pub(crate) fn navigate(view: ViewState, mode: Mode, delta: Vec2, rect: Rect) -> 
             candidate.pose.set_direction(direction);
         }
         Mode::FieldOfView if view.kind == ViewKind::Perspective => {
-            let (_, target) = camera_setup(optical_view(view), size)?;
+            let (_, target) = camera_setup(view, size)?;
             candidate.pose.set_target(Framing::new(target, base_span(view))?);
             candidate.pose.lock_lens_distance();
             candidate.pose.adjust(mode, delta, extent);
@@ -177,7 +180,7 @@ pub(crate) fn zoom_region(view: ViewState, rect: Rect, region: Rect) -> Viewport
 pub(crate) fn orient(view: ViewState, kind: ViewKind, direction: Option<[i32; 3]>) -> ViewportResult<ViewState> {
     if kind == view.kind && direction.is_none() { return Ok(view); }
     let size = ViewportSize::new(400.0, 400.0)?;
-    let (camera, target) = camera_setup(optical_view(view), size)?;
+    let (camera, target) = camera_setup(view, size)?;
     let span = target_plane_offset(camera, size, target, WorldVec2::new(400.0, 0.0)?)?.length()?;
     let mut candidate = view;
     candidate.set_kind(kind);
@@ -1030,6 +1033,69 @@ mod tests {
         let state = ViewState::new(ViewKind::Top);
         assert_eq!(navigate(state, Mode::Pan, Vec2::ZERO, nav_rect()).unwrap(), state);
         assert_eq!(navigate(state, Mode::FieldOfView, Vec2::new(0.0, 50.0), nav_rect()).unwrap(), state);
+    }
+
+    #[test]
+    fn screen_mode_does_not_change_optical_camera_or_depth() {
+        let state = ViewState::new(ViewKind::Perspective);
+        let rect = nav_rect();
+        let optical = camera_setup(state, size()).unwrap();
+        let before = camera_for(state, size()).unwrap();
+        let mut changed = state;
+        changed.screen_mode = true;
+        changed = navigate(changed, Mode::Pan, Vec2::new(40.0, 20.0), rect).unwrap();
+        changed = navigate(changed, Mode::Zoom, Vec2::new(0.0, -50.0), rect).unwrap();
+        assert_eq!(camera_setup(changed, size()).unwrap(), optical);
+        let mapped = camera_for(changed, size()).unwrap();
+        let [scale, x, y, _, _, _] = changed.screen_pose.camera_components();
+        for point in [Vec3::ZERO, Vec3::X, Vec3::Z] {
+            let a = before.project(point).unwrap().unwrap();
+            let b = mapped.project(point).unwrap().unwrap();
+            near(b.position().x(), 300.0 + (a.position().x() - 300.0) * scale + x * 400.0);
+            near(b.position().y(), 200.0 + (a.position().y() - 200.0) * scale + y * 400.0);
+            near(a.depth(), b.depth());
+        }
+        changed.screen_mode = false;
+        assert_eq!(camera_for(changed, size()).unwrap(), before);
+        changed.screen_mode = true;
+        changed.screen_pose = Default::default();
+        assert_eq!(camera_for(changed, size()).unwrap(), before);
+    }
+
+    #[test]
+    fn screen_region_centers_image_without_changing_lens() {
+        let mut state = ViewState::new(ViewKind::Perspective);
+        state.screen_mode = true;
+        let rect = nav_rect();
+        let region = Rect::from_center_size(rect.center() + Vec2::new(60.0, -40.0), Vec2::new(300.0, 200.0));
+        let optical = camera_setup(state, size()).unwrap();
+        let before = camera_for(state, size()).unwrap();
+        let point = before.unproject(maxcraft_viewport::ScreenPoint::new(WorldVec2::new(360.0, 160.0).unwrap(), 0.5).unwrap()).unwrap();
+        let changed = zoom_region(state, rect, region).unwrap();
+        assert_eq!(changed.pose, state.pose);
+        assert_eq!(camera_setup(changed, size()).unwrap(), optical);
+        let p = center(camera_for(changed, size()).unwrap(), point);
+        near(p.x(), 300.0);
+        near(p.y(), 200.0);
+    }
+
+    #[test]
+    fn background_screen_mapping_matches_geometry_mapping() {
+        let mut state = ViewState::new(ViewKind::Perspective);
+        state.screen_mode = true;
+        let rect = nav_rect();
+        state.screen_pose.adjust(Mode::Pan, Vec2::new(40.0, -20.0), 400.0);
+        state.screen_pose.zoom_screen(Vec2::new(0.0, -30.0), 400.0);
+        let before = camera_setup(state, size()).unwrap().0.prepare(size()).unwrap();
+        let after = camera_for(state, size()).unwrap();
+        for point in [Vec3::ZERO, Vec3::X, Vec3::Z] {
+            let projected = before.project(point).unwrap().unwrap().position();
+            let position = rect.min + Vec2::new(projected.x() as f32, projected.y() as f32);
+            let image = state.screen_pose.transform_rect(rect, Rect::from_center_size(position, Vec2::splat(1.0))).center();
+            let geometry = after.project(point).unwrap().unwrap().position();
+            assert!((f64::from(image.x - rect.min.x) - geometry.x()).abs() < 1e-4);
+            assert!((f64::from(image.y - rect.min.y) - geometry.y()).abs() < 1e-4);
+        }
     }
 
     #[test]

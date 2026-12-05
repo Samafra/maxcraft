@@ -1,7 +1,7 @@
 //! Transactional viewport configuration and stable, validated workspace preferences.
 use crate::viewport_controls::{CubeVisibility, ViewKind, ViewState, PRESETS, SHADING};
 use crate::viewport_layout::{LayoutKind, ViewportLayout};
-use crate::viewport_navigation::{Pose, Snapshot};
+use crate::viewport_navigation::{CameraState, Pose, Snapshot};
 use crate::viewport_display::DisplaySettings;
 use crate::viewport_styles::{self, Settings as VisualSettings};
 use eframe::egui::{self, Stroke, Vec2};
@@ -11,6 +11,9 @@ use maxcraft_theme as theme;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Preferences {
     pub(crate) views: [ViewState; 4],
+    // Canonical stored views are real; preview camera bank is optional for
+    // old layouts. Configuration drafts edit the currently active views.
+    pub(crate) sample_cameras: Option<[CameraState; 4]>,
     pub(crate) cube: CubeVisibility,
     pub(crate) expert: bool,
     pub(crate) selection_tools: crate::main_toolbar::SelectionTools,
@@ -23,6 +26,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             views: ViewKind::ALL.map(ViewState::new),
+            sample_cameras: None,
             cube: CubeVisibility::Active,
             expert: false,
             selection_tools: Default::default(),
@@ -53,6 +57,9 @@ impl Preferences {
         records.push(self.precision.encode());
         records.push(self.reference.encode());
         records.push(self.operations.encode());
+        if let Some(bank) = self.sample_cameras {
+            records.push(format!("banks:{}", bank.map(CameraState::encode).join("^")));
+        }
         records.join("|")
     }
 
@@ -143,8 +150,20 @@ impl Preferences {
             Some(value) => crate::viewport_operations::Settings::decode(value)?,
             None => Default::default(),
         };
+        let sample_cameras = match records.next() {
+            Some(value) => {
+                let mut cameras = value.strip_prefix("banks:")?.split('^');
+                let mut bank = views.map(CameraState::legacy_sample);
+                for camera in &mut bank {
+                    *camera = CameraState::decode(cameras.next()?)?;
+                }
+                if cameras.next().is_some() { return None; }
+                Some(bank)
+            }
+            None => None,
+        };
         if records.next().is_some() { return None; }
-        Some(Self { views, cube, expert, selection_tools, precision, reference, operations })
+        Some(Self { views, sample_cameras, cube, expert, selection_tools, precision, reference, operations })
     }
 }
 
@@ -521,6 +540,33 @@ mod tests {
         p.operations = crate::viewport_operations::Settings::decode("3,1,1,1,0,0,0,0,2,2,10,5,0,3,2,2,10,10,5,0,0,100,3,10,0").unwrap();
         assert_ne!(p.operations,defaults.operations);
         assert_eq!(Preferences::decode(&p.encode()),Some(p));
+    }
+
+    #[test]
+    fn independent_camera_banks_round_trip_and_legacy_migration() {
+        let mut p = Preferences::default();
+        let mut samples = p.views;
+        samples[0].set_kind(ViewKind::Perspective);
+        samples[0].pose.adjust(crate::viewport_navigation::Mode::Zoom, egui::vec2(0.0, -50.0), 400.0);
+        samples[0].screen_mode = true;
+        samples[0].save_home();
+        samples[0].saved = Some(Snapshot::from_view(samples[0]));
+        samples[0].shading = "Graphite";
+        p.views[0].set_kind(ViewKind::Back);
+        let legacy = p.encode();
+        assert_eq!(Preferences::decode(&legacy), Some(p));
+        p.sample_cameras = Some(samples.map(CameraState::from_view));
+        let encoded = p.encode();
+        assert_eq!(Preferences::decode(&encoded), Some(p));
+        let mut restored = p.views[0];
+        p.sample_cameras.unwrap()[0].apply(&mut restored);
+        assert_eq!(CameraState::from_view(restored), CameraState::from_view(samples[0]));
+        assert!(Preferences::decode(&format!("{encoded}|extra")).is_none());
+        assert!(Preferences::decode(&encoded.replace("banks:", "unknown:")).is_none());
+        let (prefix, bank) = encoded.rsplit_once('|').unwrap();
+        let short = bank.rsplit_once('^').unwrap().0;
+        assert!(Preferences::decode(&format!("{prefix}|{short}")).is_none());
+        assert!(Preferences::decode(&format!("{encoded}^{}", samples.map(CameraState::from_view)[0].encode())).is_none());
     }
 
     #[test]

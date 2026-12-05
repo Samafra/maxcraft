@@ -7,3 +7,7 @@ Viewport engine target_plane_offset converts logical screen deltas to world vect
 Validation: 6 new engine tests, 9 new real_viewport tests, 1 navigation persistence test. Existing 49 engine, 33 real_viewport, 4 navigation and 4 extents tests retained. Independent JavaScript calculations compared 14,000 target-plane, optical FOV and orbit-distance results across 2,000 configurations; maximum absolute discrepancy 3.98e-12. This is a mathematical cross-check, not execution of Rust. Author has not executed Cargo/Clippy/rustfmt or platform builds. Run cargo test -p maxcraft-viewport --locked; cargo test -p maxcraft-ui --locked real_viewport; cargo test -p maxcraft-ui --locked viewport_navigation; cargo test -p maxcraft-ui --locked real_zoom_extents; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. Manual check target after pan/orbit, optical FOV vs Zoom, region, canonical/diagonal cube directions, history, fit, trackpad and no layout regression.
 
 Next C.2.B independent source camera banks and true screen-space pan/zoom, persistence/migration and final navigation regression. Exact visual and unavailable platform certification remain deferred.
+
+## Acceptance update
+
+User confirmed 66/66 checks at ea6be2c65634. Cumulative accepted checklist: 3,257 (1,647 phase 1; 1,610 phase 2). Proceed to C.2.B independent camera banks and screen framing.
