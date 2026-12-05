@@ -20,6 +20,7 @@ pub struct Workspace {
     scene: bool,
     // One functional document, independent of the four legacy previews.
     scene_adapter: crate::scene_adapter::SceneAdapter,
+    real_selection: crate::scene_selection::SelectionUi,
     ribbon: bool,
     ribbon_ui: crate::ribbon::Ribbon,
     commands: bool,
@@ -174,6 +175,7 @@ impl Workspace {
             panel: 0, category: 0, primitive: None, active_view: 3,
             maximized: false, scene: true, ribbon: false, commands: true,
             scene_adapter: crate::scene_adapter::SceneAdapter::initial(),
+            real_selection: Default::default(),
             ribbon_ui: crate::ribbon::Ribbon::default(),
             track: true, views: ViewKind::ALL.map(ViewState::new), cube_visibility: CubeVisibility::Active,
             viewport_configuration: Configuration::default(),
@@ -350,10 +352,16 @@ impl Workspace {
             egui::Button::new(locale.text(isolate))).clicked() {
             self.dispatch(isolate);
         }
-        let locked = self.selection_samples[index].selection_locked();
-        if ui.add_enabled(editable && active && (locked || self.selection_samples[index].has_selection()),
+        let real = !self.explorer.is_samples();
+        let locked = if real { self.scene_adapter.state().selection_locked() } else { self.selection_samples[index].selection_locked() };
+        let can_lock = real || (active && (locked || self.selection_samples[index].has_selection()));
+        if ui.add_enabled(editable && can_lock,
             egui::Button::new(locale.text(if locked { "Unlock Selection" } else { "Lock Selection" }))).clicked() {
-            self.selection_samples[index].toggle_selection_lock();
+            if real {
+                self.real_selection.run(&mut self.scene_adapter, maxcraft_scene::SceneCommand::SetSelectionLocked { locked: !locked });
+            } else {
+                self.selection_samples[index].toggle_selection_lock();
+            }
         }
         if ui.add_enabled(editable, egui::Button::new(locale.text("Mini Curve Editor"))).clicked() {
             self.dispatch("Track View - Curve Editor");
@@ -385,18 +393,28 @@ impl Workspace {
     fn selection_status(&self) -> String {
         let index = self.active_view;
         let view = &self.views[index];
-        let count = if view.display.enabled && view.selection.sample {
-            self.selection_samples[index].selected_count()
+        if self.explorer.is_samples() {
+            let count = if view.display.enabled && view.selection.sample {
+                self.selection_samples[index].selected_count()
+            } else {
+                0
+            };
+            format!("{}: {} · {}: {}", self.locale.text("Active Viewport"), self.locale.text(view.kind.label()),
+                self.locale.text("Selected Samples"), count)
         } else {
-            0
-        };
-        format!("{}: {} · {}: {}", self.locale.text("Active Viewport"), self.locale.text(view.kind.label()),
-            self.locale.text("Selected Samples"), count)
+            let state = self.scene_adapter.state();
+            format!("{}: {} · {}: {}{}", self.locale.text("Active Viewport"), self.locale.text(view.kind.label()),
+                self.locale.text("Selected scene nodes"), state.selection_count(),
+                if state.selection_locked() { self.locale.text(" (selection locked)") } else { "" })
+        }
     }
 
     fn status(&self) -> String {
         if self.layout_storage_error {
             return self.locale.text("Workspace storage unavailable or invalid").to_owned();
+        }
+        if let Some(message) = self.real_selection.error_text(self.locale).filter(|_| !self.explorer.is_samples()) {
+            return message;
         }
         match self.pending_action {
             Some(key) => format!("{} - {}", self.locale.text(key), self.locale.text("not implemented (UI phase)")),
@@ -408,7 +426,9 @@ impl Workspace {
 
     fn sample_operation_enabled(&self, label: &str) -> bool {
         let index = self.active_view;
-        if !self.explorer.is_samples() && label == "Manage Layers" {
+        if !self.explorer.is_samples() && crate::scene_selection::handles(label) {
+            crate::scene_selection::enabled(&self.scene_adapter, label)
+        } else if !self.explorer.is_samples() && label == "Manage Layers" {
             true
         } else if !self.explorer.is_samples() && label == "Object Properties" {
             self.explorer.has_real_focus(&self.scene_adapter)
@@ -422,6 +442,16 @@ impl Workspace {
 
     fn dispatch(&mut self, label: &'static str) {
         if self.operations.is_open() || self.object_dialog.is_some() { return; }
+        if !self.explorer.is_samples() && crate::scene_selection::handles(label) {
+            if !self.type_in.is_open() && !self.dialogs.is_open()
+                && !self.viewport_configuration.is_open() && !self.profile_manager_open {
+                self.real_selection.dispatch(&mut self.scene_adapter, label, self.toolbar.selection_name());
+                self.pending_action = None;
+                self.navigation_mode = Mode::None;
+                self.region_start = None;
+            }
+            return;
+        }
         // In the real explorer, route these actions to the real inspectors.
         // Other legacy operations keep their existing sample dispatch.
         if !self.explorer.is_samples() && matches!(label, "Manage Layers" | "Object Properties") {
@@ -751,7 +781,7 @@ impl Workspace {
                         _ => self.docking.checked(label).or_else(|| self.toolbar.checked(label)),
                     };
                     let shortcut = self.dialogs.customization().shortcut(label);
-                    let clicked = if crate::viewport_operations::Tool::for_action(label).is_some() || crate::sample_objects::Objects::managed(label) {
+                    let clicked = if crate::viewport_operations::Tool::for_action(label).is_some() || crate::sample_objects::Objects::managed(label) || (!self.explorer.is_samples() && crate::scene_selection::handles(label)) {
                         crate::menu_ui::action_with_enabled(ui,label,locale.text(label),checked,shortcut,self.sample_operation_enabled(label))
                     } else if matches!(label, "Projects Toolbar" | "Dock Projects Toolbar Top" | "Dock Projects Toolbar Bottom" | "Float Projects Toolbar") {
                         crate::menu_ui::action_with_enabled(ui,label,locale.text(label),checked,shortcut,!self.docking.locked())
@@ -1772,11 +1802,21 @@ impl Workspace {
                 let index=self.active_view;
                 let sample=&self.selection_samples[index];
                 let active=self.views[index].selection.sample && self.views[index].display.enabled;
-                let action = ui.add_enabled_ui(!self.operations.is_open() && self.object_dialog.is_none(), |ui| self.toolbar.show(ui, locale, self.scene, self.ribbon, |key| {
-                    if crate::sample_objects::Objects::managed(key){active && sample.management_enabled(key)}
+                // The toolbar's persisted filter remains the sample preference.
+                // Real filtering is a document command, independent of profiles.
+                let real = !self.explorer.is_samples();
+                let mut real_filter = real.then(|| (self.scene_adapter.state().selection_filter(), self.scene_adapter.state().selection_locked()));
+                let action = ui.add_enabled_ui(!self.operations.is_open() && self.object_dialog.is_none(), |ui| self.toolbar.show(ui, locale, self.scene, self.ribbon, &mut real_filter, |key| {
+                    if real && crate::scene_selection::handles(key) { crate::scene_selection::enabled(&self.scene_adapter, key) }
+                    else if real && key == "Manage Layers" { true }
+                    else if real && key == "Object Properties" { self.explorer.has_real_focus(&self.scene_adapter) }
+                    else if crate::sample_objects::Objects::managed(key){active && sample.management_enabled(key)}
                     else if crate::viewport_operations::Tool::for_action(key).is_some(){active && sample.has_selection()}
                     else{true}
                 })).inner;
+                if let Some((filter, _)) = real_filter {
+                    self.real_selection.set_filter(&mut self.scene_adapter, filter);
+                }
                 if let Some(action) = action { self.dispatch(action); }
                 let current = self.toolbar.selection_tools();
                 if previous.mode != current.mode || previous.region != current.region {
@@ -2003,7 +2043,10 @@ impl Workspace {
         }, |index, key| {
             let active = self.views[index].selection.sample && self.views[index].display.enabled;
             let sample = &self.selection_samples[index];
-            if crate::viewport_operations::Tool::for_action(key).is_some() { active && sample.has_selection() }
+            if !self.explorer.is_samples() && crate::scene_selection::handles(key) { crate::scene_selection::enabled(&self.scene_adapter, key) }
+            else if !self.explorer.is_samples() && key == "Object Properties" { self.explorer.has_real_focus(&self.scene_adapter) }
+            else if !self.explorer.is_samples() && key == "Manage Layers" { true }
+            else if crate::viewport_operations::Tool::for_action(key).is_some() { active && sample.has_selection() }
             else if crate::sample_objects::Objects::managed(key) { active && sample.management_enabled(key) }
             else { crate::menu_ui::enabled(key) }
         }) {
@@ -2014,7 +2057,10 @@ impl Workspace {
         let sample_active=self.views[index].selection.sample && self.views[index].display.enabled;
         let sample=&self.selection_samples[index];
         if let Some(action) = self.search.show(ctx, locale, self.dialogs.customization(), |key| {
-            if crate::viewport_operations::Tool::for_action(key).is_some(){sample_active && sample.has_selection()}
+            if !self.explorer.is_samples() && crate::scene_selection::handles(key) { crate::scene_selection::enabled(&self.scene_adapter, key) }
+            else if !self.explorer.is_samples() && key == "Object Properties" { self.explorer.has_real_focus(&self.scene_adapter) }
+            else if !self.explorer.is_samples() && key == "Manage Layers" { true }
+            else if crate::viewport_operations::Tool::for_action(key).is_some(){sample_active && sample.has_selection()}
             else if crate::sample_objects::Objects::managed(key){sample_active && sample.management_enabled(key)}
             else{crate::menu_ui::enabled(key)}
         }) {
@@ -2050,6 +2096,11 @@ impl Workspace {
                 Some(false)=>{},
                 None=>self.object_dialog=Some(draft),
             }
+        }
+        if self.explorer.is_samples() {
+            self.real_selection.close();
+        } else {
+            self.real_selection.show(ctx, locale, &mut self.scene_adapter);
         }
         self.show_profile_manager(ctx);
         if let Some(draft) = self.viewport_configuration.show(ctx, locale, self.docking.locked(), &mut self.viewport_images) {
@@ -2098,6 +2149,33 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn real_selection_dispatch_and_filter_are_independent_of_sample_preferences() {
+        use maxcraft_core::Transform;
+        use maxcraft_scene::{NodeKind, SceneCommand, SelectionFilter};
+        let mut workspace = Workspace::initial();
+        let tools = workspace.toolbar.selection_tools();
+        for (name, kind) in [("A", NodeKind::Geometry), ("B", NodeKind::Camera)] {
+            workspace.scene_adapter_mut().execute(SceneCommand::CreateNode {
+                name, kind, transform: Transform::IDENTITY,
+            }).unwrap();
+        }
+        workspace.dispatch("Select All");
+        assert_eq!(workspace.scene_adapter().state().selection_count(), 2);
+        assert!(workspace.selection_status().contains("Selected scene nodes: 2"));
+        assert_eq!(workspace.selection_samples[workspace.active_view].selected_count(), 0);
+        workspace.real_selection.set_filter(&mut workspace.scene_adapter, SelectionFilter::Kind(NodeKind::Camera));
+        assert_eq!(workspace.toolbar.selection_tools(), tools);
+        let before = workspace.scene_adapter().state().clone();
+        let layout = workspace.docking.encode(workspace.visibility());
+        assert!(workspace.profiles.create("Selection profile", layout));
+        assert!(workspace.switch_profile(0));
+        assert!(workspace.switch_profile(1));
+        assert_eq!(workspace.scene_adapter().state(), &before);
+        workspace.dispatch("Select None");
+        assert_eq!(workspace.scene_adapter().state().selection_count(), 0);
+    }
 
     #[test]
     fn real_manage_layers_dispatch_does_not_require_or_open_a_sample() {

@@ -172,8 +172,9 @@ impl RealExplorer {
         }
     }
 
-    fn row_ui(&mut self, ui: &mut egui::Ui, locale: Locale, columns: &Columns, entry: TreeRow<'_>, filtering: bool) {
+    fn row_ui(&mut self, ui: &mut egui::Ui, locale: Locale, columns: &Columns, entry: TreeRow<'_>, filtering: bool) -> Option<maxcraft_scene::SelectionMode> {
         let row = entry.row;
+        let mut selection = None;
         ui.push_id(("real_scene_node", row.id.get()), |ui| {
             for (column, rect) in columns.allocate_row(ui).into_iter().enumerate() {
                 let Some(rect) = rect else { continue; };
@@ -200,11 +201,19 @@ impl RealExplorer {
                         let (rect, _) = cell.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::hover());
                         crate::icons::paint(&cell, icon, rect, theme::icon_state_color_for(cell.visuals().dark_mode, true, false), size);
                         let text = if entry.matches { egui::RichText::new(row.name) } else { egui::RichText::new(row.name).weak() };
-                        let response = cell.selectable_label(self.focused == Some(row.id), text)
-                            .on_hover_text(format!("{}: {} · {}: {}", locale.text("Name"), row.name, locale.text("Node identity"), row.id.get()));
-                        if response.clicked() && self.focused != Some(row.id) {
-                            self.focus_node(row.id);
+                        let response = cell.selectable_label(row.selected, text)
+                            .on_hover_text(format!("{}: {} · {}: {} · {}", locale.text("Name"), row.name, locale.text("Node identity"), row.id.get(),
+                                locale.text(if row.selectable { "Select or inspect node" } else { "Inspect node (not scene selection)" })));
+                        if response.clicked() {
+                            if self.focused != Some(row.id) { self.focus_node(row.id); }
+                            selection = Some(crate::scene_selection::click_mode(cell.input(|input| input.modifiers)));
                         }
+                        response.context_menu(|ui| {
+                            if ui.button(locale.text("Inspect node (not scene selection)")).clicked() {
+                                if self.focused != Some(row.id) { self.focus_node(row.id); }
+                                ui.close_menu();
+                            }
+                        });
                     }
                     1 => { cell.label(node_kind_text(locale, row.kind)); }
                     2 => { cell.label(row.layer_name); }
@@ -221,6 +230,7 @@ impl RealExplorer {
                 }
             }
         });
+        selection
     }
 
     fn parent_ui(&mut self, ui: &mut egui::Ui, locale: Locale, scene: &mut SceneAdapter) {
@@ -252,8 +262,8 @@ impl RealExplorer {
             self.focused = None;
         }
         self.creation_ui(ui, locale, scene);
-        let summary = scene.summary();
         let filtering = self.filtering(search.0, search.1);
+        let mut request = None;
         match scene.node_rows(SelectionQuery::All) {
             Ok(rows) => {
                 egui::ScrollArea::both().id_salt("real_scene_tree").max_height(theme::OPERATIONS_SCROLL_HEIGHT).show(ui, |ui| {
@@ -263,12 +273,18 @@ impl RealExplorer {
                         ui.weak(locale.text(if rows.is_empty() { "Empty scene" } else { "No matching scene nodes" }));
                     }
                     for entry in tree {
-                        self.row_ui(ui, locale, columns, entry, filtering);
+                        if let Some(mode) = self.row_ui(ui, locale, columns, entry, filtering) {
+                            request = Some((entry.row.id, mode));
+                        }
                     }
                 });
             }
             Err(error) => { ui.label(scene_error_text(locale, error)); }
         }
+        if let Some((id, mode)) = request {
+            self.error = crate::scene_selection::select_node(scene, id, mode);
+        }
+        let summary = scene.summary();
         ui.weak(format!("{}: {} · {}: {}", locale.text("Scene node count"), summary.node_count, locale.text("Selected scene nodes"), summary.selection_count));
         self.parent_ui(ui, locale, scene);
         if let Some(id) = self.focused {

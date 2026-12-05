@@ -27,3 +27,7 @@ cargo run --locked
 ```
 
 Next F.4: real selection, filters, lock and named selection sets.
+
+## Acceptance
+
+User confirmed 84/84 checks for F.3. Cumulative checklist confirmations: 1,991. See [F.4](scene-2.02-f4.md).

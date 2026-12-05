@@ -153,7 +153,7 @@ impl Toolbar {
         self.mode = key;
     }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, scene: bool, ribbon: bool, enabled:impl Fn(&str)->bool) -> Option<&'static str> {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, scene: bool, ribbon: bool, real_filter: &mut Option<(maxcraft_scene::SelectionFilter, bool)>, enabled:impl Fn(&str)->bool) -> Option<&'static str> {
         let mut action = None;
         egui::ScrollArea::horizontal()
             .id_salt("main_toolbar_scroll")
@@ -219,14 +219,20 @@ impl Toolbar {
                         "Redo" | "Window/Crossing" | "Use Center" | "Keyboard Shortcut Override Toggle" | "Spinner Snap Toggle" | "Align" | "Ribbon" | "Schematic View" => { ui.separator(); }
                         "Bind to Space Warp" => {
                             ui.separator();
-                            egui::ComboBox::from_id_salt("selection_filter")
-                                .width(theme::FILTER_WIDTH)
-                                .selected_text(locale.text(self.filter))
-                                .show_ui(ui, |ui| {
-                                    for &filter in menus::SELECTION_FILTERS {
-                                        ui.selectable_value(&mut self.filter, filter, locale.text(filter));
-                                    }
-                                }).response.on_hover_text(locale.text("Selection Filter"));
+                            if let Some((filter, locked)) = real_filter {
+                                ui.add_enabled_ui(!*locked, |ui| {
+                                    crate::scene_selection::filter_combo(ui, locale, filter, "real_toolbar_filter");
+                                });
+                            } else {
+                                egui::ComboBox::from_id_salt("selection_filter")
+                                    .width(theme::FILTER_WIDTH)
+                                    .selected_text(locale.text(self.filter))
+                                    .show_ui(ui, |ui| {
+                                        for &filter in menus::SELECTION_FILTERS {
+                                            ui.selectable_value(&mut self.filter, filter, locale.text(filter));
+                                        }
+                                    }).response.on_hover_text(locale.text("Selection Filter"));
+                            }
                         }
                         "Select and Place" => {
                             egui::ComboBox::from_id_salt("reference_coordinates")

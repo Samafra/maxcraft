@@ -1509,3 +1509,22 @@ Effective properties	Propiedades efectivas
 Layer color	Color de la capa
 Individual properties	Propiedades individuales
 Assign layer	Asignar capa
+ (selection locked)	 (selección bloqueada)
+ (not selectable)	 (no seleccionable)
+Select or inspect node	Seleccionar o inspeccionar nodo
+Exact name (case sensitive)	Nombre exacto (distingue mayúsculas)
+Matching nodes	Nodos coincidentes
+Eligible nodes	Nodos seleccionables
+Replace selection	Reemplazar selección
+Add to selection	Añadir a la selección
+Remove from selection	Quitar de la selección
+Selection set name	Nombre del conjunto de selección
+Create selection set	Crear conjunto de selección
+Saved members	Miembros guardados
+Recall selection set	Recuperar conjunto de selección
+Update selection set	Actualizar conjunto de selección
+Rename selection set	Renombrar conjunto de selección
+Delete selection set	Eliminar conjunto de selección
+Delete this selection set?	¿Eliminar este conjunto de selección?
+Confirm deletion	Confirmar eliminación
+Click to select; context menu to inspect	Pulsa para seleccionar; menú contextual para inspeccionar

@@ -243,22 +243,39 @@ impl LayerExplorer {
         let id = self.focused?;
         ui.separator();
         ui.label(locale.text("Layer members"));
+        ui.weak(format!("{}: {}", locale.text("Selected scene nodes"), scene.state().selection_count()));
+        ui.weak(locale.text("Click to select; context menu to inspect"));
+        if ui.add_enabled(!scene.state().selection_locked(), egui::Button::new(locale.text("Select Layer Objects"))).clicked() {
+            self.error = scene.execute(SceneCommand::SelectQuery { mode: maxcraft_scene::SelectionMode::Replace, query: maxcraft_scene::SelectionQuery::Layer(id) }).err();
+        }
         let mut members = scene.state().nodes().filter(|node| node.layer() == id).peekable();
         if members.peek().is_none() {
             ui.weak(locale.text("No nodes in this layer"));
         }
         let mut inspect = None;
+        let mut request = None;
         egui::ScrollArea::vertical().id_salt("real_layer_members")
             .max_height(theme::OPERATIONS_SCROLL_HEIGHT).show(ui, |ui| {
             for node in members {
                 ui.push_id(("real_layer_member", node.id().get()), |ui| {
                     let title = format!("{} ({}) - {}", node.name(), node.id().get(), node_kind_text(locale, node.kind()));
-                    if ui.selectable_label(false, title).on_hover_text(locale.text("Inspect in Scene Explorer")).clicked() {
-                        inspect = Some(node.id());
+                    let response = ui.selectable_label(scene.state().is_selected(node.id()), title)
+                        .on_hover_text(locale.text("Select or inspect node"));
+                    if response.clicked() {
+                        request = Some((node.id(), crate::scene_selection::click_mode(ui.input(|input| input.modifiers))));
                     }
+                    response.context_menu(|ui| {
+                        if ui.button(locale.text("Inspect in Scene Explorer")).clicked() {
+                            inspect = Some(node.id());
+                            ui.close_menu();
+                        }
+                    });
                 });
             }
         });
+        if let Some((id, mode)) = request {
+            self.error = crate::scene_selection::select_node(scene, id, mode);
+        }
         inspect
     }
 }
