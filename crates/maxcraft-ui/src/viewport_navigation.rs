@@ -59,6 +59,14 @@ impl Default for Pose {
 }
 
 impl Pose {
+    // Decode the stored fixed-point values directly in double precision for
+    // real camera math. Do not widen the rounded f32 preview coordinates.
+    // Order: zoom, normalized X/Y offset, yaw, tilt, depth.
+    pub(crate) fn camera_components(self) -> [f64; 6] {
+        [self.zoom, self.x, self.y, self.yaw, self.tilt, self.depth]
+            .map(|value| f64::from(value) / 1000.0)
+    }
+
     pub(crate) fn scale(self) -> f32 { self.zoom as f32 / 1000.0 }
     pub(crate) fn angle(self) -> f32 { self.yaw as f32 / 1000.0 }
     pub(crate) fn tilt(self) -> f32 { self.tilt as f32 / 1000.0 }

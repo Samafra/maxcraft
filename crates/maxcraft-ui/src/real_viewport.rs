@@ -23,10 +23,11 @@ const GRID_MAX_HALF_LINES: i32 = 128;
 fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProjection> {
     let pose = view.pose;
     let framing = if view.screen_mode { pose.with_screen(view.screen_pose) } else { pose };
+    let [zoom, offset_x, offset_y, _, _, _] = framing.camera_components();
+    let [_, _, _, yaw, tilt, depth] = pose.camera_components();
     let extent = size.width().min(size.height());
-    let span = DEFAULT_SPAN / f64::from(framing.scale());
+    let span = DEFAULT_SPAN / zoom;
     let vertical = span * size.height() / extent;
-    let offset = framing.offset(1.0);
     // Canonical axes match the tested look-at conventions. Oblique views
     // reuse the existing yaw/tilt controls, not a second mutable camera.
     let (direction, up) = match view.kind {
@@ -38,8 +39,8 @@ fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProject
         ViewKind::Right => (Vec3::X, Vec3::Z),
         ViewKind::Perspective | ViewKind::Orthographic => {
             let perspective = view.kind == ViewKind::Perspective;
-            let yaw = f64::from(pose.angle()) - if perspective { std::f64::consts::FRAC_PI_4 } else { 0.0 };
-            let elevation = ((f64::from(pose.tilt()) - 0.48) * 2.2
+            let yaw = yaw - if perspective { std::f64::consts::FRAC_PI_4 } else { 0.0 };
+            let elevation = ((tilt - 0.48) * 2.2
                 + if perspective { std::f64::consts::FRAC_PI_6 } else { 0.0 }).clamp(-1.4, 1.4);
             let (sin, cos) = yaw.sin_cos();
             let (z, radial) = elevation.sin_cos();
@@ -49,10 +50,10 @@ fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProject
     let forward = direction.try_scale(-1.0)?;
     let right = forward.cross(up)?.normalized()?;
     let up = right.cross(forward)?.normalized()?;
-    let target = right.try_scale(-f64::from(offset.x) * span)?
-        .try_add(up.try_scale(f64::from(offset.y) * span)?)?;
+    let target = right.try_scale(-offset_x * span)?
+        .try_add(up.try_scale(offset_y * span)?)?;
     let (projection, distance) = if view.kind == ViewKind::Perspective {
-        let fov_y = (50.0 * f64::from(pose.depth())).clamp(15.0, 100.0).to_radians();
+        let fov_y = (50.0 * depth).clamp(15.0, 100.0).to_radians();
         (Projection::Perspective { fov_y }, vertical / (2.0 * (fov_y * 0.5).tan()))
     } else {
         (Projection::Orthographic { height: vertical }, 100.0)
@@ -318,6 +319,8 @@ mod tests {
         let zoomed = camera_for(state, size()).unwrap();
         assert!(center(zoomed, Vec3::X).x() > 340.0);
         state.pose.adjust(Mode::Pan, Vec2::new(40.0, 20.0), 400.0);
+        let [_, x, y, _, _, _] = state.pose.camera_components();
+        assert_eq!([x, y], [0.1, 0.05]);
         let moved = center(camera_for(state, size()).unwrap(), Vec3::ZERO);
         near(moved.x(), 340.0); near(moved.y(), 220.0);
         near(center(view(ViewKind::Top), Vec3::ZERO).x(), 300.0);
@@ -581,6 +584,8 @@ mod tests {
         let mut changed = original;
         changed.screen_mode = true;
         changed.screen_pose.adjust(Mode::Pan, Vec2::new(40.0, 0.0), 400.0);
+        let [_, x, y, _, _, _] = changed.screen_pose.camera_components();
+        assert_eq!([x, y], [0.1, 0.0]);
         let p = center(camera_for(changed, size()).unwrap(), Vec3::ZERO);
         near(p.x(), 340.0);
         near(p.y(), 200.0);
