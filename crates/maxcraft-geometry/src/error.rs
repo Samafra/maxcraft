@@ -36,6 +36,8 @@ pub enum GeometryError {
     ZeroRadii,
     InvalidSides,
     InvalidCapSegments,
+    InvalidSphereRadius,
+    InvalidLatitudeSegments,
 }
 
 pub type GeometryResult<T> = Result<T, GeometryError>;
@@ -63,6 +65,8 @@ impl GeometryError {
             Self::ZeroRadii => "geometry.zero_radii",
             Self::InvalidSides => "geometry.invalid_sides",
             Self::InvalidCapSegments => "geometry.invalid_cap_segments",
+            Self::InvalidSphereRadius => "geometry.invalid_sphere_radius",
+            Self::InvalidLatitudeSegments => "geometry.invalid_latitude_segments",
         }
     }
 }

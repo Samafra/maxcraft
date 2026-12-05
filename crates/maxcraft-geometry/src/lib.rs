@@ -7,6 +7,7 @@ mod mesh;
 mod polygon;
 mod primitives;
 mod revolution;
+mod sphere;
 mod topology;
 
 pub use error::{GeometryError, GeometryResult};
@@ -18,3 +19,5 @@ pub use polygon::{FaceEvaluation, Triangle};
 pub use primitives::{Axis, BoxParams, PlaneParams, MAX_PRIMITIVE_FACES};
 
 pub use revolution::{ConeParams, CylinderParams, RadiusEnd};
+
+pub use sphere::{GeoSphereBase, GeoSphereParams, SphereParams};

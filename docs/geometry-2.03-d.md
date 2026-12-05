@@ -27,3 +27,7 @@ Check startup, four stable viewports, scene/layer explorer, real transforms/hist
 ## Next gate
 
 Add spherical primitives (Sphere and initial GeoSphere) with pole/seam and subdivision contracts, before connecting geometry to scene and rendering.
+
+## Acceptance update
+
+User confirmed 60/60 checks. Cumulative accepted checklist: 2,520 (1,647 phase 1; 873 phase 2). Proceed to 2.03.E.

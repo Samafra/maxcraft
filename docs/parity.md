@@ -159,3 +159,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.03.D — Cylinder and Cone
 
 2.03.C accepted 55/55. Closed rotational polygon meshes support equal/unequal radii, either pointed end, shared seam indices and radial cap subdivision; see [revolution contracts](geometry-2.03-d.md). Local validation pending. No scene or UI integration, no verified reference parity.
+
+## Phase 2.03.E — Sphere and GeoSphere
+
+2.03.D accepted 60/60. Closed spherical meshes with unique poles and shared longitude seams, plus recursive triangle subdivision of tetrahedron/octahedron/icosahedron bases; see [spherical contracts](geometry-2.03-e.md). Local validation pending. No scene or UI integration, no verified reference parity.
