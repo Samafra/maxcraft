@@ -2,6 +2,7 @@
 //! No scene, UI, platform, renderer or localization dependency.
 #![forbid(unsafe_code)]
 
+mod annular;
 mod error;
 mod mesh;
 mod polygon;
@@ -21,3 +22,5 @@ pub use primitives::{Axis, BoxParams, PlaneParams, MAX_PRIMITIVE_FACES};
 pub use revolution::{ConeParams, CylinderParams, RadiusEnd};
 
 pub use sphere::{GeoSphereBase, GeoSphereParams, SphereParams};
+
+pub use annular::{TorusParams, TubeParams};

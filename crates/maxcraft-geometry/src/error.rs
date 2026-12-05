@@ -38,6 +38,9 @@ pub enum GeometryError {
     InvalidCapSegments,
     InvalidSphereRadius,
     InvalidLatitudeSegments,
+    InvalidAnnularRadii,
+    InvalidSectionSegments,
+    AnnularCoordinateRange,
 }
 
 pub type GeometryResult<T> = Result<T, GeometryError>;
@@ -67,6 +70,9 @@ impl GeometryError {
             Self::InvalidCapSegments => "geometry.invalid_cap_segments",
             Self::InvalidSphereRadius => "geometry.invalid_sphere_radius",
             Self::InvalidLatitudeSegments => "geometry.invalid_latitude_segments",
+            Self::InvalidAnnularRadii => "geometry.invalid_annular_radii",
+            Self::InvalidSectionSegments => "geometry.invalid_section_segments",
+            Self::AnnularCoordinateRange => "geometry.annular_coordinate_range",
         }
     }
 }

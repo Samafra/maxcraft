@@ -163,3 +163,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.03.E — Sphere and GeoSphere
 
 2.03.D accepted 60/60. Closed spherical meshes with unique poles and shared longitude seams, plus recursive triangle subdivision of tetrahedron/octahedron/icosahedron bases; see [spherical contracts](geometry-2.03-e.md). Local validation pending. No scene or UI integration, no verified reference parity.
+
+## Phase 2.03.F — Tube and Torus
+
+2.03.E accepted 58/58. Closed all-quad annular meshes with shared seams, segmented inner/outer tube walls and annular caps, and ring-torus cross sections; see [annular contracts](geometry-2.03-f.md). Local validation pending. No scene or UI integration, no verified reference parity.

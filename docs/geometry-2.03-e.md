@@ -25,3 +25,7 @@ Check startup, four stable viewports, scene/layer explorer, real transforms/hist
 ## Next gate
 
 Extend primitives with Tube and Torus (annular surfaces and periodic topology), before the scene attachment and rendering gates.
+
+## Acceptance update
+
+User confirmed 58/58 checks. Cumulative accepted checklist: 2,578 (1,647 phase 1; 931 phase 2). Proceed to 2.03.F.
