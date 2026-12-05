@@ -90,7 +90,13 @@ fn covering_triangle_clips_to_viewport_rectangle() {
 #[test]
 fn exact_boundary_vertex_is_not_duplicated() {
     let boundary = clip(1.0, 0.0, 0.0, 1.0);
-    let result = clip_triangle([boundary, clip(2.0, 0.5, 0.0, 1.0), clip(0.0, -0.5, 0.0, 1.0)]).unwrap().unwrap();
+    // Non-collinear vertices: the crossing of B-C is distinct from A.
+    let result = clip_triangle([
+        boundary,
+        clip(2.0, 0.5, 0.0, 1.0),
+        clip(0.0, -0.25, 0.0, 1.0),
+    ]).unwrap().unwrap();
+    assert!(result.vertices().contains(&clip(1.0, 0.125, 0.0, 1.0)));
     assert_eq!(result.vertices().len(), 3);
     assert_eq!(result.vertices().iter().filter(|&&point| point == boundary).count(), 1);
     assert_ne!(result.vertices().first(), result.vertices().last());
