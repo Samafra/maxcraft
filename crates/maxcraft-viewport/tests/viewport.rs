@@ -195,7 +195,8 @@ fn clip_rejects_same_outside_halfspace() {
 #[test]
 fn clip_crosses_all_six_planes() {
     for axis in 0..3 {
-        let mut a=[0.0,0.0,0.0,1.0]; a[axis]=-2.0;
+        let mut a = [0.0, 0.0, 0.0, 1.0];
+        a[axis] = -2.0;
         let mut b=a; b[axis]=2.0;
         let [x,y]=clip_segment(ClipPoint::from_array(a).unwrap(),ClipPoint::from_array(b).unwrap()).unwrap().unwrap();
         near(x.to_array()[axis],-1.0); near(y.to_array()[axis],1.0);
