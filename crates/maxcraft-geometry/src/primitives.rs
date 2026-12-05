@@ -248,3 +248,138 @@ impl Builder {
         Ok(mesh)
     }
 }
+
+/// A closed rectangular pyramid centered in XY, with base Z=0 and apex
+/// Z=height. Segment counts are independent intervals along each axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PyramidParams {
+    pub width: f64,
+    pub length: f64,
+    pub height: f64,
+    pub x_segments: usize,
+    pub y_segments: usize,
+    pub z_segments: usize,
+}
+
+impl Default for PyramidParams {
+    fn default() -> Self {
+        Self {
+            width: 1.0,
+            length: 1.0,
+            height: 1.0,
+            x_segments: 1,
+            y_segments: 1,
+            z_segments: 1,
+        }
+    }
+}
+
+impl PyramidParams {
+    /// Generate a fresh mesh, sharing the base perimeter, every lateral
+    /// corner and the unique apex by index rather than positional welding.
+    pub fn generate(self) -> GeometryResult<Mesh> {
+        let (x, y, z) = (self.x_segments, self.y_segments, self.z_segments);
+        validate_axis(self.width, x, Axis::X)?;
+        validate_axis(self.length, y, Axis::Y)?;
+        validate_axis(self.height, z, Axis::Z)?;
+
+        // Check all face counts before allocating. The final level is a
+        // triangle fan, so it has the same face count as any other level.
+        let base_faces = product(x, y)?;
+        let perimeter = x
+            .checked_add(y)
+            .and_then(|n| n.checked_mul(2))
+            .ok_or(GeometryError::PrimitiveLimitExceeded)?;
+        let faces = base_faces
+            .checked_add(product(perimeter, z)?)
+            .ok_or(GeometryError::PrimitiveLimitExceeded)?;
+        check_limit(faces)?;
+
+        // All remaining arithmetic is bounded by the checked face budget.
+        // Euler: V = F - perimeter/2 + 2 for this closed triangle/quad shell.
+        let mut points = Vec::new();
+        let mut loops = Vec::new();
+        reserve(&mut points, faces - perimeter / 2 + 2)?;
+        reserve(&mut loops, faces)?;
+        let xs = coordinates(self.width, x, Axis::X, true)?;
+        let ys = coordinates(self.length, y, Axis::Y, true)?;
+        let zs = coordinates(self.height, z, Axis::Z, false)?;
+        let base = |i, j| VertexIndex(j * (x + 1) + i);
+
+        // A complete XY grid exists only on the bottom surface.
+        for &py in &ys {
+            for &px in &xs {
+                points.push(pyramid_point(px, py, 0.0)?);
+            }
+        }
+        for j in 0..y {
+            for i in 0..x {
+                pyramid_face(
+                    &mut loops,
+                    &[base(i, j), base(i, j + 1), base(i + 1, j + 1), base(i + 1, j)],
+                )?;
+            }
+        }
+
+        // Trace the counterclockwise base boundary without repeating
+        // corners. Each upper ring has exactly the same ordering.
+        let mut boundary = Vec::new();
+        reserve(&mut boundary, perimeter)?;
+        for i in 0..x {
+            boundary.push(base(i, 0));
+        }
+        for j in 0..y {
+            boundary.push(base(x, j));
+        }
+        for i in (1..=x).rev() {
+            boundary.push(base(i, y));
+        }
+        for j in (1..=y).rev() {
+            boundary.push(base(0, j));
+        }
+
+        let mut lower = Vec::new();
+        reserve(&mut lower, perimeter)?;
+        lower.extend_from_slice(&boundary);
+        for (level, &pz) in zs.iter().enumerate().take(z).skip(1) {
+            // Derive every ring from the original base, not from the
+            // preceding ring, to avoid accumulating coordinate error.
+            let scale = (z - level) as f64 / z as f64;
+            let mut upper = Vec::new();
+            reserve(&mut upper, perimeter)?;
+            for &index in &boundary {
+                let p = points[index.0];
+                upper.push(VertexIndex(points.len()));
+                points.push(pyramid_point(p.x() * scale, p.y() * scale, pz)?);
+            }
+            for i in 0..perimeter {
+                let j = (i + 1) % perimeter;
+                pyramid_face(&mut loops, &[lower[i], lower[j], upper[j], upper[i]])?;
+            }
+            lower = upper;
+        }
+
+        // The last ring terminates in one apex, not a collapsed row of quads.
+        let apex = VertexIndex(points.len());
+        points.push(pyramid_point(0.0, 0.0, self.height)?);
+        for i in 0..perimeter {
+            pyramid_face(&mut loops, &[lower[i], lower[(i + 1) % perimeter], apex])?;
+        }
+        let mesh = Mesh::new(points, loops)?;
+        // Reuse the established numerical and geometric validation policy.
+        mesh.surface_area()?;
+        Ok(mesh)
+    }
+}
+
+fn pyramid_point(x: f64, y: f64, z: f64) -> GeometryResult<Vec3> {
+    Vec3::new(x, y, z).map_err(|_| GeometryError::PrimitiveCoordinateRange { axis: Axis::Z })
+}
+
+fn pyramid_face(faces: &mut Vec<Vec<VertexIndex>>, indices: &[VertexIndex]) -> GeometryResult<()> {
+    let mut face = Vec::new();
+    reserve(&mut face, indices.len())?;
+    face.extend_from_slice(indices);
+    faces.push(face);
+    Ok(())
+}

@@ -17,7 +17,7 @@ pub use topology::{Edge, EdgeKey, EdgeUse, Topology};
 
 pub use polygon::{FaceEvaluation, Triangle};
 
-pub use primitives::{Axis, BoxParams, PlaneParams, MAX_PRIMITIVE_FACES};
+pub use primitives::{Axis, BoxParams, PlaneParams, PyramidParams, MAX_PRIMITIVE_FACES};
 
 pub use revolution::{ConeParams, CylinderParams, RadiusEnd};
 

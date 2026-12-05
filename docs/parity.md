@@ -167,3 +167,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.03.F — Tube and Torus
 
 2.03.E accepted 58/58. Closed all-quad annular meshes with shared seams, segmented inner/outer tube walls and annular caps, and ring-torus cross sections; see [annular contracts](geometry-2.03-f.md). Local validation pending. No scene or UI integration, no verified reference parity.
+
+## Phase 2.03.G — Pyramid
+
+2.03.F accepted 63/63. Rectangular pyramid with independent axis subdivisions, shared base and lateral boundaries, and a single apex; see [pyramid contracts](geometry-2.03-g.md). Local validation pending. No scene or UI integration, no verified reference parity.

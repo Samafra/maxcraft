@@ -25,3 +25,7 @@ Check startup, four stable viewports, scene/layer explorer, real transforms/hist
 ## Next gate
 
 Add the remaining basic primitive generators (Pyramid and Teapot as separate increments; Teapot requires an original, explicitly documented patch model and evaluation contract), then audit primitive parameter semantics and begin scene attachment. Do not claim reference equivalence for unverified defaults or proprietary geometry.
+
+## Acceptance update
+
+User confirmed 63/63 checks. Cumulative accepted checklist: 2,641 (1,647 phase 1; 994 phase 2). Proceed to 2.03.G.
