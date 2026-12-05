@@ -6,7 +6,16 @@
 pub mod error;
 pub mod id;
 pub mod math;
+pub mod quaternion;
+pub mod matrix;
+pub mod transform;
+pub mod bounds;
 
 pub use error::{CoreError, CoreResult};
 pub use id::{Id, IdAllocator, LayerId, MaterialId, MeshId, NodeId, SceneId};
 pub use math::{Vec2, Vec3};
+
+pub use bounds::Bounds;
+pub use matrix::Matrix4;
+pub use quaternion::Quaternion;
+pub use transform::Transform;

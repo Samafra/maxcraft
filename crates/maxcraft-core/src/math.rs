@@ -7,7 +7,7 @@
 
 use crate::{CoreError, CoreResult};
 
-fn finite_input(value: f64) -> CoreResult<f64> {
+pub(crate) fn finite_input(value: f64) -> CoreResult<f64> {
     if value.is_finite() {
         Ok(value)
     } else {
@@ -15,7 +15,7 @@ fn finite_input(value: f64) -> CoreResult<f64> {
     }
 }
 
-fn finite_result(value: f64) -> CoreResult<f64> {
+pub(crate) fn finite_result(value: f64) -> CoreResult<f64> {
     if value.is_finite() {
         Ok(value)
     } else {
@@ -23,14 +23,14 @@ fn finite_result(value: f64) -> CoreResult<f64> {
     }
 }
 
-fn check_components<const N: usize>(values: [f64; N]) -> CoreResult<[f64; N]> {
+pub(crate) fn check_components<const N: usize>(values: [f64; N]) -> CoreResult<[f64; N]> {
     for value in values {
         finite_input(value)?;
     }
     Ok(values)
 }
 
-fn check_result<const N: usize>(values: [f64; N]) -> CoreResult<[f64; N]> {
+pub(crate) fn check_result<const N: usize>(values: [f64; N]) -> CoreResult<[f64; N]> {
     for value in values {
         finite_result(value)?;
     }
@@ -133,6 +133,7 @@ impl Vec3 {
     pub const X: Self = Self([1.0, 0.0, 0.0]);
     pub const Y: Self = Self([0.0, 1.0, 0.0]);
     pub const Z: Self = Self([0.0, 0.0, 1.0]);
+    pub const ONE: Self = Self([1.0, 1.0, 1.0]);
 
     pub fn new(x: f64, y: f64, z: f64) -> CoreResult<Self> {
         Self::from_array([x, y, z])

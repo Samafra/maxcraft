@@ -38,3 +38,7 @@ Cargo/rustc unavailable in the authoring environment; these commands have not be
 ## Next increments
 
 2.01.B: quaternion, matrix, transforms and bounds, with explicit coordinate and composition conventions. 2.01.C: typed command contracts and bounded transactional history with real headless tests. Only then integrate scene-domain behavior as needed. No claim that core, scene, geometry or renderer is complete.
+
+## Acceptance
+
+The user confirmed all 16 checks of 2.01.A (15 unit tests, one compile-fail doctest, core/workspace checks and Clippy, and eight UI regression checks). 1,663 cumulative checklist confirmations. Specific WASM verification was not explicitly confirmed. See [2.01.B](core-2.01-b.md).
