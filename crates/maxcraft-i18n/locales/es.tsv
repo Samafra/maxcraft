@@ -1490,3 +1490,22 @@ Collapse branch	Contraer rama
 Selected scene nodes	Nodos de escena seleccionados
 Node identity	Identificador del nodo
 Scene node name	Nombre del nodo de escena
+Search layers and nodes	Buscar capas y nodos
+Scene layer count	Número de capas de escena
+Layer members	Miembros de la capa
+No matching scene layers	No hay capas de escena coincidentes
+No nodes in this layer	No hay nodos en esta capa
+Default layer	Capa predeterminada
+Default layer name is protected	El nombre de la capa predeterminada está protegido
+Only empty non-current non-default layers can be deleted	Solo se pueden eliminar capas vacías que no sean la activa ni la predeterminada
+Confirm layer deletion	Confirmar eliminación de capa
+Delete this empty layer?	¿Eliminar esta capa vacía?
+Inspect layer	Inspeccionar capa
+Inspect in Scene Explorer	Inspeccionar en el explorador de escena
+Properties apply only with Apply	Las propiedades solo se guardan al pulsar Aplicar
+Inherit layer color	Heredar color de la capa
+Effective color	Color efectivo
+Effective properties	Propiedades efectivas
+Layer color	Color de la capa
+Individual properties	Propiedades individuales
+Assign layer	Asignar capa

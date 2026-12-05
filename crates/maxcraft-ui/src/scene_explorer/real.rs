@@ -17,6 +17,8 @@ pub(super) struct RealExplorer {
     name: String,
     kind: NodeKind,
     error: Option<HistoryError<SceneError>>,
+    properties: super::properties::NodeEditor,
+    scroll_to_properties: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -53,6 +55,20 @@ fn compare_rows(a: &SceneNodeRow<'_>, b: &SceneNodeRow<'_>, columns: &Columns, l
 }
 
 impl RealExplorer {
+    pub(super) fn focus_node(&mut self, id: NodeId) {
+        self.focused = Some(id);
+        self.error = None;
+        self.properties.reset();
+    }
+
+    pub(super) fn has_focus(&self, scene: &SceneAdapter) -> bool {
+        self.focused.is_some_and(|id| scene.state().node(id).is_some())
+    }
+
+    pub(super) fn request_properties(&mut self) {
+        self.scroll_to_properties = true;
+    }
+
     pub(super) fn filtering(&self, search: &str, filters: [bool; 7]) -> bool {
         !search.trim().is_empty() || self.empty_filter || filters.iter().any(|&v| v)
     }
@@ -128,9 +144,8 @@ impl RealExplorer {
             transform: Transform::IDENTITY,
         }) {
             Ok(SceneCommandOutcome::NodeCreated(id)) => {
-                self.focused = Some(id);
+                self.focus_node(id);
                 self.name.clear();
-                self.error = None;
             }
             Ok(_) => unreachable!("creation returns a node identity"),
             Err(error) => self.error = Some(error),
@@ -187,9 +202,8 @@ impl RealExplorer {
                         let text = if entry.matches { egui::RichText::new(row.name) } else { egui::RichText::new(row.name).weak() };
                         let response = cell.selectable_label(self.focused == Some(row.id), text)
                             .on_hover_text(format!("{}: {} · {}: {}", locale.text("Name"), row.name, locale.text("Node identity"), row.id.get()));
-                        if response.clicked() {
-                            self.focused = Some(row.id);
-                            self.error = None;
+                        if response.clicked() && self.focused != Some(row.id) {
+                            self.focus_node(row.id);
                         }
                     }
                     1 => { cell.label(node_kind_text(locale, row.kind)); }
@@ -257,6 +271,12 @@ impl RealExplorer {
         }
         ui.weak(format!("{}: {} · {}: {}", locale.text("Scene node count"), summary.node_count, locale.text("Selected scene nodes"), summary.selection_count));
         self.parent_ui(ui, locale, scene);
+        if let Some(id) = self.focused {
+            self.properties.show(ui, locale, scene, id, std::mem::take(&mut self.scroll_to_properties));
+        } else {
+            self.properties.reset();
+            self.scroll_to_properties = false;
+        }
         if let Some(error) = &self.error {
             ui.label(history_error_text(locale, error));
         }

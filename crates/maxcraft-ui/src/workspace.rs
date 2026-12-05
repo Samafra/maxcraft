@@ -408,7 +408,11 @@ impl Workspace {
 
     fn sample_operation_enabled(&self, label: &str) -> bool {
         let index = self.active_view;
-        if crate::viewport_operations::Tool::for_action(label).is_some() {
+        if !self.explorer.is_samples() && label == "Manage Layers" {
+            true
+        } else if !self.explorer.is_samples() && label == "Object Properties" {
+            self.explorer.has_real_focus(&self.scene_adapter)
+        } else if crate::viewport_operations::Tool::for_action(label).is_some() {
             self.views[index].display.enabled && self.views[index].selection.sample
                 && self.selection_samples[index].has_selection()
         } else if crate::sample_objects::Objects::managed(label) {
@@ -418,6 +422,24 @@ impl Workspace {
 
     fn dispatch(&mut self, label: &'static str) {
         if self.operations.is_open() || self.object_dialog.is_some() { return; }
+        // In the real explorer, route these actions to the real inspectors.
+        // Other legacy operations keep their existing sample dispatch.
+        if !self.explorer.is_samples() && matches!(label, "Manage Layers" | "Object Properties") {
+            if self.sample_operation_enabled(label) && !self.type_in.is_open() && !self.dialogs.is_open()
+                && !self.viewport_configuration.is_open() && !self.profile_manager_open {
+                self.scene = true;
+                if label == "Manage Layers" {
+                    self.explorer.show_layers();
+                } else {
+                    self.explorer.show_real_properties();
+                }
+                self.pending_action = None;
+                self.navigation_mode = Mode::None;
+                self.region_start = None;
+                self.wheel_open = false;
+            }
+            return;
+        }
         if crate::sample_objects::Objects::managed(label) {
             let index=self.active_view;
             if self.sample_operation_enabled(label) && !self.type_in.is_open() && !self.dialogs.is_open()
@@ -2076,6 +2098,20 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn real_manage_layers_dispatch_does_not_require_or_open_a_sample() {
+        let mut workspace = Workspace::initial();
+        workspace.scene = false;
+        assert!(workspace.sample_operation_enabled("Manage Layers"));
+        assert!(!workspace.sample_operation_enabled("Object Properties"));
+        let before = workspace.scene_adapter().state().clone();
+        workspace.dispatch("Manage Layers");
+        assert!(workspace.scene);
+        assert!(!workspace.explorer.is_samples());
+        assert!(workspace.object_dialog.is_none());
+        assert_eq!(workspace.scene_adapter().state(), &before);
+    }
 
     #[test]
     fn lateral_explorer_scrolls_full_content_in_short_panels() {

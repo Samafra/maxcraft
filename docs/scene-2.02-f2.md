@@ -26,3 +26,7 @@ cargo run --locked
 ```
 
 Local test: in Real scene create Parent (Empty), Child (Geometry), Camera (Camera), inspect Child and choose Parent, inspect Parent and attempt Child as parent (rejected). Test search, category filters, expand/collapse, sort, read-only properties, switch source, switch layout and language. No rendered object should appear in viewport merely because a metadata node was created. Platform and exact visual certification remain deferred. Next F.3: real Layer Explorer and property editing.
+
+## Acceptance
+
+User confirmed 66/66 initial checks and 8/8 corrective checks for bounded lateral scrolling (commit 236a349726b2655adda873adc62941a08a400b97). Cumulative checklist confirmations: 1,907. See [F.3](scene-2.02-f3.md).

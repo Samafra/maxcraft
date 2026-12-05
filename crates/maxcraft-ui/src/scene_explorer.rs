@@ -1,5 +1,7 @@
 //! Real scene hierarchy and explicitly separate legacy viewport samples.
 mod real;
+mod layers;
+mod properties;
 use crate::SceneAdapter;
 use eframe::egui::{self, Vec2};
 use maxcraft_i18n::Locale;
@@ -106,6 +108,8 @@ pub(crate) struct Explorer {
     // Default to the real document. Sample layer mode remains separate.
     samples: bool,
     real: real::RealExplorer,
+    real_layers: layers::LayerExplorer,
+    real_by_layer: bool,
     by_layer: bool,
     search: String,
     filters: [bool; 7],
@@ -120,14 +124,35 @@ impl Explorer {
         self.columns.search_properties = false;
     }
 
+    pub(crate) fn is_samples(&self) -> bool {
+        self.samples
+    }
+
+    fn layer_mode(&self) -> bool {
+        if self.samples { self.by_layer } else { self.real_by_layer }
+    }
+
     pub(crate) fn show_layers(&mut self) {
-        self.samples = true;
-        self.by_layer = true;
+        if self.samples {
+            self.by_layer = true;
+        } else {
+            self.real_by_layer = true;
+        }
+    }
+
+    pub(crate) fn has_real_focus(&self, scene: &SceneAdapter) -> bool {
+        self.real.has_focus(scene)
+    }
+
+    pub(crate) fn show_real_properties(&mut self) {
+        self.samples = false;
+        self.real_by_layer = false;
+        self.real.request_properties();
     }
 
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, maximized: &mut bool, sample: Option<&mut crate::viewport_selection::Sample>, filter:usize, scene: &mut SceneAdapter) -> bool {
         let mut manage=false;
-        ui.heading(locale.text(if self.samples && self.by_layer { "Layer Explorer" } else { "Scene Explorer" }));
+        ui.heading(locale.text(if self.layer_mode() { "Layer Explorer" } else { "Scene Explorer" }));
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.samples, false, locale.text("Real scene"));
@@ -135,10 +160,10 @@ impl Explorer {
         });
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
-            if crate::icons::button(ui, "Hierarchy", locale.text("Sort by Hierarchy"), !self.samples || !self.by_layer, Vec2::splat(theme::EXPLORER_BUTTON_SIZE)).clicked() {
-                self.by_layer = false;
+            if crate::icons::button(ui, "Hierarchy", locale.text("Sort by Hierarchy"), !self.layer_mode(), Vec2::splat(theme::EXPLORER_BUTTON_SIZE)).clicked() {
+                if self.samples { self.by_layer = false; } else { self.real_by_layer = false; }
             }
-            if crate::icons::button(ui, "Layers", locale.text("Sample layers"), self.samples && self.by_layer, Vec2::splat(theme::EXPLORER_BUTTON_SIZE)).clicked() {
+            if crate::icons::button(ui, "Layers", locale.text(if self.samples { "Sample layers" } else { "Sort by Layer" }), self.layer_mode(), Vec2::splat(theme::EXPLORER_BUTTON_SIZE)).clicked() {
                 self.show_layers();
             }
             if crate::icons::button(ui, "Clear Search", locale.text("Clear Search"), false, Vec2::splat(theme::EXPLORER_BUTTON_SIZE)).clicked() {
@@ -146,49 +171,60 @@ impl Explorer {
             }
         });
         let width = (ui.available_width() - theme::NAME_FIELD_PADDING).max(0.0);
-        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(locale.text("Search Objects")).desired_width(width).clip_text(true));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
-            for (index, key) in crate::menus::CATEGORIES.iter().copied().enumerate() {
-                if crate::icons::button(ui, key, locale.text(key), self.filters[index], Vec2::splat(theme::EXPLORER_BUTTON_SIZE)).clicked() {
-                    self.filters[index] = !self.filters[index];
+        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(locale.text(if !self.samples && self.real_by_layer { "Search layers and nodes" } else { "Search Objects" })).desired_width(width).clip_text(true));
+        // The real layer list has its own search and inspector. Category
+        // filters and hierarchy columns belong to the node tree.
+        if self.samples || !self.real_by_layer {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::ICON_GAP;
+                for (index, key) in crate::menus::CATEGORIES.iter().copied().enumerate() {
+                    if crate::icons::button(ui, key, locale.text(key), self.filters[index], Vec2::splat(theme::EXPLORER_BUTTON_SIZE)).clicked() {
+                        self.filters[index] = !self.filters[index];
+                    }
                 }
+                if !self.samples {
+                    ui.toggle_value(&mut self.real.empty_filter, locale.text("Empty node"));
+                }
+            });
+            // Reset the search and category filters independently of scene data.
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(locale.text("Show All Categories")).clicked() {
+                    self.filters = [false; 7];
+                    self.real.empty_filter = false;
+                }
+                if ui.button(locale.text("Reset Explorer Filters")).clicked() {
+                    self.reset_filters();
+                }
+            });
+            if self.samples && self.by_layer {
+                manage=ui.add_enabled(sample.is_some(),egui::Button::new(locale.text("Manage Layers"))).clicked();
             }
-            if !self.samples {
-                ui.toggle_value(&mut self.real.empty_filter, locale.text("Empty node"));
-            }
-        });
-        // Reset the search and category filters independently of scene data.
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(locale.text("Show All Categories")).clicked() {
-                self.filters = [false; 7];
-                self.real.empty_filter = false;
-            }
-            if ui.button(locale.text("Reset Explorer Filters")).clicked() {
-                self.reset_filters();
-            }
-        });
-        if self.samples && self.by_layer {
-            manage=ui.add_enabled(sample.is_some(),egui::Button::new(locale.text("Manage Layers"))).clicked();
+            ui.horizontal_wrapped(|ui| {
+                self.columns.customize(ui, locale);
+                ui.checkbox(&mut self.columns.search_properties, locale.text("Search properties"));
+                if !self.samples {
+                    let filtering = self.real.filtering(&self.search, self.filters);
+                    if ui.add_enabled(!filtering, egui::Button::new(locale.text("Expand All"))).clicked() {
+                        self.real.expand_all();
+                    }
+                    if ui.add_enabled(!filtering, egui::Button::new(locale.text("Collapse All"))).clicked() {
+                        self.real.collapse_all(scene.state());
+                    }
+                } else if !self.by_layer {
+                    if ui.button(locale.text("Expand All")).clicked() { self.columns.collapsed = 0; }
+                    if ui.button(locale.text("Collapse All")).clicked() { self.columns.collapsed = u64::MAX; }
+                }
+            });
+        } else if ui.button(locale.text("Reset Explorer Filters")).clicked() {
+            self.reset_filters();
         }
-        ui.horizontal_wrapped(|ui| {
-            self.columns.customize(ui, locale);
-            ui.checkbox(&mut self.columns.search_properties, locale.text("Search properties"));
-            if !self.samples {
-                let filtering = self.real.filtering(&self.search, self.filters);
-                if ui.add_enabled(!filtering, egui::Button::new(locale.text("Expand All"))).clicked() {
-                    self.real.expand_all();
-                }
-                if ui.add_enabled(!filtering, egui::Button::new(locale.text("Collapse All"))).clicked() {
-                    self.real.collapse_all(scene.state());
-                }
-            } else if !self.by_layer {
-                if ui.button(locale.text("Expand All")).clicked() { self.columns.collapsed = 0; }
-                if ui.button(locale.text("Collapse All")).clicked() { self.columns.collapsed = u64::MAX; }
-            }
-        });
         ui.separator();
-        if !self.samples {
+        if !self.samples && self.real_by_layer {
+            if let Some(id) = self.real_layers.show(ui, locale, scene, &self.search) {
+                self.real.focus_node(id);
+                self.show_real_properties();
+            }
+        } else if !self.samples {
             self.real.show(ui, locale, scene, &mut self.columns, (&self.search, self.filters));
         } else if let Some(sample)=sample{
             ui.weak(locale.text("Sample operations only; no scene objects."));
@@ -237,9 +273,37 @@ mod tests {
         let mut explorer = Explorer::default();
         assert!(!explorer.samples);
         explorer.show_layers();
+        assert!(!explorer.samples && explorer.real_by_layer);
+        explorer.samples = true;
+        explorer.show_layers();
         assert!(explorer.samples && explorer.by_layer);
         explorer.reset_filters();
         assert!(explorer.samples && explorer.by_layer);
+        explorer.samples = false;
+        assert!(explorer.layer_mode());
+    }
+
+    #[test]
+    fn real_property_focus_is_independent_of_sample_mode_and_selection() {
+        use maxcraft_core::Transform;
+        use maxcraft_scene::{NodeKind, SceneCommand, SceneCommandOutcome};
+        let mut scene = SceneAdapter::initial();
+        let SceneCommandOutcome::NodeCreated(id) = scene.execute(SceneCommand::CreateNode {
+            name: "Real node", kind: NodeKind::Geometry, transform: Transform::IDENTITY,
+        }).unwrap() else { panic!("expected node"); };
+        let mut explorer = Explorer::default();
+        assert!(!explorer.has_real_focus(&scene));
+        explorer.real.focus_node(id);
+        explorer.show_layers();
+        assert!(explorer.layer_mode());
+        explorer.samples = true;
+        explorer.show_layers();
+        explorer.show_real_properties();
+        assert!(!explorer.is_samples() && !explorer.layer_mode());
+        assert!(explorer.has_real_focus(&scene));
+        assert_eq!(scene.summary().selection_count, 0);
+        scene.execute(SceneCommand::RemoveNode { id }).unwrap();
+        assert!(!explorer.has_real_focus(&scene));
     }
 
     #[test]

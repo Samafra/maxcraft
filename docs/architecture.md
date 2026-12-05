@@ -3,7 +3,7 @@
 ## Current Cargo workspace
 
 - Root maxcraft: native/web entry points and runtime setup.
-- maxcraft-ui: workspace, command catalog and UI interaction; depends on theme, i18n, core and scene. Phase 2.02.F.1 adds a workspace-owned scene adapter; F.2 connects Scene Explorer to real nodes with a separate sample mode.
+- maxcraft-ui: workspace, command catalog and UI interaction; depends on theme, i18n, core and scene. Phase 2.02.F.1 adds a workspace-owned scene adapter; F.2 connects Scene Explorer to real nodes with a separate sample mode; F.3 connects real layer management and object property drafts.
 - maxcraft-theme: centralized provisional colors, visual sizes and egui configuration; no engine dependency.
 - maxcraft-i18n: dependency-free UTF-8 catalog, locale selection and English fallback.
 
@@ -16,7 +16,7 @@
 | Crate | Responsibility |
 |---|---|
 | maxcraft-core | Initial IDs, checked math, transforms, bounds, commands and transactional history implemented in A/B/C; integrated with scene commands in 2.02.E |
-| maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, real Scene Explorer in F.2; other control migration pending |
+| maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, real Scene Explorer in F.2, layers and property editing in F.3; other control migration pending |
 | maxcraft-geometry | Meshes, splines, primitives, topology, modeling |
 | maxcraft-modifiers | Non-destructive modifier stack |
 | maxcraft-viewport | Cameras, picking, navigation, interactive GPU rendering |
@@ -50,3 +50,5 @@ See [phase 1 final audit](phase-1-final-audit.md) for the current gate, outstand
 See [scene adapter and integration plan](scene-2.02-f1.md). One in-memory functional scene per Workspace; no dependency from engines back to UI, no automatic conversion of preview samples.
 
 See [real Scene Explorer](scene-2.02-f2.md) for the hierarchy presentation and limited node creation/reparenting UI.
+
+See [real layers and properties](scene-2.02-f3.md) for layer membership, RGB8 inheritance and explicit transactional drafts.
