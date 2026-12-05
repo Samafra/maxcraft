@@ -34,3 +34,7 @@ Cargo/rustc unavailable in authoring environment. No compiler, tests, Clippy, ru
 ## Integration roadmap
 
 F.1 adapter (this increment); F.2 Scene Explorer and hierarchy; F.3 Layer Explorer and properties; F.4 selection, filters, lock and named sets; F.5 transforms, Link/Unlink and Undo/Redo; F.6 cross-component synchronization, localization and integration audit. Subsequent control migration must explicitly distinguish functional scene from preview UI, not fabricate 3D geometry or claim parity.
+
+## Acceptance
+
+The user confirmed 32/32 checks for 2.02.F.1, including 15 adapter/workspace tests, 162 engine tests, workspace checks, Clippy, locked dependencies and UI regressions. Cumulative checklist confirmations: 1,833. See [2.02.F.2](scene-2.02-f2.md).

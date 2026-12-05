@@ -2,9 +2,9 @@
 
 Independent cross-platform 3D creation application written in Rust, targeting workflow parity with Autodesk 3ds Max. Not affiliated with Autodesk.
 
-## Status: 0.1.0 — approved UI prototype; phase 2.02.F.1 scene adapter
+## Status: 0.1.0 — approved UI prototype; phase 2.02.F.2 real Scene Explorer
 
-Dark workspace with a menu subset, toolbar, panel docking and layout persistence, drawn viewport previews, timeline counter, session settings and editor drafts, and relative interface scaling. The initial independent core library provides typed IDs, checked vector math, rotations, matrices, transforms, bounds and transactional command history; the initial scene library provides an independent in-memory document, node registry, parent-child hierarchy, world transforms, layers, resolved object properties, selection, named sets and transactional scene commands. The workspace now owns a functional scene session through a typed adapter; existing preview controls remain separate until migrated. No geometry evaluation, 3D renderer or scene file operations yet. The grids are 2D previews. See [phase 1 final audit](docs/phase-1-final-audit.md) and [parity inventory](docs/parity.md).
+Dark workspace with a menu subset, toolbar, panel docking and layout persistence, drawn viewport previews, timeline counter, session settings and editor drafts, and relative interface scaling. The initial independent core library provides typed IDs, checked vector math, rotations, matrices, transforms, bounds and transactional command history; the initial scene library provides an independent in-memory document, node registry, parent-child hierarchy, world transforms, layers, resolved object properties, selection, named sets and transactional scene commands. The workspace now owns a functional scene session through a typed adapter; Scene Explorer can inspect, create metadata nodes and change their parent in the real document; legacy samples remain explicitly separate. No geometry evaluation, 3D renderer or scene file operations yet. The grids are 2D previews. See [phase 1 final audit](docs/phase-1-final-audit.md) and [parity inventory](docs/parity.md).
 
 ## Architecture and languages
 

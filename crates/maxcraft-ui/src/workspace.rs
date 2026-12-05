@@ -777,7 +777,7 @@ impl Workspace {
         let filter=self.toolbar.selection_tools().filter;
         let sample=active.then_some(&mut self.selection_samples[index]);
         let enabled=self.object_dialog.is_none() && !self.operations.is_open() && !self.type_in.is_open();
-        let manage=ui.add_enabled_ui(enabled,|ui|self.explorer.show(ui,locale,&mut self.maximized,sample,filter)).inner;
+        let manage=ui.add_enabled_ui(enabled,|ui|self.explorer.show(ui,locale,&mut self.maximized,sample,filter,&mut self.scene_adapter)).inner;
         if manage {self.dispatch("Manage Layers");}
     }
 

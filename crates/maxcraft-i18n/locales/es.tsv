@@ -1474,3 +1474,19 @@ Invalid interpolation	Interpolación no válida
 Empty scene transaction	Transacción de escena vacía
 Scene command rejected	Comando de escena rechazado
 Operation number	Número de operación
+Real scene	Escena real
+2D samples	Muestras 2D
+Sample layers	Capas de muestra
+No active 2D sample	No hay una muestra 2D activa
+Scene nodes (metadata only; no geometry)	Nodos de escena (solo metadatos; sin geometría)
+Create scene node	Crear nodo de escena
+Inspect node (not scene selection)	Inspeccionar nodo (no es selección de escena)
+No matching scene nodes	No hay nodos de escena coincidentes
+Scene node count	Número de nodos de escena
+Parent changes apply immediately	Los cambios de padre se aplican inmediatamente
+Root node (no parent)	Nodo raíz (sin padre)
+Expand branch	Expandir rama
+Collapse branch	Contraer rama
+Selected scene nodes	Nodos de escena seleccionados
+Node identity	Identificador del nodo
+Scene node name	Nombre del nodo de escena
