@@ -11,13 +11,15 @@
 
 - maxcraft-scene: in-memory document, nodes, hierarchy, layers, selection and transactional commands (2.02.A/B/C/D/E), depends only on core. See [scene contracts](scene-2.02-a.md), [hierarchy](scene-2.02-b.md), [layers](scene-2.02-c.md) and [selection](scene-2.02-d.md) and [scene history](scene-2.02-e.md).
 
-## Engine crates (core foundation accepted; scene started)
+- maxcraft-geometry: independent polygon mesh foundation and deterministic topology diagnostics (2.03.A); depends only on core. See [mesh contracts](geometry-2.03-a.md).
+
+## Engine crates (core and initial scene accepted; geometry started)
 
 | Crate | Responsibility |
 |---|---|
 | maxcraft-core | Initial IDs, checked math, transforms, bounds, commands and transactional history implemented in A/B/C; integrated with scene commands in 2.02.E |
-| maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, real Scene Explorer in F.2, layers and property editing in F.3, selection in F.4, numeric local transforms and real history in F.5; cross-component integration audit in F.6 (local acceptance pending) |
-| maxcraft-geometry | Meshes, splines, primitives, topology, modeling |
+| maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, real Scene Explorer in F.2, layers and property editing in F.3, selection in F.4, numeric local transforms and real history in F.5; cross-component integration audit in F.6 (118 user-confirmed checks) |
+| maxcraft-geometry | Validated polygon meshes, bounds and edge incidence (2.03.A; local acceptance pending); splines, primitives and modeling pending |
 | maxcraft-modifiers | Non-destructive modifier stack |
 | maxcraft-viewport | Cameras, picking, navigation, interactive GPU rendering |
 | maxcraft-materials | Materials, node graphs, maps and UV data |
@@ -43,7 +45,7 @@ Run local checks with cargo fmt --all -- --check, cargo check --workspace, cargo
 
 ## Integrated UI audit gate
 
-See [phase 1 final audit](phase-1-final-audit.md) for the current gate, outstanding UI and platform checks, and engine-dependent boundaries. The [integrated UI audit](integrated-ui-audit.md) is historical. The audit is historical. The initial core plan is accepted; maxcraft-scene development has started. The remaining eleven engine/service crates are not implemented.
+See [phase 1 final audit](phase-1-final-audit.md) for the current gate, outstanding UI and platform checks, and engine-dependent boundaries. The [integrated UI audit](integrated-ui-audit.md) is historical. The audit is historical. The initial core plan is accepted; maxcraft-scene development has started. The geometry foundation has started; the remaining ten engine/service crates are not implemented.
 
 ## Scene integration
 

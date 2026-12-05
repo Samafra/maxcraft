@@ -143,3 +143,7 @@ The earlier entries are historical and do not describe the latest acceptance sta
 ## Phase 2.02 — scene integration audit
 
 The historical phase-1 rows above are not current functional claims. F.1–F.5 have user-confirmed local acceptance (32, 66+8, 84, 99, 101 checks). F.6 source audit and fixes are ready for local validation; see [scene integration audit](scene-2.02-f6.md). Real metadata nodes, hierarchy, layers, selection, sets, numeric local transforms and transactional history are implemented. Exact 3ds Max parity, full command migration, geometry, picking, world/pivot transforms, persistence, platform builds and rendering remain unverified or pending. No proprietary assets or Actions.
+
+## Phase 2.03.A — geometry foundation
+
+F.6 accepted by the user (118/118 manual checks). Independent validated polygon meshes and edge incidence diagnostics are implemented in source; see [geometry contracts](geometry-2.03-a.md). Local validation pending. No scene mesh attachment, picking, render integration, primitive generation or exact parity claim.

@@ -34,3 +34,7 @@ cargo run --locked
 ## Remaining boundaries and next gate
 
 Real metadata nodes do not contain meshes or actual lights/cameras. Real bulk hide/freeze, isolate, group, clone/delete tools, geometry creation, modifier stack, picking/gizmos, advanced references/pivots, animation, materials, render, file persistence, scripting and automation are not claimed migrated. Per-node/layer properties and engine-level commands are functional. Existing UI previews remain available explicitly in 2D samples. The exact visual reference and unavailable-platform checks were deferred by the user, not passed. After F.6 acceptance, start 2.03.A maxcraft-geometry: define independent validated mesh data structures and topology contracts, with headless tests and no fabricated render integration.
+
+## Acceptance update — 2026-12-05
+
+User confirmed 118/118 checks. Accepted checklist total: 2,309 (1,647 phase 1; 662 phase 2). Exact reference and unavailable-platform checks remain deferred. Proceed to 2.03.A.

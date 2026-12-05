@@ -1237,6 +1237,13 @@ name = "maxcraft-core"
 version = "0.1.0"
 
 [[package]]
+name = "maxcraft-geometry"
+version = "0.1.0"
+dependencies = [
+ "maxcraft-core",
+]
+
+[[package]]
 name = "maxcraft-i18n"
 version = "0.1.0"
 
