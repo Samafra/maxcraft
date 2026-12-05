@@ -31,3 +31,7 @@ Check previous real Create/Modify, Undo/Redo, sample isolation, stable quad view
 ## Next gate
 
 2.05.B: scene traversal and projection of real visible nodes into Quad View with per-view camera state, layer visibility and selected/frozen appearance; retain explicit 2D sample mode. Follow with camera navigation and picking. GPU rendering and reference parity are separate gates.
+
+## Acceptance update
+
+User confirmed 64/64 checks at correction commit 4653f3a7f49a. Cumulative accepted checklist: 3,002 (1,647 phase 1; 1,355 phase 2). All 42 viewport tests accepted. Proceed to 2.05.B.

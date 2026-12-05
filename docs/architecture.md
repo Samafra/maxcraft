@@ -21,7 +21,7 @@
 | maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, real Scene Explorer in F.2, layers and property editing in F.3, selection in F.4, numeric local transforms and real history in F.5; cross-component integration audit in F.6 (118 user-confirmed checks); optional evaluated primitive payload and history integration (2.04.A; 52 accepted checks); real Create/Modify adapter and forms (2.04.B; 93 accepted checks) |
 | maxcraft-geometry | Validated polygon meshes, bounds and edge incidence (2.03.A; 42 accepted checks), polygon evaluation and triangulation (2.03.B; 54 accepted checks), Box and Plane generators (2.03.C; 55 accepted checks), Cylinder and Cone generators (2.03.D; 60 accepted checks), Sphere and GeoSphere generators (2.03.E; 58 accepted checks), Tube and Torus generators (2.03.F; 63 accepted checks), Pyramid generator (2.03.G; 51 accepted checks), original Teapot generator (2.03.H; 52 accepted checks), unified primitive contract (2.03.I; 49 accepted checks); parameter parity, other primitives, splines and modeling pending |
 | maxcraft-modifiers | Non-destructive modifier stack |
-| maxcraft-viewport | CPU camera/projection, unprojection, homogeneous clipping and mesh wireframe extraction (2.05.A; local acceptance pending); picking, navigation, UI integration and interactive GPU rendering pending |
+| maxcraft-viewport | CPU camera/projection, unprojection, homogeneous clipping and mesh wireframe extraction (2.05.A; 64 accepted checks); real scene wireframe adapter and viewport integration (2.05.B; local acceptance pending); picking, full navigation and interactive GPU rendering pending |
 | maxcraft-materials | Materials, node graphs, maps and UV data |
 | maxcraft-render | Offline rendering, lighting, image output |
 | maxcraft-animation | Tracks, keyframes, controllers, rigging, IK |
@@ -61,4 +61,4 @@ See [real transforms and history](scene-2.02-f5.md) for numeric XYZ entry, group
 
 See [scene integration audit and contracts](scene-2.02-f6.md) for verified source boundaries, known limitations and the next geometry gate.
 
-See [viewport camera and projection contracts](viewport-2.05-a.md). The viewport crate depends only on core and geometry; scene traversal and UI integration are later gates.
+See [viewport camera and projection contracts](viewport-2.05-a.md). The viewport crate depends only on core and geometry; real scene traversal and drawing are in a read-only UI adapter (2.05.B). See [wireframe integration](viewport-2.05-b.md).

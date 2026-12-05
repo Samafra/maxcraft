@@ -191,3 +191,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.05.A — Viewport camera and projection foundation
 
 2.04.B accepted 93/93. Independent CPU camera and projection matrices, screen depth, unprojection/rays, homogeneous six-plane segment clipping and deterministic unique polygon wireframes. No actual viewport rendering or visual parity claim. See [viewport contracts](viewport-2.05-a.md). Local validation pending.
+
+## Phase 2.05.B — Real scene wireframe in Quad View
+
+2.05.A accepted 64/64 after formatting correction. All eight view orientations project actual mesh polygon edges and world transforms; effective layer/node visibility, geometry filter, color, frozen/selected display and Undo/Redo. Real mode reports Wireframe only; sample styling remains separate. Initial pose mapping and real world grid, no picking, depth buffer, exact reference camera, full scene fit or GPU rendering. See [contracts](viewport-2.05-b.md). Local validation pending.

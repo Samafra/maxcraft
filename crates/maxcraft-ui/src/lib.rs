@@ -44,6 +44,7 @@ mod viewport_tools;
 mod viewport_display;
 mod viewport_images;
 mod viewport_preview;
+mod real_viewport;
 mod viewport_navigation;
 mod viewport_layout;
 mod workspace;

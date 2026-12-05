@@ -7,6 +7,7 @@ pub const INACTIVE_WIDGET: Color32 = Color32::from_gray(72);
 pub const SELECTION: Color32 = Color32::from_rgb(65, 105, 140);
 pub const VIEW_PERSPECTIVE: Color32 = Color32::from_gray(42);
 pub const VIEW_ORTHOGRAPHIC: Color32 = Color32::from_gray(49);
+pub const REAL_FROZEN_WIRE: Color32 = Color32::from_gray(128);
 pub const GRID: Color32 = Color32::from_gray(69);
 pub const ACTIVE_BORDER: Color32 = Color32::from_rgb(220, 184, 70);
 pub const INACTIVE_BORDER: Color32 = Color32::from_gray(22);

@@ -1273,6 +1273,7 @@ dependencies = [
  "maxcraft-i18n",
  "maxcraft-scene",
  "maxcraft-theme",
+ "maxcraft-viewport",
  "web-sys",
 ]
 

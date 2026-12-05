@@ -1577,3 +1577,9 @@ Major Radius	Radio principal
 Minor Radius	Radio secundario
 Major Segments	Segmentos principales
 Minor Segments	Segmentos secundarios
+Real scene supports wireframe only	La escena real solo admite estructura alámbrica
+Real geometry; wireframe in viewports	Geometría real; estructura alámbrica en los visores
+Real viewport camera error	Error de cámara del visor real
+Viewport projection failures	Errores de proyección
+Viewport budget omissions	Objetos omitidos por límite
+Grid projection failed	Error de proyección de rejilla

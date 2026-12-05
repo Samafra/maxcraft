@@ -1310,16 +1310,22 @@ impl Workspace {
             }
         });
         if preset.response.clicked() { self.active_view = index; }
-        let shading = ui.menu_button(label(self.views[index].shading), |ui| {
+        let samples = self.explorer.is_samples();
+        let shading_key = if samples { self.views[index].shading } else { "Wireframe" };
+        let shading = ui.menu_button(label(shading_key), |ui| {
             self.active_view = index;
             let view = &mut self.views[index];
-            crate::viewport_styles::style_menu(ui, locale, &mut view.shading);
-            ui.separator();
-            ui.menu_button(locale.text("Lighting and Shadows"), |ui| view.visual.lighting_ui(ui, locale));
-            ui.menu_button(locale.text("Materials"), |ui| view.visual.surface_ui(ui, locale));
+            if samples {
+                crate::viewport_styles::style_menu(ui, locale, &mut view.shading);
+                ui.separator();
+                ui.menu_button(locale.text("Lighting and Shadows"), |ui| view.visual.lighting_ui(ui, locale));
+                ui.menu_button(locale.text("Materials"), |ui| view.visual.surface_ui(ui, locale));
+                ui.checkbox(&mut view.visual.show_sample, locale.text("Show Style Sample"));
+            } else {
+                ui.weak(locale.text("Real scene supports wireframe only"));
+            }
             ui.menu_button(locale.text("Display Filters"), |ui| view.visual.filters_ui(ui, locale));
-            ui.checkbox(&mut view.visual.show_sample, locale.text("Show Style Sample"));
-            if ui.button(locale.text("Visual Style")).clicked() {
+            if samples && ui.button(locale.text("Visual Style")).clicked() {
                 self.dispatch("Visual Style");
                 ui.close_menu();
             }
@@ -1420,10 +1426,14 @@ impl Workspace {
                 self.viewport_images.paint(ui.ctx(), &painter, rect, id, (display.image_fit, screen), locale);
             }
         }
-        if enabled && self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
+        if enabled && !self.explorer.is_samples() {
+            crate::real_viewport::paint(&painter, rect, locale, self.views[index],
+                self.scene_adapter.state(), grid_settings);
+        }
+        if enabled && self.explorer.is_samples() && self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
             crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), preview_pose, display.grid_color(), (grid_settings,reference));
         }
-        if enabled && self.views[index].visual.show_sample && (!self.explorer.is_samples() || !self.views[index].selection.sample) {
+        if enabled && self.explorer.is_samples() && self.views[index].visual.show_sample && !self.views[index].selection.sample {
             crate::viewport_styles::viewport_sample(&painter, rect, locale, self.views[index].shading, self.views[index].visual);
         }
         // The visibility preference is retained, but sample geometry is only
