@@ -9,6 +9,9 @@ pub enum SceneError {
     NodeNotFound(NodeId),
     DuplicateNode(NodeId),
     Identity(CoreError),
+    Math(CoreError),
+    HierarchyCycle(NodeId),
+    NodeHasChildren(NodeId),
 }
 
 pub type SceneResult<T> = Result<T, SceneError>;
@@ -19,7 +22,9 @@ impl SceneError {
             Self::InvalidName => "scene.invalid_name",
             Self::NodeNotFound(_) => "scene.node_not_found",
             Self::DuplicateNode(_) => "scene.duplicate_node",
-            Self::Identity(error) => error.code(),
+            Self::Identity(error) | Self::Math(error) => error.code(),
+            Self::HierarchyCycle(_) => "scene.hierarchy_cycle",
+            Self::NodeHasChildren(_) => "scene.node_has_children",
         }
     }
 }
@@ -33,7 +38,7 @@ impl From<CoreError> for SceneError {
 impl fmt::Display for SceneError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NodeNotFound(id) | Self::DuplicateNode(id) => {
+            Self::NodeNotFound(id) | Self::DuplicateNode(id) | Self::HierarchyCycle(id) | Self::NodeHasChildren(id) => {
                 write!(formatter, "{}: {}", self.code(), id.get())
             }
             _ => formatter.write_str(self.code()),
@@ -44,7 +49,7 @@ impl fmt::Display for SceneError {
 impl std::error::Error for SceneError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Identity(error) => Some(error),
+            Self::Identity(error) | Self::Math(error) => Some(error),
             _ => None,
         }
     }

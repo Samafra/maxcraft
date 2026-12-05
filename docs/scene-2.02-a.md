@@ -31,3 +31,7 @@ cargo fmt -p maxcraft-scene -- --check
 Cargo/rustc unavailable in authoring environment; no tests or compiler checks executed here. Lockfile change adds only the local scene package and dependency on the existing local Core package; not regenerated with Cargo. Validate --locked locally. No UI, external dependencies, theme, translations, storage or GitHub Actions changes.
 
 Next: 2.02.B hierarchy, cycle prevention and local/world transforms, then layers, selection, commands and UI integration as separate increments.
+
+## Acceptance
+
+The user confirmed 18/18 checks for 2.02.A, including all 19 scene tests and 58 Core tests, workspace checks, Clippy, locked dependency validation and UI regressions. Cumulative checklist confirmations: 1,719. Specific WASM verification remains unconfirmed. See [2.02.B](scene-2.02-b.md).

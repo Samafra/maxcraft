@@ -61,13 +61,14 @@ impl NodeKind {
 }
 
 /// Read-only public view of one node. Only the owning scene can edit it.
-/// No parent or layer is defined in this increment; all nodes are roots.
+/// Parent is optional; the local transform is relative to that parent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     id: NodeId,
     name: String,
     kind: NodeKind,
     local_transform: Transform,
+    parent: Option<NodeId>,
 }
 
 impl Node {
@@ -82,6 +83,7 @@ impl Node {
             name,
             kind,
             local_transform,
+            parent: None,
         }
     }
 
@@ -99,6 +101,15 @@ impl Node {
 
     pub const fn local_transform(&self) -> Transform {
         self.local_transform
+    }
+
+    /// None denotes a root node, not an artificial root entity.
+    pub const fn parent(&self) -> Option<NodeId> {
+        self.parent
+    }
+
+    pub(crate) fn set_parent(&mut self, parent: Option<NodeId>) {
+        self.parent = parent;
     }
 
     pub(crate) fn rename(&mut self, name: String) {
