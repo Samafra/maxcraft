@@ -20,6 +20,13 @@ pub enum GeometryError {
     VertexNotFound {
         vertex: VertexIndex,
     },
+    FaceNotFound { face: FaceIndex },
+    DegenerateFace { face: FaceIndex },
+    NonPlanarFace { face: FaceIndex },
+    SelfIntersectingFace { face: FaceIndex },
+    TriangulationFailed { face: FaceIndex },
+    NumericRange { face: FaceIndex },
+    SurfaceAreaOverflow,
 }
 
 pub type GeometryResult<T> = Result<T, GeometryError>;
@@ -31,6 +38,13 @@ impl GeometryError {
             Self::InvalidVertex { .. } => "geometry.invalid_vertex",
             Self::RepeatedVertex { .. } => "geometry.repeated_vertex",
             Self::VertexNotFound { .. } => "geometry.vertex_not_found",
+            Self::FaceNotFound { .. } => "geometry.face_not_found",
+            Self::DegenerateFace { .. } => "geometry.degenerate_face",
+            Self::NonPlanarFace { .. } => "geometry.non_planar_face",
+            Self::SelfIntersectingFace { .. } => "geometry.self_intersecting_face",
+            Self::TriangulationFailed { .. } => "geometry.triangulation_failed",
+            Self::NumericRange { .. } => "geometry.numeric_range",
+            Self::SurfaceAreaOverflow => "geometry.surface_area_overflow",
         }
     }
 }

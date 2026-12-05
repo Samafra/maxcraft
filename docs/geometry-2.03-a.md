@@ -30,3 +30,7 @@ UI regression: startup, four stable preview viewports, scene explorer, layer exp
 ## Next gate
 
 After acceptance, define geometric polygon evaluation (normals, area and robust triangulation with explicit degeneracy/planarity policy) before primitive generators and scene attachment. No claim of actual rendering or editable polygon operations.
+
+## Acceptance update
+
+User confirmed 42/42 checks. Cumulative accepted checklist: 2,351 (1,647 phase 1; 704 phase 2). Proceed to 2.03.B.

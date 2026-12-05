@@ -147,3 +147,7 @@ The historical phase-1 rows above are not current functional claims. F.1–F.5 h
 ## Phase 2.03.A — geometry foundation
 
 F.6 accepted by the user (118/118 manual checks). Independent validated polygon meshes and edge incidence diagnostics are implemented in source; see [geometry contracts](geometry-2.03-a.md). Local validation pending. No scene mesh attachment, picking, render integration, primitive generation or exact parity claim.
+
+## Phase 2.03.B — polygon evaluation
+
+2.03.A accepted 42/42. Simple approximately planar polygons have independent normal/area evaluation, self-intersection diagnostics and deterministic ear clipping; see [polygon evaluation](geometry-2.03-b.md). Local validation pending. No scene mesh attachment or rendering.

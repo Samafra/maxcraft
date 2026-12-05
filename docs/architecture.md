@@ -11,7 +11,7 @@
 
 - maxcraft-scene: in-memory document, nodes, hierarchy, layers, selection and transactional commands (2.02.A/B/C/D/E), depends only on core. See [scene contracts](scene-2.02-a.md), [hierarchy](scene-2.02-b.md), [layers](scene-2.02-c.md) and [selection](scene-2.02-d.md) and [scene history](scene-2.02-e.md).
 
-- maxcraft-geometry: independent polygon mesh foundation and deterministic topology diagnostics (2.03.A); depends only on core. See [mesh contracts](geometry-2.03-a.md).
+- maxcraft-geometry: independent polygon mesh foundation and deterministic topology diagnostics (2.03.A); depends only on core. See [mesh contracts](geometry-2.03-a.md) and [polygon evaluation](geometry-2.03-b.md).
 
 ## Engine crates (core and initial scene accepted; geometry started)
 
@@ -19,7 +19,7 @@
 |---|---|
 | maxcraft-core | Initial IDs, checked math, transforms, bounds, commands and transactional history implemented in A/B/C; integrated with scene commands in 2.02.E |
 | maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, real Scene Explorer in F.2, layers and property editing in F.3, selection in F.4, numeric local transforms and real history in F.5; cross-component integration audit in F.6 (118 user-confirmed checks) |
-| maxcraft-geometry | Validated polygon meshes, bounds and edge incidence (2.03.A; local acceptance pending); splines, primitives and modeling pending |
+| maxcraft-geometry | Validated polygon meshes, bounds and edge incidence (2.03.A; 42 accepted checks), polygon evaluation and triangulation (2.03.B; local acceptance pending); splines, primitives and modeling pending |
 | maxcraft-modifiers | Non-destructive modifier stack |
 | maxcraft-viewport | Cameras, picking, navigation, interactive GPU rendering |
 | maxcraft-materials | Materials, node graphs, maps and UV data |
