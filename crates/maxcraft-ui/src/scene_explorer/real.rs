@@ -288,6 +288,9 @@ impl RealExplorer {
         ui.weak(format!("{}: {} · {}: {}", locale.text("Scene node count"), summary.node_count, locale.text("Selected scene nodes"), summary.selection_count));
         self.parent_ui(ui, locale, scene);
         if let Some(id) = self.focused {
+            if let Some(node) = scene.state().node(id) {
+                crate::scene_edit::inspect_transform(ui, locale, node.local_transform());
+            }
             self.properties.show(ui, locale, scene, id, std::mem::take(&mut self.scroll_to_properties));
         } else {
             self.properties.reset();

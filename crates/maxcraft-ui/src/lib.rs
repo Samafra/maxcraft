@@ -19,6 +19,7 @@ mod render_dialogs;
 mod scene_adapter;
 mod scene_explorer;
 mod scene_selection;
+mod scene_edit;
 mod settings_dialogs;
 mod script_editors;
 mod timeline;

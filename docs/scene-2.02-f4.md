@@ -26,3 +26,7 @@ cargo run --locked
 ```
 
 Next F.5: transform commands, Link/Unlink and real history controls.
+
+## Acceptance
+
+User confirmed 99/99 checks for F.4. Cumulative checklist confirmations: 2,090. See [F.5](scene-2.02-f5.md).

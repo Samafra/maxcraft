@@ -1528,3 +1528,23 @@ Delete selection set	Eliminar conjunto de selección
 Delete this selection set?	¿Eliminar este conjunto de selección?
 Confirm deletion	Confirmar eliminación
 Click to select; context menu to inspect	Pulsa para seleccionar; menú contextual para inspeccionar
+Rename scene	Renombrar escena
+Rename scene node	Renombrar nodo de escena
+Change node category	Cambiar categoría del nodo
+Change parent	Cambiar padre
+Delete scene node	Eliminar nodo de escena
+Delete scene subtree	Eliminar subárbol de escena
+Clear scene nodes	Borrar nodos de escena
+Change selection lock	Cambiar bloqueo de selección
+Select by query	Seleccionar mediante consulta
+Scene transaction	Transacción de escena
+Scene changed; reopen the operation	La escena ha cambiado; vuelve a abrir la operación
+Local transform	Transformación local
+Local coordinates relative to parent; no viewport geometry	Coordenadas locales respecto al padre; sin geometría en los visores
+Translation in scene units	Traslación en unidades de escena
+Rotation in degrees (X then Y then Z)	Rotación en grados (X, después Y y Z)
+Scale factors (1 = 100%)	Factores de escala (1 = 100 %)
+Apply the same offset to each selected node	Aplicar el mismo cambio relativo a cada nodo seleccionado
+Set the same values on each selected node	Establecer los mismos valores en cada nodo seleccionado
+Link and Unlink preserve local transforms; world transforms may change	Vincular y desvincular conservan las transformaciones locales; las mundiales pueden cambiar
+Choose parent node	Elegir nodo padre
