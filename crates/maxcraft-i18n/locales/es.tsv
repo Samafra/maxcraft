@@ -1443,3 +1443,34 @@ Find Text	Buscar texto
 Matches	Coincidencias
 Clear Input Draft	Limpiar borrador de entrada
 No render elements configured	No hay elementos de renderizado configurados
+Scene engine ready - preview UI	Motor de escena listo - interfaz de prueba
+Scene file operations not connected	Operaciones de archivo de escena aún sin conectar
+Scene information not connected	Información de escena aún sin conectar
+Empty node	Nodo vacío
+Invalid scene or object name	Nombre de escena u objeto no válido
+Scene node not found	Nodo de escena no encontrado
+Duplicate scene node identity	Identificador de nodo duplicado
+Scene hierarchy would contain a cycle	La jerarquía de escena contendría un ciclo
+Scene node has children	El nodo de escena tiene hijos
+Scene layer not found	Capa de escena no encontrada
+Duplicate scene layer identity	Identificador de capa duplicado
+Duplicate scene layer name	Nombre de capa duplicado
+Default scene layer is protected	La capa predeterminada está protegida
+Current scene layer is protected	La capa activa está protegida
+Scene layer is not empty	La capa de escena no está vacía
+Scene selection is locked	La selección de escena está bloqueada
+Scene node is not selectable	El nodo de escena no es seleccionable
+Scene selection set not found	Conjunto de selección no encontrado
+Duplicate scene selection set name	Nombre de conjunto de selección duplicado
+Non-finite numeric input	Entrada numérica no finita
+Non-finite numeric result	Resultado numérico no finito
+Division by zero	División por cero
+Zero-length vector	Vector de longitud cero
+Scene identities exhausted	Identificadores de escena agotados
+Singular matrix	Matriz singular
+Non-affine matrix	Matriz no afín
+Invalid bounds	Límites no válidos
+Invalid interpolation	Interpolación no válida
+Empty scene transaction	Transacción de escena vacía
+Scene command rejected	Comando de escena rechazado
+Operation number	Número de operación

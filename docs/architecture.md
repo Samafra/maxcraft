@@ -3,7 +3,7 @@
 ## Current Cargo workspace
 
 - Root maxcraft: native/web entry points and runtime setup.
-- maxcraft-ui: workspace, command catalog and UI interaction; depends on theme and i18n.
+- maxcraft-ui: workspace, command catalog and UI interaction; depends on theme, i18n, core and scene. Phase 2.02.F.1 adds a workspace-owned scene adapter; preview controls are not yet migrated.
 - maxcraft-theme: centralized provisional colors, visual sizes and egui configuration; no engine dependency.
 - maxcraft-i18n: dependency-free UTF-8 catalog, locale selection and English fallback.
 
@@ -16,7 +16,7 @@
 | Crate | Responsibility |
 |---|---|
 | maxcraft-core | Initial IDs, checked math, transforms, bounds, commands and transactional history implemented in A/B/C; integrated with scene commands in 2.02.E |
-| maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; UI integration pending |
+| maxcraft-scene | In-memory document, node registry, hierarchy, layers, properties, selection and transactional commands in 2.02.A/B/C/D/E; workspace adapter in 2.02.F.1, control migration pending |
 | maxcraft-geometry | Meshes, splines, primitives, topology, modeling |
 | maxcraft-modifiers | Non-destructive modifier stack |
 | maxcraft-viewport | Cameras, picking, navigation, interactive GPU rendering |
@@ -44,3 +44,7 @@ Run local checks with cargo fmt --all -- --check, cargo check --workspace, cargo
 ## Integrated UI audit gate
 
 See [phase 1 final audit](phase-1-final-audit.md) for the current gate, outstanding UI and platform checks, and engine-dependent boundaries. The [integrated UI audit](integrated-ui-audit.md) is historical. The audit is historical. The initial core plan is accepted; maxcraft-scene development has started. The remaining eleven engine/service crates are not implemented.
+
+## Scene integration
+
+See [scene adapter and integration plan](scene-2.02-f1.md). One in-memory functional scene per Workspace; no dependency from engines back to UI, no automatic conversion of preview samples.

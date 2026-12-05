@@ -44,14 +44,14 @@ impl FileDrafts {
         ui.weak(locale.text("File request draft only; no files are read or written."));
         match key {
             "New" | "Reset" => {
-                ui.label(locale.text("No scene engine installed"));
+                ui.label(locale.text("Scene file operations not connected"));
                 ui.add_enabled(false, egui::Button::new(locale.text(key)));
             }
             "Open Recent" => {
                 ui.label(locale.text("No opened scene files"));
             }
             "File Properties..." | "Summary Info..." => {
-                ui.label(locale.text("No scene data available"));
+                ui.label(locale.text("Scene information not connected"));
                 if key == "File Properties..." {
                     let request = self.requests.entry(key).or_default();
                     ui.label(locale.text("Comments"));

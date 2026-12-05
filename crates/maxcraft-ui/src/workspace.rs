@@ -18,6 +18,8 @@ pub struct Workspace {
     active_view: usize,
     maximized: bool,
     scene: bool,
+    // One functional document, independent of the four legacy previews.
+    scene_adapter: crate::scene_adapter::SceneAdapter,
     ribbon: bool,
     ribbon_ui: crate::ribbon::Ribbon,
     commands: bool,
@@ -83,6 +85,17 @@ impl Workspace {
         workspace.profiles.theme.apply(&cc.egui_ctx);
         workspace.layout_writer = Some(Box::new(writer));
         workspace
+    }
+
+    /// Functional scene session; independent of layout preferences and previews.
+    pub fn scene_adapter(&self) -> &crate::SceneAdapter {
+        &self.scene_adapter
+    }
+
+    /// The adapter exposes only validated engine commands, not mutable snapshots.
+    /// Existing preview controls will migrate to this boundary incrementally.
+    pub fn scene_adapter_mut(&mut self) -> &mut crate::SceneAdapter {
+        &mut self.scene_adapter
     }
 
     fn load_layout(&mut self, stored: Option<&str>) {
@@ -160,6 +173,7 @@ impl Workspace {
         Self {
             panel: 0, category: 0, primitive: None, active_view: 3,
             maximized: false, scene: true, ribbon: false, commands: true,
+            scene_adapter: crate::scene_adapter::SceneAdapter::initial(),
             ribbon_ui: crate::ribbon::Ribbon::default(),
             track: true, views: ViewKind::ALL.map(ViewState::new), cube_visibility: CubeVisibility::Active,
             viewport_configuration: Configuration::default(),
@@ -388,7 +402,7 @@ impl Workspace {
             Some(key) => format!("{} - {}", self.locale.text(key), self.locale.text("not implemented (UI phase)")),
             None if self.playing => self.locale.text("Preview playback").to_owned(),
             None if self.navigation_mode != Mode::None => self.locale.text(self.navigation_mode.label()).to_owned(),
-            None => self.locale.text("UI prototype - no scene engine").to_owned(),
+            None => self.locale.text("Scene engine ready - preview UI").to_owned(),
         }
     }
 
@@ -2046,6 +2060,78 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn functional_scene_starts_empty_independently_of_preview_samples() {
+        let workspace = Workspace::initial();
+        let summary = workspace.scene_adapter().summary();
+        assert_eq!(summary.node_count, 0);
+        assert_eq!(summary.layer_count, 1);
+        assert_eq!(summary.selection_count, 0);
+        assert_eq!(summary.undo_key, None);
+        assert_eq!(workspace.scene_adapter().history_capacity(), 64);
+        assert_eq!(workspace.selection_samples[0].selected_count(), 0);
+        assert_eq!(workspace.status(), "Scene engine ready - preview UI");
+    }
+
+    #[test]
+    fn workspace_profile_switch_does_not_replace_functional_scene_or_history() {
+        use maxcraft_core::Transform;
+        use maxcraft_scene::{NodeKind, SceneCommand, SceneCommandOutcome};
+        let mut workspace = Workspace::initial();
+        let outcome = workspace.scene_adapter_mut().execute(SceneCommand::CreateNode {
+            name: "Real node",
+            kind: NodeKind::Geometry,
+            transform: Transform::IDENTITY,
+        }).unwrap();
+        let SceneCommandOutcome::NodeCreated(id) = outcome else {
+            panic!("expected node identity");
+        };
+        let before = workspace.scene_adapter().state().clone();
+        let summary = workspace.scene_adapter().summary();
+        let layout = workspace.docking.encode(workspace.visibility());
+        assert!(workspace.profiles.create("Scene adapter test", layout));
+        assert!(workspace.switch_profile(0));
+        assert!(workspace.switch_profile(1));
+        assert_eq!(workspace.scene_adapter().state(), &before);
+        assert_eq!(workspace.scene_adapter().summary(), summary);
+        assert!(workspace.scene_adapter().state().node(id).is_some());
+        assert!(workspace.scene_adapter_mut().undo().is_some());
+        assert_eq!(workspace.scene_adapter().summary().node_count, 0);
+    }
+
+    #[test]
+    fn layout_storage_and_runtime_locale_do_not_serialize_scene_data() {
+        use maxcraft_core::Transform;
+        use maxcraft_scene::{NodeKind, SceneCommand};
+        use std::{cell::RefCell, rc::Rc};
+        let mut workspace = Workspace::initial();
+        workspace.load_layout(None);
+        workspace.scene_adapter_mut().execute(SceneCommand::CreateNode {
+            name: "Scene data not layout",
+            kind: NodeKind::Geometry,
+            transform: Transform::IDENTITY,
+        }).unwrap();
+        let before = workspace.scene_adapter().state().clone();
+        let writes = Rc::new(RefCell::new(Vec::<String>::new()));
+        let captured = Rc::clone(&writes);
+        workspace.layout_writer = Some(Box::new(move |value| {
+            captured.borrow_mut().push(value.to_owned());
+            true
+        }));
+        workspace.locale = Locale::Es;
+        workspace.persist_layout();
+        assert_eq!(workspace.scene_adapter().state(), &before);
+        assert_eq!(workspace.status(), "Motor de escena listo - interfaz de prueba");
+        assert_eq!(writes.borrow().len(), 1);
+        let stored = writes.borrow()[0].clone();
+        assert!(!stored.contains("Scene data not layout"));
+        let mut reopened = Workspace::initial();
+        reopened.load_layout(Some(&stored));
+        assert_eq!(reopened.locale, Locale::Es);
+        assert_eq!(reopened.scene_adapter().summary().node_count, 0);
+        assert_eq!(reopened.scene_adapter().summary().undo_key, None);
+    }
 
     #[test]
     fn language_changes_persist_without_writing_invalid_storage() {

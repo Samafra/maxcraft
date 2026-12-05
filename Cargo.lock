@@ -1260,7 +1260,9 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "image",
+ "maxcraft-core",
  "maxcraft-i18n",
+ "maxcraft-scene",
  "maxcraft-theme",
  "web-sys",
 ]

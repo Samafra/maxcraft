@@ -31,3 +31,7 @@ cargo fmt -p maxcraft-scene -- --check
 ```
 
 Cargo/rustc unavailable in authoring environment; compilation, tests and Clippy must be run locally. Formatting is a separate read-only diagnostic. Platform and exact visual certifications remain deferred. Next 2.02.F: progressive GUI integration; no real viewport geometry yet.
+
+## Acceptance
+
+The user confirmed 22/22 checks for 2.02.E, including 104 Scene and 58 Core tests, workspace checks, Clippy, locked dependencies and UI regressions. Cumulative checklist confirmations: 1,801. See [2.02.F.1](scene-2.02-f1.md).

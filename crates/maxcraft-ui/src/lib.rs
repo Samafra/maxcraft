@@ -16,6 +16,7 @@ mod quad_menu;
 mod ribbon;
 mod projects;
 mod render_dialogs;
+mod scene_adapter;
 mod scene_explorer;
 mod settings_dialogs;
 mod script_editors;
@@ -45,4 +46,5 @@ mod viewport_layout;
 mod workspace;
 mod workspace_profiles;
 
+pub use scene_adapter::{history_error_text, node_kind_text, scene_error_text, SceneAdapter, SceneLayerRow, SceneNodeRow, SceneSummary};
 pub use workspace::Workspace;
