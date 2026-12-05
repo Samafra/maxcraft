@@ -172,10 +172,12 @@ impl RealExplorer {
                         if entry.has_children {
                             let closed = !filtering && self.collapsed.contains(&row.id);
                             let response = cell.add_enabled(!filtering, egui::Button::new(if closed { "+" } else { "-" }).small());
-                            if response.on_hover_text(locale.text(if closed { "Expand branch" } else { "Collapse branch" })).clicked() {
-                                if !self.collapsed.remove(&row.id) {
-                                    self.collapsed.insert(row.id);
-                                }
+                            if response
+                                .on_hover_text(locale.text(if closed { "Expand branch" } else { "Collapse branch" }))
+                                .clicked()
+                                && !self.collapsed.remove(&row.id)
+                            {
+                                self.collapsed.insert(row.id);
                             }
                         }
                         let icon = category_index(row.kind).map_or("Hierarchy", |i| crate::menus::CATEGORIES[i]);
