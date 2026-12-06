@@ -9,6 +9,14 @@ pub const GRID_STROKE: f32 = 0.6;
 pub const VIEW_BORDER: f32 = 2.0;
 // Initial real-scene wireframe presentation; not reference-certified.
 pub const REAL_WIRE_STROKE: f32 = 1.0;
+/// CPU preview caps (longer output axis), not reference renderer limits.
+pub const REAL_SHADED_PERFORMANCE_SIDE: u32 = 320;
+pub const REAL_SHADED_STANDARD_SIDE: u32 = 512;
+pub const REAL_SHADED_HIGH_SIDE: u32 = 768;
+pub const REAL_SHADED_AMBIENT: f64 = 0.32;
+pub const REAL_SHADED_DIFFUSE: f64 = 0.68;
+pub const REAL_SHADED_LIGHT: [f64; 3] = [-0.4, 0.5, 1.0];
+pub const REAL_SHADED_SELECTION_MIX: f64 = 0.28;
 pub const REAL_SELECTED_WIRE_STROKE: f32 = 1.5;
 pub const AXIS_STROKE: f32 = 1.5;
 pub const TRACK_TICK_STROKE: f32 = 1.0;

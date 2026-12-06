@@ -73,6 +73,7 @@ pub struct Workspace {
     viewport_configuration: Configuration,
     expert_mode: bool,
     viewport_images: crate::viewport_images::Textures,
+    shaded_cache: [crate::real_viewport::ShadeCache; 4],
     navigation_mode: Mode,
     wheel_open: bool,
     view_history: [History; 4],
@@ -145,6 +146,9 @@ impl Workspace {
     /// The adapter exposes only validated engine commands, not mutable snapshots.
     /// Existing preview controls will migrate to this boundary incrementally.
     pub fn scene_adapter_mut(&mut self) -> &mut crate::SceneAdapter {
+        // The public mutable accessor also permits replacing the adapter.
+        // Never reuse a previous document's texture at the same revision.
+        self.shaded_cache = Default::default();
         &mut self.scene_adapter
     }
 
@@ -189,6 +193,7 @@ impl Workspace {
         self.inactive_cameras = outgoing;
         std::mem::swap(&mut self.view_history, &mut self.inactive_view_history);
         self.cameras_are_samples = samples;
+        self.shaded_cache = Default::default();
         self.navigation_mode = Mode::None;
         self.region_start = None;
         self.wheel_open = false;
@@ -228,6 +233,7 @@ impl Workspace {
             self.inactive_cameras = sample_bank;
         }
         self.inactive_view_history = Default::default();
+        self.shaded_cache = Default::default();
         self.cube_visibility = preferences.cube;
         self.expert_mode = preferences.expert;
         self.toolbar.restore_selection_tools(preferences.selection_tools);
@@ -278,6 +284,7 @@ impl Workspace {
             viewport_configuration: Configuration::default(),
             expert_mode: false,
             viewport_images: Default::default(),
+            shaded_cache: Default::default(),
             navigation_mode: Mode::default(),
             wheel_open: false,
             view_history: Default::default(),
@@ -1387,7 +1394,7 @@ impl Workspace {
         });
         if preset.response.clicked() { self.active_view = index; }
         let samples = self.explorer.is_samples();
-        let shading_key = if samples { self.views[index].shading } else { "Wireframe" };
+        let shading_key = if samples { self.views[index].shading } else { crate::real_viewport::real_style(self.views[index].shading) };
         let shading = ui.menu_button(label(shading_key), |ui| {
             self.active_view = index;
             let view = &mut self.views[index];
@@ -1398,7 +1405,13 @@ impl Workspace {
                 ui.menu_button(locale.text("Materials"), |ui| view.visual.surface_ui(ui, locale));
                 ui.checkbox(&mut view.visual.show_sample, locale.text("Show Style Sample"));
             } else {
-                ui.weak(locale.text("Real scene supports wireframe only"));
+                for &style in crate::real_viewport::REAL_STYLES {
+                    if ui.selectable_label(crate::real_viewport::real_style(view.shading) == style, locale.text(style)).clicked() {
+                        view.shading = style;
+                        ui.close_menu();
+                    }
+                }
+                ui.weak(locale.text("Real scene supports wireframe and shaded"));
             }
             ui.menu_button(locale.text("Display Filters"), |ui| view.visual.filters_ui(ui, locale));
             if samples && ui.button(locale.text("Visual Style")).clicked() {
@@ -1568,7 +1581,9 @@ impl Workspace {
         }
         if enabled && !self.explorer.is_samples() {
             crate::real_viewport::paint(&painter, rect, locale, self.views[index],
-                self.scene_adapter.state(), grid_settings);
+                &self.scene_adapter, grid_settings, &mut self.shaded_cache[index]);
+        } else {
+            self.shaded_cache[index].clear();
         }
         if enabled && self.explorer.is_samples() && self.views[index].grid && rect.width() > 40.0 && rect.height() > 40.0 {
             crate::viewport_preview::draw_grid(&painter, rect, kind.preview_index(), preview_pose, display.grid_color(), (grid_settings,reference));

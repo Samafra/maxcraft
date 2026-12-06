@@ -105,6 +105,12 @@ impl RasterFrame {
         self.resolve(&self.pixels[y as usize * self.size.width as usize + x as usize])
     }
 
+    // Submitted triangle index, not public scene identity. The color pass
+    // uses the exact winning raster input without a per-pixel map lookup.
+    pub(crate) fn owners(&self) -> impl ExactSizeIterator<Item = Option<usize>> + '_ {
+        self.pixels.iter().map(|pixel| pixel.owner.checked_sub(1).map(|index| index as usize))
+    }
+
     /// Read all pixels in row-major order (top-left first).
     pub fn samples(&self) -> impl ExactSizeIterator<Item = Option<RasterSample>> + '_ {
         self.pixels.iter().map(|pixel| self.resolve(pixel))

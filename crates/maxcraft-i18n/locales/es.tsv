@@ -1587,3 +1587,6 @@ Zoom Extents Selected	Zoom a extensión de la selección
 Cannot frame real geometry	No se puede encuadrar la geometría real
 Real geometry framed	Geometría real encuadrada
 No eligible geometry to frame	No hay geometría disponible para encuadrar
+Real scene supports wireframe and shaded	La escena real admite estructura alámbrica y sombreado
+Shaded preview unavailable; showing wireframe	Sombreado no disponible; se muestra la estructura alámbrica
+Real geometry; wireframe and shaded in viewports	Geometría real; estructura alámbrica y sombreado en visores

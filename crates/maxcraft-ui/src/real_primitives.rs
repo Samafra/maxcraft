@@ -145,7 +145,7 @@ impl PrimitiveUi {
         };
         let mut created = false;
         ui.push_id("real_primitive_create", |ui| {
-            ui.weak(locale.text("Real geometry; wireframe in viewports"));
+            ui.weak(locale.text("Real geometry; wireframe and shaded in viewports"));
             egui::CollapsingHeader::new(locale.text("Name and Color")).default_open(true).show(ui, |ui| {
                 ui.label(format!("{}: {}", locale.text("Name"), next_name(scene.state(), params.kind())));
                 ui.weak(locale.text("Object color inherited from layer"));

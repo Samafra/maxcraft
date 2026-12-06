@@ -17,3 +17,7 @@ Limits: 262144 submitted triangles, 64000000 candidate pixel-center examinations
 28 integration tests in tests/raster.rs and one internal work budget test (29 total). Prior 99 viewport tests retained. Independent JavaScript numerical comparison: 2,000 triangles, 528,756 coverage comparisons and 39,224 interpolated depths against a separate barycentric linear-system solution; 2,000 reversed-winding comparisons; 1,000 triangulated rectangles, 256,000 pixel comparisons against direct half-open rectangle membership. No coverage mismatches; maximum absolute depth discrepancy 3.34e-16. This is not Rust execution. Author has not executed Cargo/Clippy/rustfmt or platform builds. Run cargo test -p maxcraft-viewport --locked --test raster; cargo test -p maxcraft-viewport --locked; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. Manual regressions only, no new display mode. Exact visual and unavailable platform certification deferred.
 
 Next 2.05.D.3: normals, original flat lighting and shaded color output, then UI display integration with bounded resolution. No promise of reference-identical lighting.
+
+## Acceptance update
+
+User confirmed 52/52 checks at d79568e26501. Cumulative accepted checklist: 3,443 (1,647 phase 1; 1,796 phase 2). Proceed to 2.05.D.3 flat shaded preview.

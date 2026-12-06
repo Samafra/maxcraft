@@ -2,6 +2,7 @@
 //! this module maps persisted UI pose, display preferences and scene metadata
 //! to egui paint commands. It never mutates document or sample state.
 use crate::viewport_controls::{ViewKind, ViewState};
+use crate::SceneAdapter;
 use crate::viewport_precision::GridSettings;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use maxcraft_core::{Bounds, NodeId, Vec2 as WorldVec2, Vec3};
@@ -11,6 +12,7 @@ use maxcraft_scene::SceneState;
 use maxcraft_theme as theme;
 use maxcraft_viewport::{
     orbit_direction, project_wireframe, target_plane_offset, Camera, Framing, Projection, ScreenSegment, ViewProjection, ViewportError,
+    project_lit_surface, render_color, ColorFrame, FlatLight, RasterSize, MAX_RASTER_TRIANGLES, MAX_SURFACE_TRIANGULATION_WORK,
     ViewportResult, ViewportSize, WireEdge, MAX_WIREFRAME_CORNERS, MAX_WIREFRAME_VERTICES,
 };
 
@@ -395,18 +397,151 @@ fn notice(painter: &egui::Painter, rect: Rect, text: &str) {
     painter.galley(pos, galley, theme::SAFE_FRAME_COLOR);
 }
 
-pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: ViewState, scene: &SceneState, grid: GridSettings) {
+/// Real modes are deliberately explicit. Unsupported saved sample styles
+/// fall back to Wireframe, without rewriting the stored preferences.
+pub(crate) const REAL_STYLES: &[&str] = &["Default Shading", "Shaded", "Wireframe"];
+
+pub(crate) fn real_style(style: &'static str) -> &'static str {
+    if REAL_STYLES.contains(&style) { style } else { "Wireframe" }
+}
+
+fn is_shaded(style: &'static str) -> bool {
+    matches!(real_style(style), "Default Shading" | "Shaded")
+}
+
+fn shade_size(view: ViewProjection, preset: &str) -> ViewportResult<RasterSize> {
+    let side = match preset {
+        "Performance" => theme::REAL_SHADED_PERFORMANCE_SIDE,
+        "High Quality" => theme::REAL_SHADED_HIGH_SIDE,
+        _ => theme::REAL_SHADED_STANDARD_SIDE,
+    };
+    let size = view.size();
+    let scale = (f64::from(side) / size.width().max(size.height())).min(1.0);
+    RasterSize::new((size.width() * scale).round().max(1.0) as u32,
+        (size.height() * scale).round().max(1.0) as u32)
+}
+
+fn surface_color(color: [u8; 3], selected: bool, frozen: bool) -> [u8; 3] {
+    let color = if frozen { theme::REAL_FROZEN_SURFACE } else { color };
+    if selected {
+        color.map(|channel| (f64::from(channel) + (255.0 - f64::from(channel)) * theme::REAL_SHADED_SELECTION_MIX).round() as u8)
+    } else { color }
+}
+
+/// All eligible objects share one depth buffer. Fail the complete shaded
+/// image on a budget or projection failure; do not silently make holes.
+/// The caller may explicitly fall back to the existing wireframe adapter.
+fn shaded_frame(scene: &SceneState, view: ViewProjection, size: RasterSize, visible: bool) -> ViewportResult<Option<ColorFrame>> {
+    if !visible { return Ok(None); }
+    let light = FlatLight::new(theme::REAL_SHADED_AMBIENT, theme::REAL_SHADED_DIFFUSE,
+        Vec3::from_array(theme::REAL_SHADED_LIGHT)?)?;
+    let mut budget = Budget::default();
+    let mut work = 0_usize;
+    let mut inputs = Vec::new();
+    for node in scene.nodes() {
+        let Some(geometry) = node.geometry() else { continue; };
+        let id = node.id();
+        let props = scene.effective_properties(id).map_err(|_| ViewportError::CoordinateRange)?;
+        if props.hidden { continue; }
+        let estimate = geometry.estimate();
+        if !budget.admit(3 * estimate.triangle_faces + 4 * estimate.quad_faces, estimate.vertices) {
+            return Err(ViewportError::WorkLimitExceeded);
+        }
+        // The shading pass evaluates visible faces a second time for normals.
+        work = work.checked_add(2 * (27 * estimate.triangle_faces + 64 * estimate.quad_faces))
+            .ok_or(ViewportError::WorkLimitExceeded)?;
+        if work > MAX_SURFACE_TRIANGULATION_WORK {
+            return Err(ViewportError::WorkLimitExceeded);
+        }
+        let model = scene.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
+        let color = surface_color(props.color.to_array(), scene.is_selected(id), props.frozen);
+        let triangles = project_lit_surface(geometry.mesh(), model, view, id, color, light)?;
+        if inputs.len() + triangles.len() > MAX_RASTER_TRIANGLES {
+            return Err(ViewportError::WorkLimitExceeded);
+        }
+        inputs.try_reserve(triangles.len()).map_err(|_| ViewportError::AllocationFailed)?;
+        inputs.extend(triangles);
+    }
+    if inputs.is_empty() { return Ok(None); }
+    render_color(view.size(), size, &inputs).map(Some)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ShadeKey {
+    revision: u64,
+    view: ViewProjection,
+    size: RasterSize,
+    visible: bool,
+}
+
+/// One texture per viewport, invalidated by document mutations, camera,
+/// dimensions, filter or quality. Failed frames are cached too, preventing
+/// repeated expensive failure on idle pointer motion. No scene snapshots.
+struct ShadeEntry {
+    key: ShadeKey,
+    result: ViewportResult<Option<egui::TextureHandle>>,
+}
+
+#[derive(Default)]
+pub(crate) struct ShadeCache {
+    entry: Option<ShadeEntry>,
+}
+
+impl ShadeCache {
+    pub(crate) fn clear(&mut self) { self.entry = None; }
+
+    fn image(&mut self, painter: &egui::Painter, key: ShadeKey, scene: &SceneState) -> ViewportResult<Option<egui::TextureId>> {
+        if self.entry.as_ref().is_none_or(|entry| entry.key != key) {
+            let result = shaded_frame(scene, key.view, key.size, key.visible).and_then(|frame| {
+                let Some(frame) = frame else { return Ok(None); };
+                let mut rgba = Vec::new();
+                rgba.try_reserve_exact(key.size.pixel_count() * 4).map_err(|_| ViewportError::AllocationFailed)?;
+                rgba.extend(frame.pixels().iter().flatten().copied());
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [key.size.width() as usize, key.size.height() as usize], &rgba);
+                Ok(Some(painter.ctx().load_texture("real_shaded_view", image, egui::TextureOptions::NEAREST)))
+            });
+            self.entry = Some(ShadeEntry { key, result });
+        }
+        match &self.entry.as_ref().expect("cache initialized").result {
+            Ok(texture) => Ok(texture.as_ref().map(egui::TextureHandle::id)),
+            Err(error) => Err(*error),
+        }
+    }
+}
+
+pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: ViewState, scene: &SceneAdapter, grid: GridSettings, cache: &mut ShadeCache) {
     if !state.display.enabled || rect.width() <= 0.0 || rect.height() <= 0.0 {
+        cache.clear();
         return;
     }
     let view = ViewportSize::new(f64::from(rect.width()), f64::from(rect.height()))
         .and_then(|size| camera_for(state, size));
     let Ok(view) = view else {
+        cache.clear();
         notice(painter, rect, locale.text("Real viewport camera error"));
         return;
     };
     let grid_failed = state.grid && paint_grid(painter, rect, view, state, grid).is_err();
-    let frame = collect(scene, view, state.visual.visible(0));
+    let mut shaded_failed = false;
+    if is_shaded(state.shading) {
+        let result = shade_size(view, state.preset).and_then(|size| cache.image(painter, ShadeKey {
+            revision: scene.revision(), view, size, visible: state.visual.visible(0),
+        }, scene.state()));
+        match result {
+            Ok(texture) => {
+                if let Some(texture) = texture {
+                    painter.image(texture, rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                }
+                if grid_failed { notice(painter, rect, locale.text("Grid projection failed")); }
+                return;
+            }
+            Err(_) => shaded_failed = true,
+        }
+    } else {
+        cache.clear();
+    }
+    let frame = collect(scene.state(), view, state.visual.visible(0));
     let (background, _) = state.display.menu_backdrop(state.kind == ViewKind::Perspective);
     for object in &frame.objects {
         let stroke = wire_stroke(object, background);
@@ -414,9 +549,13 @@ pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: 
             painter.line_segment(segment_points(rect, edge.segment), stroke);
         }
     }
-    if frame.failed != 0 || frame.over_budget != 0 || grid_failed {
+    if frame.failed != 0 || frame.over_budget != 0 || grid_failed || shaded_failed {
         let mut message = format!("{}: {} · {}: {}", locale.text("Viewport projection failures"), frame.failed,
             locale.text("Viewport budget omissions"), frame.over_budget);
+        if shaded_failed {
+            message.push_str(" · ");
+            message.push_str(locale.text("Shaded preview unavailable; showing wireframe"));
+        }
         if grid_failed {
             message.push_str(" · ");
             message.push_str(locale.text("Grid projection failed"));
@@ -428,7 +567,6 @@ pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SceneAdapter;
     use maxcraft_core::{Quaternion, Transform};
     use maxcraft_geometry::{BoxParams, PrimitiveKind, PrimitiveParams};
     use maxcraft_scene::{LayerProperties, NodeKind, NodeProperties, ObjectColor, SceneCommand, SceneCommandOutcome, SelectionMode};
@@ -715,7 +853,7 @@ mod tests {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let before_rect = ui.available_rect_before_wrap();
                     let rect = Rect::from_min_size(before_rect.min, Vec2::new(300.0, 200.0));
-                    paint(&ui.painter_at(rect), rect, locale, ViewState::new(ViewKind::Perspective), scene.state(), GridSettings::default());
+                    paint(&ui.painter_at(rect), rect, locale, ViewState::new(ViewKind::Perspective), &scene, GridSettings::default(), &mut ShadeCache::default());
                     assert_eq!(ui.available_rect_before_wrap(), before_rect);
                 });
             });
@@ -1099,9 +1237,87 @@ mod tests {
     }
 
     #[test]
+    fn real_shading_modes_and_resolution_caps() {
+        assert!(is_shaded("Default Shading") && is_shaded("Shaded"));
+        assert!(!is_shaded("Wireframe"));
+        assert_eq!(real_style("Graphite"), "Wireframe");
+        let view = camera_for(ViewState::new(ViewKind::Perspective), ViewportSize::new(1600.0, 800.0).unwrap()).unwrap();
+        for (preset, side) in [("Performance", 320), ("Standard", 512), ("High Quality", 768)] {
+            let size = shade_size(view, preset).unwrap();
+            assert_eq!((size.width(), size.height()), (side, side / 2));
+        }
+    }
+
+    #[test]
+    fn shaded_scene_resolves_hidden_geometry_and_real_colors() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let view = view(ViewKind::Top);
+        let size = RasterSize::new(120, 80).unwrap();
+        scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { color: Some(ObjectColor::new(200, 0, 0)), ..Default::default() } }).unwrap();
+        let frame = shaded_frame(scene.state(), view, size, true).unwrap().unwrap();
+        assert!(frame.pixels().iter().any(|p| p[0] > 0 && p[1] == 0 && p[2] == 0 && p[3] == 255));
+        assert!(shaded_frame(scene.state(), view, size, false).unwrap().is_none());
+        scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { hidden: true, ..Default::default() } }).unwrap();
+        assert!(shaded_frame(scene.state(), view, size, true).unwrap().is_none());
+    }
+
+    #[test]
+    fn shaded_selection_and_frozen_color_policy() {
+        assert_eq!(surface_color([10, 20, 30], false, false), [10, 20, 30]);
+        assert_eq!(surface_color([10, 20, 30], false, true), theme::REAL_FROZEN_SURFACE);
+        assert!(surface_color([0, 0, 0], true, false).iter().all(|&value| value > 0));
+        assert_eq!(surface_color([255; 3], true, false), [255; 3]);
+    }
+
+    #[test]
+    fn shaded_scene_failure_rejects_complete_image() {
+        let mut scene = SceneAdapter::initial();
+        create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        scene.execute(SceneCommand::CreatePrimitive {
+            name: "Extreme shaded",
+            transform: Transform::new(Vec3::ZERO, Quaternion::IDENTITY, v(f64::MAX, 1.0, 1.0)),
+            params: BoxParams { width: 4.0, ..Default::default() }.into(),
+        }).unwrap();
+        assert!(shaded_frame(scene.state(), view(ViewKind::Top), RasterSize::new(120, 80).unwrap(), true).is_err());
+    }
+
+    #[test]
+    fn shaded_texture_cache_tracks_revision_camera_quality_and_filter() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let ctx = egui::Context::default();
+        let mut cache = ShadeCache::default();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let painter = ui.painter();
+                let mut key = ShadeKey { revision: scene.revision(), view: view(ViewKind::Top), size: RasterSize::new(120, 80).unwrap(), visible: true };
+                let first = cache.image(painter, key, scene.state()).unwrap().unwrap();
+                assert_eq!(cache.image(painter, key, scene.state()).unwrap(), Some(first));
+                scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { color: Some(ObjectColor::new(200, 0, 0)), ..Default::default() } }).unwrap();
+                key.revision = scene.revision();
+                let changed = cache.image(painter, key, scene.state()).unwrap().unwrap();
+                assert_ne!(changed, first);
+                key.view = view(ViewKind::Perspective);
+                let oriented = cache.image(painter, key, scene.state()).unwrap().unwrap();
+                assert_ne!(oriented, changed);
+                key.size = RasterSize::new(160, 100).unwrap();
+                let resized = cache.image(painter, key, scene.state()).unwrap().unwrap();
+                assert_ne!(resized, oriented);
+                key.visible = false;
+                assert_eq!(cache.image(painter, key, scene.state()).unwrap(), None);
+                cache.clear();
+                assert!(cache.entry.is_none());
+            });
+        });
+    }
+
+    #[test]
     fn viewport_messages_have_spanish_translations() {
         for key in ["Real scene supports wireframe only", "Real geometry; wireframe in viewports", "Real viewport camera error",
-            "Viewport projection failures", "Viewport budget omissions", "Grid projection failed"] {
+            "Viewport projection failures", "Viewport budget omissions", "Grid projection failed",
+            "Real scene supports wireframe and shaded", "Shaded preview unavailable; showing wireframe",
+            "Real geometry; wireframe and shaded in viewports"] {
             assert!(Locale::Es.has_translation(key), "{key}");
         }
     }

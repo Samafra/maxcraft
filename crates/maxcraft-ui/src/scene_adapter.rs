@@ -55,6 +55,7 @@ pub struct SceneSummary {
 /// independent illustrative viewports, not real geometry or shared entities.
 pub struct SceneAdapter {
     history: SceneHistory,
+    revision: u64,
 }
 
 impl SceneAdapter {
@@ -62,6 +63,7 @@ impl SceneAdapter {
     pub fn new(scene: Scene, history_capacity: usize) -> Self {
         Self {
             history: scene.into_history(history_capacity),
+            revision: 0,
         }
     }
 
@@ -76,6 +78,8 @@ impl SceneAdapter {
     pub fn state(&self) -> &SceneState {
         self.history.state()
     }
+
+    pub(crate) fn revision(&self) -> u64 { self.revision }
 
     pub fn summary(&self) -> SceneSummary {
         let state = self.state();
@@ -134,19 +138,27 @@ impl SceneAdapter {
     /// Forward typed requests and preserve the original error and outcome.
     /// Never change presentation state or maintain a second scene history.
     pub fn execute(&mut self, command: SceneCommand<'_>) -> Result<SceneCommandOutcome, HistoryError<SceneError>> {
-        self.history.execute(command)
+        let result = self.history.execute(command);
+        if result.is_ok() { self.revision = self.revision.wrapping_add(1); }
+        result
     }
 
     pub fn execute_group(&mut self, key: CommandKey, commands: &[SceneCommand<'_>]) -> Result<Vec<SceneCommandOutcome>, HistoryError<SceneError>> {
-        self.history.execute_group(key, commands)
+        let result = self.history.execute_group(key, commands);
+        if result.is_ok() { self.revision = self.revision.wrapping_add(1); }
+        result
     }
 
     pub fn undo(&mut self) -> Option<CommandKey> {
-        self.history.undo()
+        let result = self.history.undo();
+        if result.is_some() { self.revision = self.revision.wrapping_add(1); }
+        result
     }
 
     pub fn redo(&mut self) -> Option<CommandKey> {
-        self.history.redo()
+        let result = self.history.redo();
+        if result.is_some() { self.revision = self.revision.wrapping_add(1); }
+        result
     }
 
     pub fn history_capacity(&self) -> usize {
@@ -250,5 +262,39 @@ mod primitive_error_tests {
             assert_eq!(scene_error_text(Locale::Es, error), spanish);
         }
         assert!(Locale::Es.has_translation("Primitive geometry evaluation failed"));
+    }
+}
+
+
+#[cfg(test)]
+mod revision_tests {
+    use super::*;
+
+    #[test]
+    fn revision_changes_on_successful_commands_undo_and_redo() {
+        let mut scene = SceneAdapter::initial();
+        let initial = scene.revision();
+        assert!(scene.undo().is_none());
+        assert_eq!(scene.revision(), initial);
+        assert!(scene.execute(SceneCommand::CreateNode {
+            name: "", kind: NodeKind::Geometry, transform: Transform::IDENTITY,
+        }).is_err());
+        assert_eq!(scene.revision(), initial);
+        scene.execute(SceneCommand::CreateNode {
+            name: "One", kind: NodeKind::Geometry, transform: Transform::IDENTITY,
+        }).unwrap();
+        assert_eq!(scene.revision(), initial + 1);
+        let commands = [
+            SceneCommand::CreateNode { name: "Two", kind: NodeKind::Geometry, transform: Transform::IDENTITY },
+            SceneCommand::CreateNode { name: "Three", kind: NodeKind::Geometry, transform: Transform::IDENTITY },
+        ];
+        scene.execute_group(CommandKey::new("maxcraft.test.revision").unwrap(), &commands).unwrap();
+        assert_eq!(scene.revision(), initial + 2);
+        assert!(scene.undo().is_some());
+        assert_eq!(scene.revision(), initial + 3);
+        assert!(scene.redo().is_some());
+        assert_eq!(scene.revision(), initial + 4);
+        scene.clear_history();
+        assert_eq!(scene.revision(), initial + 4);
     }
 }
