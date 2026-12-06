@@ -231,3 +231,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.05.D.6 — Viewport consolidation
 
 2.05.D.5 accepted 94/94. Optimized integer raster stepping, streamed projection and reuse of face evaluation, reduced transient allocations, bounded per-view line caches and release of absent viewport resources. Eight real modes retained. Opt-in native timing test; performance certification pending measured hardware results. See [contracts](viewport-2.05-d-6.md). Local validation pending.
+
+## Phase 2.05.E.1 — Spatial ray queries
+
+2.05.D.6 accepted 80/80. Independent finite Near/Far ray queries, AABB slabs, two-sided scaled triangle intersections, original node/face/triangle/vertex identity, world position and barycentrics, full affine transforms and bounded aggregate scan. No viewport click handling, selection mutation, BVH or exact reference picking claim. See [contracts](viewport-2.05-e-1.md). Local validation pending.
