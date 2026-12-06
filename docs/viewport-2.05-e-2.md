@@ -10,4 +10,4 @@ Workspace accepts primary clicked response only, plain modifiers, Select/Move/Ro
 
 Validation: 5 new real_viewport tests, 2 scene_selection tests, 3 workspace tests (10 new). Expected real_viewport 65, workspace 37, engine 209 plus 1 ignored native timing. Run cargo test -p maxcraft-ui --locked real_viewport; cargo test -p maxcraft-ui --locked viewport_pick; cargo test -p maxcraft-ui --locked viewport_primary_press_release_selects_once_and_motion_does_not; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. Manual validate hit/miss/blocked, all views/styles, history/no-ops, filters/layers, navigation and control isolation with trackpad. Cargo/rustfmt/Clippy unavailable to author; no local Rust execution or target certification. Prior numerical timing results not supplied.
 
-Next 2.05.E.3 modifier clicks and multiple selection; then rectangular Window/Crossing and additional regions.
+Accepted 97/97 at 7719550ae539. Next 2.05.E.3 modifier clicks and multiple selection; then rectangular Window/Crossing and additional regions.

@@ -24,6 +24,23 @@ pub(crate) fn click_mode(modifiers: egui::Modifiers) -> SelectionMode {
     }
 }
 
+/// Viewport gestures follow the modern 3ds Max add/remove convention,
+/// independently of Explorer row shortcuts. Command is a macOS-friendly
+/// alternative to Ctrl, whose physical click may become a secondary click.
+/// Reserve Shift for future clone gestures; ignore ambiguous combinations.
+pub(crate) fn viewport_click_mode(modifiers: egui::Modifiers) -> Option<SelectionMode> {
+    let add = modifiers.ctrl || modifiers.command || modifiers.mac_cmd;
+    if modifiers.shift || (add && modifiers.alt) {
+        None
+    } else if modifiers.alt {
+        Some(SelectionMode::Remove)
+    } else if add {
+        Some(SelectionMode::Add)
+    } else {
+        Some(SelectionMode::Replace)
+    }
+}
+
 /// A blocked row click may still inspect its properties; it never clears
 /// another selection. A successful click uses the engine's strict batch API.
 pub(crate) fn select_node(scene: &mut SceneAdapter, id: NodeId, mode: SelectionMode) -> Option<HistoryError<SceneError>> {
@@ -75,19 +92,25 @@ impl SelectionUi {
 
     pub(crate) fn clear_error(&mut self) { self.error = None; }
 
-    /// Apply a single plain viewport click via the same transactional
-    /// selection API as Explorer rows. Return whether presentation focus
-    /// may follow the result (including a repeated hit or empty miss).
-    pub(crate) fn viewport_pick(&mut self, scene: &mut SceneAdapter, pick: crate::real_viewport::PointPick) -> bool {
+    /// Apply a point selection using the same strict transactional API as
+    /// Explorer rows. True permits presentation focus to follow the result.
+    /// Modified misses and redundant add/remove operations leave both the
+    /// selection history and the inspector focus unchanged.
+    pub(crate) fn viewport_pick(&mut self, scene: &mut SceneAdapter, pick: crate::real_viewport::PointPick, mode: SelectionMode) -> bool {
         use crate::real_viewport::PointPick;
         if scene.state().selection_locked() { return false; }
         match pick {
             PointPick::Blocked => return false,
             PointPick::Hit(id) => {
                 if !scene.state().is_selectable(id).unwrap_or(false) { return false; }
-                self.error = select_node(scene, id, SelectionMode::Replace);
+                let selected = scene.state().is_selected(id);
+                if (mode == SelectionMode::Add && selected) || (mode == SelectionMode::Remove && !selected) {
+                    return false;
+                }
+                self.error = select_node(scene, id, mode);
             }
             PointPick::Miss => {
+                if mode != SelectionMode::Replace { return false; }
                 self.error = if scene.state().selection_count() == 0 { None }
                     else { scene.execute(SceneCommand::ClearSelection).err() };
             }
@@ -312,23 +335,23 @@ mod tests {
         let a = node(&mut scene, "A", NodeKind::Geometry);
         let b = node(&mut scene, "B", NodeKind::Geometry);
         let mut ui = SelectionUi::default();
-        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(a)));
-        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(b)));
+        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(a), SelectionMode::Replace));
+        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(b), SelectionMode::Replace));
         scene.undo();
         assert!(scene.state().is_selected(a));
         let summary = scene.summary();
         let revision = scene.revision();
         assert!(summary.redo_key.is_some());
-        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(a)));
-        assert!(!ui.viewport_pick(&mut scene, PointPick::Blocked));
+        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(a), SelectionMode::Replace));
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Blocked, SelectionMode::Replace));
         assert_eq!(scene.summary(), summary);
         assert_eq!(scene.revision(), revision);
         scene.redo();
         assert!(scene.state().is_selected(b));
-        assert!(ui.viewport_pick(&mut scene, PointPick::Miss));
+        assert!(ui.viewport_pick(&mut scene, PointPick::Miss, SelectionMode::Replace));
         assert_eq!(scene.state().selection_count(), 0);
         let summary = scene.summary();
-        assert!(ui.viewport_pick(&mut scene, PointPick::Miss));
+        assert!(ui.viewport_pick(&mut scene, PointPick::Miss, SelectionMode::Replace));
         assert_eq!(scene.summary(), summary);
         scene.undo();
         assert!(scene.state().is_selected(b));
@@ -341,16 +364,89 @@ mod tests {
         let a = node(&mut scene, "A", NodeKind::Geometry);
         let b = node(&mut scene, "B", NodeKind::Geometry);
         let mut ui = SelectionUi::default();
-        ui.viewport_pick(&mut scene, PointPick::Hit(a));
+        ui.viewport_pick(&mut scene, PointPick::Hit(a), SelectionMode::Replace);
         scene.execute(SceneCommand::SetNodeProperties { id: b, properties: NodeProperties { frozen: true, ..Default::default() } }).unwrap();
         let before = scene.summary();
-        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(b)));
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(b), SelectionMode::Replace));
         assert_eq!(scene.summary(), before);
         scene.execute(SceneCommand::SetSelectionLocked { locked: true }).unwrap();
         let before = scene.summary();
-        assert!(!ui.viewport_pick(&mut scene, PointPick::Miss));
-        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(a)));
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Miss, SelectionMode::Replace));
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(a), SelectionMode::Replace));
         assert_eq!(scene.summary(), before);
+    }
+
+    #[test]
+    fn viewport_modifier_modes_are_independent_of_explorer_rows() {
+        assert_eq!(viewport_click_mode(egui::Modifiers::NONE), Some(SelectionMode::Replace));
+        assert_eq!(viewport_click_mode(egui::Modifiers::CTRL), Some(SelectionMode::Add));
+        assert_eq!(viewport_click_mode(egui::Modifiers::COMMAND), Some(SelectionMode::Add));
+        assert_eq!(viewport_click_mode(egui::Modifiers::ALT), Some(SelectionMode::Remove));
+        assert_eq!(viewport_click_mode(egui::Modifiers::SHIFT), None);
+        assert_eq!(viewport_click_mode(egui::Modifiers { ctrl: true, alt: true, ..Default::default() }), None);
+        assert_eq!(viewport_click_mode(egui::Modifiers { command: true, shift: true, ..Default::default() }), None);
+        assert_eq!(viewport_click_mode(egui::Modifiers { alt: true, shift: true, ..Default::default() }), None);
+        assert_eq!(viewport_click_mode(egui::Modifiers { mac_cmd: true, ..Default::default() }), Some(SelectionMode::Add));
+        assert_eq!(click_mode(egui::Modifiers::CTRL), SelectionMode::Toggle);
+        assert_eq!(click_mode(egui::Modifiers::SHIFT), SelectionMode::Add);
+    }
+
+    #[test]
+    fn viewport_modifier_selection_is_atomic_and_noops_preserve_redo() {
+        use crate::real_viewport::PointPick;
+        let mut scene = SceneAdapter::initial();
+        let a = node(&mut scene, "A", NodeKind::Geometry);
+        let b = node(&mut scene, "B", NodeKind::Geometry);
+        let c = node(&mut scene, "C", NodeKind::Geometry);
+        let mut ui = SelectionUi::default();
+        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(a), SelectionMode::Replace));
+        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(b), SelectionMode::Add));
+        assert_eq!(scene.state().selection_count(), 2);
+        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(a), SelectionMode::Remove));
+        assert_eq!(scene.state().selected_nodes().collect::<Vec<_>>(), vec![b]);
+        scene.undo();
+        assert_eq!(scene.state().selection_count(), 2);
+        let before = scene.summary();
+        let revision = scene.revision();
+        assert!(before.redo_key.is_some());
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(a), SelectionMode::Add));
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(c), SelectionMode::Remove));
+        for mode in [SelectionMode::Add, SelectionMode::Remove] {
+            assert!(!ui.viewport_pick(&mut scene, PointPick::Miss, mode));
+            assert!(!ui.viewport_pick(&mut scene, PointPick::Blocked, mode));
+        }
+        assert_eq!(scene.summary(), before);
+        assert_eq!(scene.revision(), revision);
+        scene.redo();
+        assert_eq!(scene.state().selected_nodes().collect::<Vec<_>>(), vec![b]);
+        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(b), SelectionMode::Remove));
+        assert_eq!(scene.state().selection_count(), 0);
+        scene.undo();
+        assert!(scene.state().is_selected(b));
+    }
+
+    #[test]
+    fn viewport_modifier_selection_respects_lock_and_eligibility() {
+        use crate::real_viewport::PointPick;
+        let mut scene = SceneAdapter::initial();
+        let a = node(&mut scene, "A", NodeKind::Geometry);
+        let b = node(&mut scene, "B", NodeKind::Geometry);
+        let mut ui = SelectionUi::default();
+        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(a), SelectionMode::Replace));
+        scene.execute(SceneCommand::SetNodeProperties { id: b, properties: NodeProperties { frozen: true, ..Default::default() } }).unwrap();
+        let before = scene.summary();
+        let revision = scene.revision();
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(b), SelectionMode::Add));
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(b), SelectionMode::Remove));
+        assert_eq!(scene.summary(), before);
+        assert_eq!(scene.revision(), revision);
+        scene.execute(SceneCommand::SetSelectionLocked { locked: true }).unwrap();
+        let before = scene.summary();
+        let revision = scene.revision();
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(a), SelectionMode::Remove));
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(a), SelectionMode::Add));
+        assert_eq!(scene.summary(), before);
+        assert_eq!(scene.revision(), revision);
     }
 
     #[test]

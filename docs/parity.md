@@ -238,4 +238,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 
 ## Phase 2.05.E.2 — Real viewport point selection
 
-2.05.E.1 accepted 60/60 at 479e98dcdc40. Plain primary click picks continuous nearest visible real geometry with shared camera, selection lock, eligibility and transactional scene history. Frozen/filtered surfaces occlude and block, hidden surfaces omitted. Background clears; repeated hits/misses preserve history. Explorer focus follows successful point selection. Existing navigation, sample source, overlays and double-click maximize retained. No real modifier clicks, region, edge/proxy picking or gizmo interaction yet. See [contracts](viewport-2.05-e-2.md). Local validation pending.
+2.05.E.1 accepted 60/60 at 479e98dcdc40. Plain primary click picks continuous nearest visible real geometry with shared camera, selection lock, eligibility and transactional scene history. Frozen/filtered surfaces occlude and block, hidden surfaces omitted. Background clears; repeated hits/misses preserve history. Explorer focus follows successful point selection. Existing navigation, sample source, overlays and double-click maximize retained. No real modifier clicks, region, edge/proxy picking or gizmo interaction yet. See [contracts](viewport-2.05-e-2.md). Accepted 97/97 at 7719550ae539.
+
+## Phase 2.05.E.3 — Real viewport modifier point selection
+2.05.E.2 accepted 97/97. Ctrl/Command adds; Alt/Option removes; plain click replaces; modified misses and redundant operations preserve history and focus. Shift and ambiguous combinations reserved. Existing occlusion, selection lock, filters, sample mode, and navigation retained. See [contracts](viewport-2.05-e-3.md). Local validation pending.
