@@ -9,6 +9,7 @@ use maxcraft_core::{Bounds, NodeId, Vec2 as WorldVec2, Vec3};
 use crate::viewport_navigation::Mode;
 use maxcraft_i18n::Locale;
 use maxcraft_scene::SceneState;
+use maxcraft_viewport::{raycast, RayMesh, MAX_RAY_OBJECTS};
 use maxcraft_theme as theme;
 use std::collections::BTreeSet;
 use maxcraft_viewport::{
@@ -98,6 +99,46 @@ fn base_span(view: ViewState) -> f64 {
 
 fn viewport_size(rect: Rect) -> ViewportResult<ViewportSize> {
     ViewportSize::new(f64::from(rect.width()), f64::from(rect.height()))
+}
+
+/// Distinguish an empty background from a visible but ineligible
+/// surface. A blocked click must not clear the current selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PointPick {
+    Blocked,
+    Miss,
+    Hit(NodeId),
+}
+
+/// Read-only continuous surface picking with the same camera as paint.
+/// All visible real geometry occludes, including frozen/filtered nodes.
+/// The display filter suppresses the entire operation, not just its hit.
+/// The caller controls gesture policy and commits document selection.
+pub(crate) fn pick_point(state: &SceneState, view: ViewState, rect: Rect, point: Pos2) -> ViewportResult<PointPick> {
+    if state.selection_locked() || !view.display.enabled || !view.visual.visible(0) {
+        return Ok(PointPick::Blocked);
+    }
+    let camera = camera_for(view, viewport_size(rect)?)?;
+    let local = point - rect.min;
+    let ray = camera.ray_query(WorldVec2::new(f64::from(local.x), f64::from(local.y))?)?;
+    let mut objects = Vec::new();
+    for node in state.nodes() {
+        let Some(geometry) = node.geometry() else { continue; };
+        let id = node.id();
+        let properties = state.effective_properties(id).map_err(|_| ViewportError::CoordinateRange)?;
+        if properties.hidden { continue; }
+        if objects.len() >= MAX_RAY_OBJECTS { return Err(ViewportError::WorkLimitExceeded); }
+        let model = state.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
+        objects.try_reserve(1).map_err(|_| ViewportError::AllocationFailed)?;
+        objects.push(RayMesh { node: id, mesh: geometry.mesh(), model });
+    }
+    let Some(hit) = raycast(ray, &objects)? else { return Ok(PointPick::Miss); };
+    let id = hit.surface.node;
+    if state.is_selectable(id).map_err(|_| ViewportError::CoordinateRange)? {
+        Ok(PointPick::Hit(id))
+    } else {
+        Ok(PointPick::Blocked)
+    }
 }
 
 fn checked_candidate(view: ViewState, size: ViewportSize) -> ViewportResult<ViewState> {
@@ -741,6 +782,98 @@ mod tests {
         view.project(point).unwrap().unwrap().position()
     }
     fn near(a: f64, b: f64) { assert!((a-b).abs() < 1e-7, "{a} != {b}"); }
+
+    #[test]
+    fn point_pick_uses_viewport_origin_and_all_real_styles() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let before = scene.state().clone();
+        let rect = Rect::from_min_size(Pos2::new(73.0, 29.0), Vec2::new(600.0, 400.0));
+        for kind in ViewKind::OPTIONS {
+            let mut state = ViewState::new(kind);
+            for &style in REAL_STYLES {
+                state.shading = style;
+                let camera = camera_for(state, viewport_size(rect).unwrap()).unwrap();
+                // Use a point strictly inside the box, rather than a vertex.
+                let point = center(camera, v(0.0, 0.0, 0.5));
+                let point = rect.min + Vec2::new(point.x() as f32, point.y() as f32);
+                assert_eq!(pick_point(scene.state(), state, rect, point).unwrap(), PointPick::Hit(id), "{kind:?} {style}");
+                assert_eq!(pick_point(scene.state(), state, rect, rect.min + Vec2::splat(1.0)).unwrap(), PointPick::Miss);
+            }
+        }
+        assert_eq!(scene.state(), &before);
+    }
+
+    #[test]
+    fn point_pick_nearest_visible_node_and_blocked_surface_policy() {
+        let mut scene = SceneAdapter::initial();
+        let behind = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let front = create(&mut scene, PrimitiveKind::Sphere, translation(0.0, 0.0, 3.0));
+        let state = ViewState::new(ViewKind::Top);
+        let rect = nav_rect();
+        let pick = |scene: &SceneAdapter| pick_point(scene.state(), state, rect, rect.center()).unwrap();
+        assert_eq!(pick(&scene), PointPick::Hit(front));
+        scene.execute(SceneCommand::SetNodeProperties { id: front, properties: NodeProperties { frozen: true, ..Default::default() } }).unwrap();
+        assert_eq!(pick(&scene), PointPick::Blocked);
+        scene.execute(SceneCommand::SetNodeProperties { id: front, properties: NodeProperties { hidden: true, ..Default::default() } }).unwrap();
+        assert_eq!(pick(&scene), PointPick::Hit(behind));
+        scene.execute(SceneCommand::SetSelectionFilter { filter: maxcraft_scene::SelectionFilter::Kind(NodeKind::Camera) }).unwrap();
+        assert_eq!(pick(&scene), PointPick::Blocked);
+    }
+
+    #[test]
+    fn point_pick_honors_lock_display_and_layer_properties() {
+        let mut scene = SceneAdapter::initial();
+        create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let mut state = ViewState::new(ViewKind::Top);
+        let rect = nav_rect();
+        let layer = scene.state().current_layer();
+        scene.execute(SceneCommand::SetLayerProperties { id: layer, properties: LayerProperties { hidden: true, ..Default::default() } }).unwrap();
+        assert_eq!(pick_point(scene.state(), state, rect, rect.center()).unwrap(), PointPick::Miss);
+        scene.execute(SceneCommand::SetLayerProperties { id: layer, properties: LayerProperties { frozen: true, ..Default::default() } }).unwrap();
+        assert_eq!(pick_point(scene.state(), state, rect, rect.center()).unwrap(), PointPick::Blocked);
+        scene.execute(SceneCommand::SetLayerProperties { id: layer, properties: LayerProperties::default() }).unwrap();
+        scene.execute(SceneCommand::SetSelectionLocked { locked: true }).unwrap();
+        assert_eq!(pick_point(scene.state(), state, rect, rect.min).unwrap(), PointPick::Blocked);
+        scene.execute(SceneCommand::SetSelectionLocked { locked: false }).unwrap();
+        state.visual.set_visible(0, false);
+        assert_eq!(pick_point(scene.state(), state, rect, rect.center()).unwrap(), PointPick::Blocked);
+        state.visual.set_visible(0, true);
+        state.display.enabled = false;
+        assert_eq!(pick_point(scene.state(), state, rect, rect.center()).unwrap(), PointPick::Blocked);
+    }
+
+    #[test]
+    fn point_pick_uses_hierarchy_and_effective_screen_transform() {
+        let mut scene = SceneAdapter::initial();
+        let SceneCommandOutcome::NodeCreated(parent) = scene.execute(SceneCommand::CreateNode {
+            name: "Pick parent", kind: NodeKind::Empty,
+            transform: Transform::new(v(2.0, 1.0, 0.0), Quaternion::from_axis_angle(Vec3::Z, 0.3).unwrap(), v(-1.5, 0.5, 1.0)),
+        }).unwrap() else { panic!("parent"); };
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        scene.execute(SceneCommand::SetParent { id, parent: Some(parent) }).unwrap();
+        let mut state = ViewState::new(ViewKind::Top);
+        state.screen_mode = true;
+        state.screen_pose.adjust(Mode::Pan, Vec2::new(30.0, -20.0), 400.0);
+        let rect = nav_rect();
+        let camera = camera_for(state, viewport_size(rect).unwrap()).unwrap();
+        let target = scene.state().world_matrix(id).unwrap().transform_point(v(0.0, 0.0, 0.5)).unwrap();
+        let point = center(camera, target);
+        let point = rect.min + Vec2::new(point.x() as f32, point.y() as f32);
+        assert_eq!(pick_point(scene.state(), state, rect, point).unwrap(), PointPick::Hit(id));
+    }
+
+    #[test]
+    fn point_pick_invalid_coordinates_and_overflow_do_not_mutate_scene() {
+        let mut scene = SceneAdapter::initial();
+        create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let state = ViewState::new(ViewKind::Top);
+        let rect = nav_rect();
+        let before = scene.state().clone();
+        assert_eq!(pick_point(scene.state(), state, rect, rect.min - Vec2::splat(1.0)), Err(ViewportError::InvalidScreenPoint));
+        assert!(pick_point(scene.state(), state, Rect::from_min_size(Pos2::ZERO, Vec2::ZERO), Pos2::ZERO).is_err());
+        assert_eq!(scene.state(), &before);
+    }
 
     #[test]
     fn all_view_kinds_have_valid_centered_cameras() {

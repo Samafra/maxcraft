@@ -55,6 +55,14 @@ fn compare_rows(a: &SceneNodeRow<'_>, b: &SceneNodeRow<'_>, columns: &Columns, l
 }
 
 impl RealExplorer {
+    pub(super) fn follow_viewport_selection(&mut self, id: Option<NodeId>) {
+        if self.focused != id {
+            self.focused = id;
+            self.error = None;
+            self.properties.reset();
+        }
+    }
+
     pub(super) fn focus_node(&mut self, id: NodeId) {
         self.focused = Some(id);
         self.error = None;

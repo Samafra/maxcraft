@@ -19,3 +19,7 @@ raycast accepts immutable RayMesh records (unique typed node ID, mesh reference,
 Run cargo test -p maxcraft-viewport --locked --test raycast; cargo test -p maxcraft-viewport --locked; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. Manual regressions only: UI picking deliberately not connected. Exact reference appearance and unavailable platform certification deferred. Native timing results from prior phase not supplied, no performance claim.
 
 Next 2.05.E.2 — connect real viewport point selection to scene history, with visibility/filter/lock policy, trackpad click gesture and independent samples. Region selection and gizmos later.
+
+## Acceptance update
+
+User confirmed 60/60 after correction 479e98dcdc40 (test variable name collision only). Cumulative accepted checklist: 3,850 (1,647 phase 1; 2,203 phase 2). Proceed to 2.05.E.2.

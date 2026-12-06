@@ -157,6 +157,10 @@ impl Explorer {
         }
     }
 
+    pub(crate) fn follow_viewport_selection(&mut self, id: Option<maxcraft_core::NodeId>) {
+        self.real.follow_viewport_selection(id);
+    }
+
     pub(crate) fn has_real_focus(&self, scene: &SceneAdapter) -> bool {
         self.real.has_focus(scene)
     }

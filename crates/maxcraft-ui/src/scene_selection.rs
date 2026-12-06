@@ -71,6 +71,30 @@ pub(crate) struct SelectionUi {
 }
 
 impl SelectionUi {
+    pub(crate) fn is_open(&self) -> bool { self.page.is_some() }
+
+    pub(crate) fn clear_error(&mut self) { self.error = None; }
+
+    /// Apply a single plain viewport click via the same transactional
+    /// selection API as Explorer rows. Return whether presentation focus
+    /// may follow the result (including a repeated hit or empty miss).
+    pub(crate) fn viewport_pick(&mut self, scene: &mut SceneAdapter, pick: crate::real_viewport::PointPick) -> bool {
+        use crate::real_viewport::PointPick;
+        if scene.state().selection_locked() { return false; }
+        match pick {
+            PointPick::Blocked => return false,
+            PointPick::Hit(id) => {
+                if !scene.state().is_selectable(id).unwrap_or(false) { return false; }
+                self.error = select_node(scene, id, SelectionMode::Replace);
+            }
+            PointPick::Miss => {
+                self.error = if scene.state().selection_count() == 0 { None }
+                    else { scene.execute(SceneCommand::ClearSelection).err() };
+            }
+        }
+        self.error.is_none()
+    }
+
     pub(crate) fn run(&mut self, scene: &mut SceneAdapter, command: SceneCommand<'_>) {
         self.error = scene.execute(command).err();
     }
@@ -279,6 +303,54 @@ mod tests {
             name, kind, transform: Transform::IDENTITY,
         }).unwrap() else { panic!("expected node"); };
         id
+    }
+
+    #[test]
+    fn viewport_pick_is_transactional_and_noop_preserves_redo() {
+        use crate::real_viewport::PointPick;
+        let mut scene = SceneAdapter::initial();
+        let a = node(&mut scene, "A", NodeKind::Geometry);
+        let b = node(&mut scene, "B", NodeKind::Geometry);
+        let mut ui = SelectionUi::default();
+        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(a)));
+        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(b)));
+        scene.undo();
+        assert!(scene.state().is_selected(a));
+        let summary = scene.summary();
+        let revision = scene.revision();
+        assert!(summary.redo_key.is_some());
+        assert!(ui.viewport_pick(&mut scene, PointPick::Hit(a)));
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Blocked));
+        assert_eq!(scene.summary(), summary);
+        assert_eq!(scene.revision(), revision);
+        scene.redo();
+        assert!(scene.state().is_selected(b));
+        assert!(ui.viewport_pick(&mut scene, PointPick::Miss));
+        assert_eq!(scene.state().selection_count(), 0);
+        let summary = scene.summary();
+        assert!(ui.viewport_pick(&mut scene, PointPick::Miss));
+        assert_eq!(scene.summary(), summary);
+        scene.undo();
+        assert!(scene.state().is_selected(b));
+    }
+
+    #[test]
+    fn viewport_pick_rechecks_lock_and_eligibility() {
+        use crate::real_viewport::PointPick;
+        let mut scene = SceneAdapter::initial();
+        let a = node(&mut scene, "A", NodeKind::Geometry);
+        let b = node(&mut scene, "B", NodeKind::Geometry);
+        let mut ui = SelectionUi::default();
+        ui.viewport_pick(&mut scene, PointPick::Hit(a));
+        scene.execute(SceneCommand::SetNodeProperties { id: b, properties: NodeProperties { frozen: true, ..Default::default() } }).unwrap();
+        let before = scene.summary();
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(b)));
+        assert_eq!(scene.summary(), before);
+        scene.execute(SceneCommand::SetSelectionLocked { locked: true }).unwrap();
+        let before = scene.summary();
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Miss));
+        assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(a)));
+        assert_eq!(scene.summary(), before);
     }
 
     #[test]

@@ -235,3 +235,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.05.E.1 — Spatial ray queries
 
 2.05.D.6 accepted 80/80. Independent finite Near/Far ray queries, AABB slabs, two-sided scaled triangle intersections, original node/face/triangle/vertex identity, world position and barycentrics, full affine transforms and bounded aggregate scan. No viewport click handling, selection mutation, BVH or exact reference picking claim. See [contracts](viewport-2.05-e-1.md). Local validation pending.
+
+## Phase 2.05.E.2 — Real viewport point selection
+
+2.05.E.1 accepted 60/60 at 479e98dcdc40. Plain primary click picks continuous nearest visible real geometry with shared camera, selection lock, eligibility and transactional scene history. Frozen/filtered surfaces occlude and block, hidden surfaces omitted. Background clears; repeated hits/misses preserve history. Explorer focus follows successful point selection. Existing navigation, sample source, overlays and double-click maximize retained. No real modifier clicks, region, edge/proxy picking or gizmo interaction yet. See [contracts](viewport-2.05-e-2.md). Local validation pending.

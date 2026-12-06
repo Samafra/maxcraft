@@ -1473,6 +1473,45 @@ impl Workspace {
         }
     }
 
+    // Only the plain primary click is migrated here. Preserve the existing
+    // double-click maximize gesture, navigation and sample interactions.
+    // The top strip and cube are excluded even if an overlay widget has
+    // not yet been registered during the current immediate-mode pass.
+    fn viewport_pick_allowed(&self, index: usize, rect: Rect, point: Pos2, modifiers: egui::Modifiers) -> bool {
+        !self.explorer.is_samples()
+            && !self.real_selection.is_open()
+            && !self.wheel_open
+            && !self.docking.dragging()
+            && self.navigation_mode == Mode::None
+            && !self.views[index].screen_mode
+            && matches!(self.toolbar.selection_tools().mode_key(), "Select" | "Move" | "Rotate" | "Scale")
+            && modifiers == egui::Modifiers::NONE
+            && rect.contains(point)
+            && point.y > rect.top() + theme::VIEW_MENU_HEIGHT
+            // Clicking an inactive slot activates it; reserve the cube
+            // area that will appear there too. No cube in tiny viewports.
+            && !(self.cube_visibility.visible(true)
+                && rect.width() >= theme::CUBE_SIZE * 2.0
+                && rect.height() >= theme::CUBE_SIZE * 2.0
+                && viewport_controls::cube_bounds(rect).contains(point))
+    }
+
+    fn pick_viewport_point(&mut self, index: usize, rect: Rect, point: Pos2) {
+        use crate::real_viewport::PointPick;
+        self.viewport_fit_status = None;
+        self.real_edit.clear_message();
+        self.real_selection.clear_error();
+        match crate::real_viewport::pick_point(self.scene_adapter.state(), self.views[index], rect, point) {
+            Ok(pick) => {
+                if self.real_selection.viewport_pick(&mut self.scene_adapter, pick) {
+                    let id = match pick { PointPick::Hit(id) => Some(id), _ => None };
+                    self.explorer.follow_viewport_selection(id);
+                }
+            }
+            Err(_) => self.viewport_fit_status = Some("Viewport selection unavailable"),
+        }
+    }
+
     fn draw_view(&mut self, ui: &mut egui::Ui, rect: Rect, index: usize) {
         let locale = self.locale;
         let samples = self.explorer.is_samples();
@@ -1559,6 +1598,19 @@ impl Workspace {
                         }
                     }
                 }
+            }
+        }
+        // A click is a completed primary press/release, not a pointer
+        // motion, drag, scroll or secondary/quad-menu interaction.
+        if interactive && mode == Mode::None && response.clicked_by(egui::PointerButton::Primary)
+            && !response.double_clicked()
+        {
+            if let Some(point) = response.interact_pointer_pos().filter(|&point| {
+                self.viewport_pick_allowed(index, rect, point, ui.input(|input| input.modifiers))
+                    && ui.input(|input| input.raw_scroll_delta == Vec2::ZERO && input.zoom_delta() == 1.0)
+            }) {
+                self.pick_viewport_point(index, rect, point);
+                ui.ctx().request_repaint();
             }
         }
         if !self.operations.is_open() && self.object_dialog.is_none() && !self.quad.is_open() && response.clicked() { self.active_view = index; }
@@ -2451,6 +2503,95 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn viewport_pick_gesture_policy_excludes_controls_and_other_tools() {
+        let mut workspace = Workspace::initial();
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0));
+        let center = rect.center();
+        let index = 3;
+        assert!(workspace.viewport_pick_allowed(index, rect, center, egui::Modifiers::NONE));
+        for modifiers in [egui::Modifiers::SHIFT, egui::Modifiers::COMMAND, egui::Modifiers::CTRL, egui::Modifiers::ALT] {
+            assert!(!workspace.viewport_pick_allowed(index, rect, center, modifiers));
+        }
+        assert!(!workspace.viewport_pick_allowed(index, rect, rect.left_top(), egui::Modifiers::NONE));
+        assert!(!workspace.viewport_pick_allowed(index, rect, viewport_controls::cube_bounds(rect).center(), egui::Modifiers::NONE));
+        workspace.navigation_mode = Mode::Pan;
+        assert!(!workspace.viewport_pick_allowed(index, rect, center, egui::Modifiers::NONE));
+        workspace.navigation_mode = Mode::None;
+        workspace.views[index].screen_mode = true;
+        assert!(!workspace.viewport_pick_allowed(index, rect, center, egui::Modifiers::NONE));
+        workspace.views[index].screen_mode = false;
+        workspace.wheel_open = true;
+        assert!(!workspace.viewport_pick_allowed(index, rect, center, egui::Modifiers::NONE));
+        workspace.wheel_open = false;
+        workspace.dispatch("Select By Name");
+        assert!(!workspace.viewport_pick_allowed(index, rect, center, egui::Modifiers::NONE));
+        workspace.real_selection.close();
+        workspace.explorer.set_samples(true);
+        assert!(!workspace.viewport_pick_allowed(index, rect, center, egui::Modifiers::NONE));
+    }
+
+    #[test]
+    fn viewport_pick_updates_document_and_explorer_focus_with_undo() {
+        let mut workspace = Workspace::initial();
+        let maxcraft_scene::SceneCommandOutcome::NodeCreated(id) = workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+            name: "Pick box", transform: maxcraft_core::Transform::IDENTITY,
+            params: maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap() else { panic!("box"); };
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0));
+        workspace.pick_viewport_point(0, rect, rect.center());
+        assert!(workspace.scene_adapter.state().is_selected(id));
+        assert!(workspace.explorer.has_real_focus(&workspace.scene_adapter));
+        workspace.pick_viewport_point(0, rect, rect.min - Vec2::splat(1.0));
+        assert!(workspace.scene_adapter.state().is_selected(id));
+        assert_eq!(workspace.viewport_fit_status, Some("Viewport selection unavailable"));
+        workspace.pick_viewport_point(0, rect, rect.min + Vec2::new(40.0, 60.0));
+        assert_eq!(workspace.scene_adapter.state().selection_count(), 0);
+        assert!(!workspace.explorer.has_real_focus(&workspace.scene_adapter));
+        workspace.scene_adapter.undo();
+        assert!(workspace.scene_adapter.state().is_selected(id));
+        workspace.scene_adapter.redo();
+        assert_eq!(workspace.scene_adapter.state().selection_count(), 0);
+    }
+
+    #[test]
+    fn viewport_primary_press_release_selects_once_and_motion_does_not() {
+        let ctx = egui::Context::default();
+        let mut workspace = Workspace::initial();
+        workspace.active_view = 0;
+        workspace.cube_visibility = CubeVisibility::Hidden;
+        let maxcraft_scene::SceneCommandOutcome::NodeCreated(id) = workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+            name: "Trackpad box", transform: maxcraft_core::Transform::IDENTITY,
+            params: maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap() else { panic!("box"); };
+        let rect = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::new(600.0, 400.0));
+        let point = rect.center();
+        let render = |workspace: &mut Workspace, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+                events, ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| workspace.draw_view(ui, rect, 0));
+            });
+        };
+        let button = |pressed| egui::Event::PointerButton {
+            pos: point, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+        };
+        render(&mut workspace, vec![]);
+        let before = workspace.scene_adapter.summary();
+        render(&mut workspace, vec![egui::Event::PointerMoved(point)]);
+        assert_eq!(workspace.scene_adapter.summary(), before);
+        render(&mut workspace, vec![button(true)]);
+        assert_eq!(workspace.scene_adapter.summary(), before);
+        render(&mut workspace, vec![button(false)]);
+        assert!(workspace.scene_adapter.state().is_selected(id));
+        let selected = workspace.scene_adapter.summary();
+        render(&mut workspace, vec![egui::Event::PointerMoved(point + Vec2::new(1.0, 0.0))]);
+        assert_eq!(workspace.scene_adapter.summary(), selected);
+        assert_eq!(workspace.active_view, 0);
+    }
 
     #[test]
     fn viewport_cache_releases_slots_not_drawn_in_current_layout() {
