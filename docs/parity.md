@@ -211,3 +211,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.05.D.1 — Surface triangle projection
 
 2.05.C.2.B accepted 76/76. Independent surface projection of real polygon faces, deterministic triangulation, homogeneous six-plane triangle clipping, screen triangles with facing, depth, reciprocal w and source face/triangle identity. No surface drawing, back-face culling, normals/lighting, rasterization, depth testing or shaded mode claim. Wireframe UI unchanged. See [contracts](viewport-2.05-d-1.md). Local validation pending.
+
+## Phase 2.05.D.2 — CPU visibility rasterization
+
+2.05.D.1 accepted 58/58 (corrected boundary fixture). Bounded single-sample triangle rasterization, integer subpixel top-left coverage, screen-linear normalized depth, stable tie resolution, visible node/face/source triangle provenance and checked work/size limits. No shading, color raster, UI mode, picking or GPU claim. See [contracts](viewport-2.05-d-2.md). Local validation pending.

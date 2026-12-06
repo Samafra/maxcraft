@@ -17,3 +17,7 @@ Limits: 262144 vertices and source corners, 128 corners per face, 131072 input t
 34 new integration tests in tests/surface.rs plus one internal output-budget test (35 total). Prior 64 viewport tests retained. Independent JavaScript comparison of 12,000 triangles (6,000 perspective, 6,000 orthographic, with varied screen transforms) against pairwise half-plane intersections in barycentric coordinates: 6,321 visible, 5,679 rejected, no discrepancies in visibility, maximum absolute signed NDC area difference 9.64e-14. This is a mathematical cross-check, not execution of Rust. A deterministic nine-vertex test reaches the theoretical seven-triangle cap. Author has not executed Cargo/Clippy/rustfmt or platform builds. Run cargo test -p maxcraft-viewport --locked --test surface; cargo test -p maxcraft-viewport --locked; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. Manual regressions only: real wireframe, navigation, independent source banks, screen mode, layout and themes. No new UI mode to validate. Exact visual and unavailable platform certification deferred.
 
 Next 2.05.D.2: bounded CPU rasterization and depth buffer with deterministic coverage, depth comparisons and occlusion tests, separate from UI.
+
+## Acceptance update
+
+User confirmed 58/58 at c3c94fae80c9 after correcting the collinear boundary test fixture. Cumulative accepted checklist: 3,391 (1,647 phase 1; 1,744 phase 2). Proceed to 2.05.D.2 CPU rasterization and depth visibility.
