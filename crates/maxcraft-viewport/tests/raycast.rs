@@ -340,9 +340,9 @@ fn single_face_corner_limit_is_checked_before_polygon_evaluation() {
 fn geometric_hit_agrees_with_raster_on_interior_pixel_centers() {
     use maxcraft_viewport::{project_colored_surface, render_color, RasterSize};
     let view = camera(Projection::Perspective { fov_y: 1.0 });
-    let far = mesh(-7.0);
-    let near = mesh(-4.0);
-    let objects = [object(&far, 1, Matrix4::IDENTITY), object(&near, 2, Matrix4::IDENTITY)];
+    let far_mesh = mesh(-7.0);
+    let near_mesh = mesh(-4.0);
+    let objects = [object(&far_mesh, 1, Matrix4::IDENTITY), object(&near_mesh, 2, Matrix4::IDENTITY)];
     let mut inputs = Vec::new();
     for object in objects {
         inputs.extend(project_colored_surface(object.mesh, object.model, view, object.node, [200; 3]).unwrap());
