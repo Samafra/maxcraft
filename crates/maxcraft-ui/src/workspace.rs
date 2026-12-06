@@ -1411,7 +1411,7 @@ impl Workspace {
                         ui.close_menu();
                     }
                 }
-                ui.weak(locale.text("Real scene supports wireframe and shaded"));
+                ui.weak(locale.text("Real scene supports surface and edge modes"));
             }
             ui.menu_button(locale.text("Display Filters"), |ui| view.visual.filters_ui(ui, locale));
             if samples && ui.button(locale.text("Visual Style")).clicked() {

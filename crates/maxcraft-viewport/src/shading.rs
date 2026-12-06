@@ -97,6 +97,7 @@ pub struct ColorFrame {
 impl ColorFrame {
     pub fn visibility(&self) -> &RasterFrame { &self.visibility }
     pub fn pixels(&self) -> &[[u8; 4]] { &self.pixels }
+    pub(crate) fn pixels_mut(&mut self) -> &mut [[u8; 4]] { &mut self.pixels }
 }
 
 /// Resolve colors from exactly the rasterizer's winning input. A source

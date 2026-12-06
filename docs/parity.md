@@ -219,3 +219,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.05.D.3 — Real flat shaded preview
 
 2.05.D.2 accepted 52/52. Original two-sided face lighting, oriented transformed normals, opaque depth-resolved RGB, transparent background, real Default Shading and Shaded with capped CPU preview resolution and per-view cache. Wireframe retained, other sample modes not certified real. See [contracts](viewport-2.05-d-3.md). Local validation pending.
+
+## Phase 2.05.D.4 — Depth-aware edges and selection outlines
+
+2.05.D.3 accepted 77/77. Original polygon edge incidence, bounded one-pixel depth-aware line pass, stable overlap resolution, real Edged Faces and Hidden Line, visible selected-node boundary outline in surface modes. Discrete approximation at capped preview resolution; no exact reference parity or continuous hidden-line computation. See [contracts](viewport-2.05-d-4.md). Local validation pending.

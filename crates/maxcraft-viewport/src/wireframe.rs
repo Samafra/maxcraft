@@ -1,7 +1,7 @@
 //! Deterministic CPU wireframe extraction from real polygon boundaries.
 use crate::{ScreenSegment, ViewProjection, ViewportError, ViewportResult};
 use maxcraft_core::Matrix4;
-use maxcraft_geometry::{EdgeKey, Mesh};
+use maxcraft_geometry::{Edge, EdgeKey, FaceIndex, Mesh};
 
 /// Conservative per-mesh budget, covering all currently supported
 /// primitive meshes. Not a byte count or a guarantee of available RAM.
@@ -24,6 +24,41 @@ pub fn project_wireframe(
     model: Matrix4,
     view: ViewProjection,
 ) -> ViewportResult<Vec<WireEdge>> {
+    project_edges(mesh, model, view, |wire, _| Ok(wire))
+}
+
+/// Project the same original polygon boundaries with their local face
+/// incidence. These identities let the visibility pass distinguish a
+/// surface sharing the edge from an unrelated occluder.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DepthEdge {
+    pub wire: WireEdge,
+    incident_faces: Vec<FaceIndex>,
+}
+
+impl DepthEdge {
+    pub fn incident_faces(&self) -> &[FaceIndex] { &self.incident_faces }
+}
+
+pub fn project_depth_edges(
+    mesh: &Mesh,
+    model: Matrix4,
+    view: ViewProjection,
+) -> ViewportResult<Vec<DepthEdge>> {
+    project_edges(mesh, model, view, |wire, edge| {
+        let mut incident_faces = Vec::new();
+        incident_faces.try_reserve_exact(edge.uses().len()).map_err(|_| ViewportError::AllocationFailed)?;
+        incident_faces.extend(edge.uses().iter().map(|usage| usage.face));
+        Ok(DepthEdge { wire, incident_faces })
+    })
+}
+
+fn project_edges<T>(
+    mesh: &Mesh,
+    model: Matrix4,
+    view: ViewProjection,
+    mut make: impl FnMut(WireEdge, &Edge) -> ViewportResult<T>,
+) -> ViewportResult<Vec<T>> {
     if !model.is_affine() {
         return Err(ViewportError::NonAffineModel);
     }
@@ -45,10 +80,10 @@ pub fn project_wireframe(
     let topology = mesh.topology();
     let mut result = Vec::new();
     result.try_reserve_exact(topology.edge_count()).map_err(|_| ViewportError::AllocationFailed)?;
-    for &edge in topology.edges().keys() {
+    for (&edge, incidence) in topology.edges() {
         let [a,b] = edge.endpoints();
         if let Some(segment) = view.project_clip_segment(points[a.0], points[b.0])? {
-            result.push(WireEdge { edge, segment });
+            result.push(make(WireEdge { edge, segment }, incidence)?);
         }
     }
     Ok(result)

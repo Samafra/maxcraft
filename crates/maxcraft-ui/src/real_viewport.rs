@@ -10,9 +10,10 @@ use crate::viewport_navigation::Mode;
 use maxcraft_i18n::Locale;
 use maxcraft_scene::SceneState;
 use maxcraft_theme as theme;
+use std::collections::BTreeSet;
 use maxcraft_viewport::{
     orbit_direction, project_wireframe, target_plane_offset, Camera, Framing, Projection, ScreenSegment, ViewProjection, ViewportError,
-    project_lit_surface, render_color, ColorFrame, FlatLight, RasterSize, MAX_RASTER_TRIANGLES, MAX_SURFACE_TRIANGULATION_WORK,
+    compose_edges, project_depth_edges, project_lit_surface, render_color, ColorFrame, EdgeInput, EdgeOverlay, FlatLight, RasterSize, MAX_OVERLAY_EDGES, MAX_RASTER_TRIANGLES, MAX_SURFACE_TRIANGULATION_WORK,
     ViewportResult, ViewportSize, WireEdge, MAX_WIREFRAME_CORNERS, MAX_WIREFRAME_VERTICES,
 };
 
@@ -399,14 +400,60 @@ fn notice(painter: &egui::Painter, rect: Rect, text: &str) {
 
 /// Real modes are deliberately explicit. Unsupported saved sample styles
 /// fall back to Wireframe, without rewriting the stored preferences.
-pub(crate) const REAL_STYLES: &[&str] = &["Default Shading", "Shaded", "Wireframe"];
+pub(crate) const REAL_STYLES: &[&str] = &["Default Shading", "Shaded", "Edged Faces", "Hidden Line", "Wireframe"];
 
 pub(crate) fn real_style(style: &'static str) -> &'static str {
     if REAL_STYLES.contains(&style) { style } else { "Wireframe" }
 }
 
-fn is_shaded(style: &'static str) -> bool {
-    matches!(real_style(style), "Default Shading" | "Shaded")
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SurfaceMode {
+    Shaded,
+    Edged,
+    HiddenLine,
+}
+
+fn surface_mode(style: &'static str) -> Option<SurfaceMode> {
+    match real_style(style) {
+        "Default Shading" | "Shaded" => Some(SurfaceMode::Shaded),
+        "Edged Faces" => Some(SurfaceMode::Edged),
+        "Hidden Line" => Some(SurfaceMode::HiddenLine),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SurfaceStyle {
+    mode: SurfaceMode,
+    backdrop: [u8; 3],
+}
+
+impl SurfaceStyle {
+    fn from_view(state: ViewState) -> Option<Self> {
+        let mode = surface_mode(state.shading)?;
+        let (background, _) = state.display.menu_backdrop(state.kind == ViewKind::Perspective);
+        let [r, g, b, _] = background.to_array();
+        Some(Self { mode, backdrop: [r, g, b] })
+    }
+
+    fn selection_color(self) -> [u8; 3] {
+        if self.mode != SurfaceMode::HiddenLine {
+            return theme::REAL_SURFACE_OUTLINE;
+        }
+        let [r, g, b] = self.backdrop;
+        if theme::viewport_contrast_ink(Color32::from_rgb(r, g, b)) == Color32::WHITE {
+            theme::REAL_HIDDEN_SELECTED_DARK_BG
+        } else {
+            theme::REAL_HIDDEN_SELECTED_LIGHT_BG
+        }
+    }
+
+    fn overlay(self) -> EdgeOverlay {
+        EdgeOverlay {
+            surface_fill: (self.mode == SurfaceMode::HiddenLine).then_some(self.backdrop),
+            selection_color: self.selection_color(),
+        }
+    }
 }
 
 fn shade_size(view: ViewProjection, preset: &str) -> ViewportResult<RasterSize> {
@@ -431,13 +478,15 @@ fn surface_color(color: [u8; 3], selected: bool, frozen: bool) -> [u8; 3] {
 /// All eligible objects share one depth buffer. Fail the complete shaded
 /// image on a budget or projection failure; do not silently make holes.
 /// The caller may explicitly fall back to the existing wireframe adapter.
-fn shaded_frame(scene: &SceneState, view: ViewProjection, size: RasterSize, visible: bool) -> ViewportResult<Option<ColorFrame>> {
+fn shaded_frame(scene: &SceneState, view: ViewProjection, size: RasterSize, visible: bool, style: SurfaceStyle) -> ViewportResult<Option<ColorFrame>> {
     if !visible { return Ok(None); }
     let light = FlatLight::new(theme::REAL_SHADED_AMBIENT, theme::REAL_SHADED_DIFFUSE,
         Vec3::from_array(theme::REAL_SHADED_LIGHT)?)?;
     let mut budget = Budget::default();
     let mut work = 0_usize;
     let mut inputs = Vec::new();
+    let mut lines = Vec::new();
+    let mut selected = BTreeSet::new();
     for node in scene.nodes() {
         let Some(geometry) = node.geometry() else { continue; };
         let id = node.id();
@@ -461,9 +510,31 @@ fn shaded_frame(scene: &SceneState, view: ViewProjection, size: RasterSize, visi
         }
         inputs.try_reserve(triangles.len()).map_err(|_| ViewportError::AllocationFailed)?;
         inputs.extend(triangles);
+        if scene.is_selected(id) { selected.insert(id); }
+        if style.mode != SurfaceMode::Shaded {
+            let edges = project_depth_edges(geometry.mesh(), model, view)?;
+            if lines.len() + edges.len() > MAX_OVERLAY_EDGES {
+                return Err(ViewportError::WorkLimitExceeded);
+            }
+            lines.try_reserve(edges.len()).map_err(|_| ViewportError::AllocationFailed)?;
+            let ink = if scene.is_selected(id) {
+                style.selection_color()
+            } else if style.mode == SurfaceMode::HiddenLine {
+                let [r, g, b] = style.backdrop;
+                let [r, g, b, _] = theme::viewport_contrast_ink(Color32::from_rgb(r, g, b)).to_array();
+                [r, g, b]
+            } else {
+                theme::REAL_EDGED_INK
+            };
+            lines.extend(edges.into_iter().map(|edge| EdgeInput { node: id, edge, color: ink }));
+        }
     }
-    if inputs.is_empty() { return Ok(None); }
-    render_color(view.size(), size, &inputs).map(Some)
+    if inputs.is_empty() && lines.is_empty() { return Ok(None); }
+    let frame = render_color(view.size(), size, &inputs)?;
+    if lines.is_empty() && selected.is_empty() && style.mode != SurfaceMode::HiddenLine {
+        return Ok(Some(frame));
+    }
+    compose_edges(frame, view.size(), &lines, &selected, style.overlay()).map(Some)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -472,6 +543,7 @@ struct ShadeKey {
     view: ViewProjection,
     size: RasterSize,
     visible: bool,
+    style: SurfaceStyle,
 }
 
 /// One texture per viewport, invalidated by document mutations, camera,
@@ -492,7 +564,7 @@ impl ShadeCache {
 
     fn image(&mut self, painter: &egui::Painter, key: ShadeKey, scene: &SceneState) -> ViewportResult<Option<egui::TextureId>> {
         if self.entry.as_ref().is_none_or(|entry| entry.key != key) {
-            let result = shaded_frame(scene, key.view, key.size, key.visible).and_then(|frame| {
+            let result = shaded_frame(scene, key.view, key.size, key.visible, key.style).and_then(|frame| {
                 let Some(frame) = frame else { return Ok(None); };
                 let mut rgba = Vec::new();
                 rgba.try_reserve_exact(key.size.pixel_count() * 4).map_err(|_| ViewportError::AllocationFailed)?;
@@ -524,9 +596,9 @@ pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: 
     };
     let grid_failed = state.grid && paint_grid(painter, rect, view, state, grid).is_err();
     let mut shaded_failed = false;
-    if is_shaded(state.shading) {
+    if let Some(style) = SurfaceStyle::from_view(state) {
         let result = shade_size(view, state.preset).and_then(|size| cache.image(painter, ShadeKey {
-            revision: scene.revision(), view, size, visible: state.visual.visible(0),
+            revision: scene.revision(), view, size, visible: state.visual.visible(0), style,
         }, scene.state()));
         match result {
             Ok(texture) => {
@@ -554,7 +626,7 @@ pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: 
             locale.text("Viewport budget omissions"), frame.over_budget);
         if shaded_failed {
             message.push_str(" · ");
-            message.push_str(locale.text("Shaded preview unavailable; showing wireframe"));
+            message.push_str(locale.text("Surface preview unavailable; showing wireframe"));
         }
         if grid_failed {
             message.push_str(" · ");
@@ -1238,14 +1310,21 @@ mod tests {
 
     #[test]
     fn real_shading_modes_and_resolution_caps() {
-        assert!(is_shaded("Default Shading") && is_shaded("Shaded"));
-        assert!(!is_shaded("Wireframe"));
+        assert_eq!(surface_mode("Default Shading"), Some(SurfaceMode::Shaded));
+        assert_eq!(surface_mode("Shaded"), Some(SurfaceMode::Shaded));
+        assert_eq!(surface_mode("Edged Faces"), Some(SurfaceMode::Edged));
+        assert_eq!(surface_mode("Hidden Line"), Some(SurfaceMode::HiddenLine));
+        assert_eq!(surface_mode("Wireframe"), None);
         assert_eq!(real_style("Graphite"), "Wireframe");
         let view = camera_for(ViewState::new(ViewKind::Perspective), ViewportSize::new(1600.0, 800.0).unwrap()).unwrap();
         for (preset, side) in [("Performance", 320), ("Standard", 512), ("High Quality", 768)] {
             let size = shade_size(view, preset).unwrap();
             assert_eq!((size.width(), size.height()), (side, side / 2));
         }
+    }
+
+    fn test_style(mode: SurfaceMode) -> SurfaceStyle {
+        SurfaceStyle { mode, backdrop: [40; 3] }
     }
 
     #[test]
@@ -1255,11 +1334,11 @@ mod tests {
         let view = view(ViewKind::Top);
         let size = RasterSize::new(120, 80).unwrap();
         scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { color: Some(ObjectColor::new(200, 0, 0)), ..Default::default() } }).unwrap();
-        let frame = shaded_frame(scene.state(), view, size, true).unwrap().unwrap();
+        let frame = shaded_frame(scene.state(), view, size, true, test_style(SurfaceMode::Shaded)).unwrap().unwrap();
         assert!(frame.pixels().iter().any(|p| p[0] > 0 && p[1] == 0 && p[2] == 0 && p[3] == 255));
-        assert!(shaded_frame(scene.state(), view, size, false).unwrap().is_none());
+        assert!(shaded_frame(scene.state(), view, size, false, test_style(SurfaceMode::Shaded)).unwrap().is_none());
         scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { hidden: true, ..Default::default() } }).unwrap();
-        assert!(shaded_frame(scene.state(), view, size, true).unwrap().is_none());
+        assert!(shaded_frame(scene.state(), view, size, true, test_style(SurfaceMode::Shaded)).unwrap().is_none());
     }
 
     #[test]
@@ -1279,7 +1358,7 @@ mod tests {
             transform: Transform::new(Vec3::ZERO, Quaternion::IDENTITY, v(f64::MAX, 1.0, 1.0)),
             params: BoxParams { width: 4.0, ..Default::default() }.into(),
         }).unwrap();
-        assert!(shaded_frame(scene.state(), view(ViewKind::Top), RasterSize::new(120, 80).unwrap(), true).is_err());
+        assert!(shaded_frame(scene.state(), view(ViewKind::Top), RasterSize::new(120, 80).unwrap(), true, test_style(SurfaceMode::Shaded)).is_err());
     }
 
     #[test]
@@ -1291,7 +1370,7 @@ mod tests {
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let painter = ui.painter();
-                let mut key = ShadeKey { revision: scene.revision(), view: view(ViewKind::Top), size: RasterSize::new(120, 80).unwrap(), visible: true };
+                let mut key = ShadeKey { revision: scene.revision(), view: view(ViewKind::Top), size: RasterSize::new(120, 80).unwrap(), visible: true, style: test_style(SurfaceMode::Shaded) };
                 let first = cache.image(painter, key, scene.state()).unwrap().unwrap();
                 assert_eq!(cache.image(painter, key, scene.state()).unwrap(), Some(first));
                 scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { color: Some(ObjectColor::new(200, 0, 0)), ..Default::default() } }).unwrap();
@@ -1304,6 +1383,15 @@ mod tests {
                 key.size = RasterSize::new(160, 100).unwrap();
                 let resized = cache.image(painter, key, scene.state()).unwrap().unwrap();
                 assert_ne!(resized, oriented);
+                key.style.mode = SurfaceMode::Edged;
+                let edged = cache.image(painter, key, scene.state()).unwrap().unwrap();
+                assert_ne!(edged, resized);
+                key.style.mode = SurfaceMode::HiddenLine;
+                let hidden = cache.image(painter, key, scene.state()).unwrap().unwrap();
+                assert_ne!(hidden, edged);
+                key.style.backdrop = [220; 3];
+                let backdrop = cache.image(painter, key, scene.state()).unwrap().unwrap();
+                assert_ne!(backdrop, hidden);
                 key.visible = false;
                 assert_eq!(cache.image(painter, key, scene.state()).unwrap(), None);
                 cache.clear();
@@ -1313,11 +1401,75 @@ mod tests {
     }
 
     #[test]
+    fn real_edged_and_hidden_line_use_original_surface_visibility() {
+        let mut scene = SceneAdapter::initial();
+        create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let view = view(ViewKind::Top);
+        let size = RasterSize::new(120, 80).unwrap();
+        let shaded = shaded_frame(scene.state(), view, size, true, test_style(SurfaceMode::Shaded)).unwrap().unwrap();
+        let edged = shaded_frame(scene.state(), view, size, true, test_style(SurfaceMode::Edged)).unwrap().unwrap();
+        let hidden = shaded_frame(scene.state(), view, size, true, test_style(SurfaceMode::HiddenLine)).unwrap().unwrap();
+        assert!(shaded.visibility().samples().eq(edged.visibility().samples()));
+        assert!(shaded.visibility().samples().eq(hidden.visibility().samples()));
+        let [r, g, b] = theme::REAL_EDGED_INK;
+        assert!(edged.pixels().contains(&[r, g, b, 255]));
+        assert!(hidden.pixels().contains(&[40, 40, 40, 255]));
+        assert!(hidden.pixels().contains(&[255, 255, 255, 255]));
+        assert!(hidden.pixels().contains(&[0; 4]));
+    }
+
+    #[test]
+    fn surface_modes_respect_geometry_filter_and_hidden_nodes() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let view = view(ViewKind::Perspective);
+        let size = RasterSize::new(120, 80).unwrap();
+        for mode in [SurfaceMode::Shaded, SurfaceMode::Edged, SurfaceMode::HiddenLine] {
+            assert!(shaded_frame(scene.state(), view, size, false, test_style(mode)).unwrap().is_none());
+        }
+        scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { hidden: true, ..Default::default() } }).unwrap();
+        for mode in [SurfaceMode::Shaded, SurfaceMode::Edged, SurfaceMode::HiddenLine] {
+            assert!(shaded_frame(scene.state(), view, size, true, test_style(mode)).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn shaded_selected_node_gets_outline() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        scene.execute(SceneCommand::SelectNodes { mode: SelectionMode::Replace, ids: &[id] }).unwrap();
+        let frame = shaded_frame(scene.state(), view(ViewKind::Top), RasterSize::new(120, 80).unwrap(), true, test_style(SurfaceMode::Shaded)).unwrap().unwrap();
+        let [r, g, b] = theme::REAL_SURFACE_OUTLINE;
+        assert!(frame.pixels().contains(&[r, g, b, 255]));
+        for (pixel, sample) in frame.pixels().iter().zip(frame.visibility().samples()) {
+            if *pixel == [r, g, b, 255] { assert_eq!(sample.unwrap().surface.node, id); }
+        }
+    }
+
+    #[test]
+    fn hidden_line_selected_outline_contrasts_with_dark_and_light_backdrops() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        scene.execute(SceneCommand::SelectNodes { mode: SelectionMode::Replace, ids: &[id] }).unwrap();
+        let view = view(ViewKind::Top);
+        for (backdrop, expected) in [([40; 3], theme::REAL_HIDDEN_SELECTED_DARK_BG), ([240; 3], theme::REAL_HIDDEN_SELECTED_LIGHT_BG)] {
+            let style = SurfaceStyle { mode: SurfaceMode::HiddenLine, backdrop };
+            assert_eq!(style.selection_color(), expected);
+            let frame = shaded_frame(scene.state(), view, RasterSize::new(120, 80).unwrap(), true, style).unwrap().unwrap();
+            let [r, g, b] = expected;
+            assert!(frame.pixels().contains(&[r, g, b, 255]));
+            let [r, g, b] = backdrop;
+            assert!(frame.pixels().contains(&[r, g, b, 255]));
+        }
+    }
+
+    #[test]
     fn viewport_messages_have_spanish_translations() {
         for key in ["Real scene supports wireframe only", "Real geometry; wireframe in viewports", "Real viewport camera error",
             "Viewport projection failures", "Viewport budget omissions", "Grid projection failed",
             "Real scene supports wireframe and shaded", "Shaded preview unavailable; showing wireframe",
-            "Real geometry; wireframe and shaded in viewports"] {
+            "Real geometry; wireframe and shaded in viewports",
+            "Real scene supports surface and edge modes", "Surface preview unavailable; showing wireframe"] {
             assert!(Locale::Es.has_translation(key), "{key}");
         }
     }

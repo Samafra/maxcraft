@@ -9,3 +9,7 @@ UI: Default Shading and Shaded now draw real surfaces, including Perspective def
 Validation: 13 new engine integration tests, 5 real_viewport tests and 1 scene-adapter revision test (19 total); previous 128 viewport and 45 real_viewport tests retained. Independent JS comparison of transformed-edge normals with cofactor normals: 5,999 nondegenerate cases (2,997 reflections), maximum component discrepancy 3.56e-15, maximum intensity discrepancy 1.67e-15. Not Rust execution. Author has not executed Cargo/Clippy/rustfmt or platform builds. Run cargo test -p maxcraft-viewport --locked --test shading; cargo test -p maxcraft-viewport --locked; cargo test -p maxcraft-ui --locked real_viewport; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. Manual: Default Shading Perspective, real Shaded in all orientations, Wireframe, source banks, depth occlusion, effective colors, frozen/hidden/selection, edits/undo, quality, navigation, backgrounds and regression checks. Exact reference lighting and unavailable platform certification deferred.
 
 Next 2.05.D.4: Edged Faces and Hidden Line using depth-aware edges and selection outlines.
+
+## Acceptance update
+
+User confirmed 77/77 at 2d9712bd62f9. Cumulative accepted checklist: 3,520 (1,647 phase 1; 1,873 phase 2). Proceed to 2.05.D.4 depth-aware edges and visible outlines.

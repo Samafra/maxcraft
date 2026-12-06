@@ -9,6 +9,11 @@ pub const VIEW_PERSPECTIVE: Color32 = Color32::from_gray(42);
 pub const VIEW_ORTHOGRAPHIC: Color32 = Color32::from_gray(49);
 pub const REAL_FROZEN_WIRE: Color32 = Color32::from_gray(128);
 pub const REAL_FROZEN_SURFACE: [u8; 3] = [128, 128, 128];
+/// Original provisional editor ink/selection colors for depth-aware modes.
+pub const REAL_EDGED_INK: [u8; 3] = [28, 28, 28];
+pub const REAL_SURFACE_OUTLINE: [u8; 3] = [255, 255, 255];
+pub const REAL_HIDDEN_SELECTED_DARK_BG: [u8; 3] = [243, 217, 115];
+pub const REAL_HIDDEN_SELECTED_LIGHT_BG: [u8; 3] = [20, 45, 67];
 pub const GRID: Color32 = Color32::from_gray(69);
 pub const ACTIVE_BORDER: Color32 = Color32::from_rgb(220, 184, 70);
 pub const INACTIVE_BORDER: Color32 = Color32::from_gray(22);

@@ -8,6 +8,7 @@ mod clip;
 mod error;
 mod framing;
 mod navigation;
+mod overlay;
 mod raster;
 mod shading;
 mod surface;
@@ -18,7 +19,8 @@ pub use clip::{clip_segment, clip_triangle, ClipPoint, ClippedPolygon, MAX_CLIPP
 pub use error::{ViewportError, ViewportResult};
 pub use framing::{Framing, MIN_FRAME_SPAN};
 pub use navigation::{orbit_direction, target_plane_offset};
+pub use overlay::{compose_edges, EdgeInput, EdgeOverlay, MAX_OVERLAY_EDGES, MAX_OVERLAY_SAMPLES};
 pub use raster::{rasterize, RasterFrame, RasterSample, RasterSize, RasterTriangle, SurfaceId, MAX_RASTER_DIMENSION, MAX_RASTER_PIXELS, MAX_RASTER_PIXEL_TESTS, MAX_RASTER_TRIANGLES, RASTER_SUBPIXEL_BITS};
 pub use shading::{project_lit_surface, render_color, ColorFrame, FlatLight, LitTriangle};
 pub use surface::{project_surface, ScreenTriangle, ScreenVertex, SurfaceTriangle, MAX_SURFACE_CORNERS, MAX_SURFACE_FACE_CORNERS, MAX_SURFACE_INPUT_TRIANGLES, MAX_SURFACE_OUTPUT_TRIANGLES, MAX_SURFACE_TRIANGULATION_WORK, MAX_SURFACE_VERTICES};
-pub use wireframe::{project_wireframe, WireEdge, MAX_WIREFRAME_CORNERS, MAX_WIREFRAME_VERTICES};
+pub use wireframe::{project_depth_edges, project_wireframe, DepthEdge, WireEdge, MAX_WIREFRAME_CORNERS, MAX_WIREFRAME_VERTICES};
