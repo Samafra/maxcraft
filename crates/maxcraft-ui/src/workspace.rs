@@ -53,6 +53,18 @@ impl CommandAvailability<'_> {
     }
 }
 
+/// One captured real region gesture. The start, camera, document revision
+/// and viewport rectangle must still agree at release; no live selection.
+#[derive(Clone, Copy)]
+struct RealRegionDrag {
+    index: usize,
+    start: Pos2,
+    rect: Rect,
+    view: ViewState,
+    crossing: bool,
+    revision: u64,
+}
+
 pub struct Workspace {
     panel: usize,
     category: usize,
@@ -82,6 +94,7 @@ pub struct Workspace {
     inactive_view_history: [History; 4],
     cameras_are_samples: bool,
     region_start: Option<Pos2>,
+    real_region_drag: Option<RealRegionDrag>,
     selection_samples: [crate::viewport_selection::Sample; 4],
     type_in: crate::viewport_precision::TypeIn,
     operations: crate::viewport_operations::Operations,
@@ -195,7 +208,7 @@ impl Workspace {
         self.cameras_are_samples = samples;
         self.shaded_cache = Default::default();
         self.navigation_mode = Mode::None;
-        self.region_start = None;
+        self.region_start = None; self.real_region_drag = None;
         self.wheel_open = false;
         self.viewport_fit_status = None;
         self.viewport_configuration.cancel();
@@ -252,7 +265,7 @@ impl Workspace {
         self.wheel_open = false;
         self.view_history = Default::default();
         self.viewport_fit_status = None;
-        self.region_start = None;
+        self.region_start = None; self.real_region_drag = None;
     }
 
     fn persist_layout(&mut self) {
@@ -292,6 +305,7 @@ impl Workspace {
             inactive_view_history: Default::default(),
             cameras_are_samples: false,
             region_start: None,
+            real_region_drag: None,
             selection_samples: Default::default(),
             type_in: Default::default(),
             operations: Default::default(),
@@ -572,7 +586,7 @@ impl Workspace {
                 self.real_edit.dispatch(&mut self.scene_adapter, label, mode);
                 self.pending_action = None;
                 self.navigation_mode = Mode::None;
-                self.region_start = None;
+                self.region_start = None; self.real_region_drag = None;
                 self.wheel_open = false;
             }
             return;
@@ -584,7 +598,7 @@ impl Workspace {
                 self.real_selection.dispatch(&mut self.scene_adapter, label, self.toolbar.selection_name());
                 self.pending_action = None;
                 self.navigation_mode = Mode::None;
-                self.region_start = None;
+                self.region_start = None; self.real_region_drag = None;
             }
             return;
         }
@@ -601,7 +615,7 @@ impl Workspace {
                 }
                 self.pending_action = None;
                 self.navigation_mode = Mode::None;
-                self.region_start = None;
+                self.region_start = None; self.real_region_drag = None;
                 self.wheel_open = false;
             }
             return;
@@ -618,7 +632,7 @@ impl Workspace {
                 } else { self.selection_samples[index].management_action(label,filter); }
                 self.pending_action=None;
                 self.navigation_mode=Mode::None;
-                self.region_start=None;
+                self.region_start = None; self.real_region_drag = None;
                 self.wheel_open=false;
             }
             return;
@@ -634,7 +648,7 @@ impl Workspace {
                 self.operations.open(index,tool,source,frame);
                 self.pending_action = None;
                 self.navigation_mode = Mode::None;
-                self.region_start = None;
+                self.region_start = None; self.real_region_drag = None;
                 self.wheel_open = false;
             }
             return;
@@ -690,7 +704,7 @@ impl Workspace {
             return;
         }
         if self.toolbar.menu_action(label) {
-            if self.toolbar.selection_tools().region_key() == label { self.navigation_mode = Mode::None; self.region_start = None; }
+            if self.toolbar.selection_tools().region_key() == label { self.navigation_mode = Mode::None; self.region_start = None; self.real_region_drag = None; }
             return;
         }
         match label {
@@ -708,7 +722,7 @@ impl Workspace {
                 };
                 self.toolbar.select_mode(mode);
                 self.navigation_mode = Mode::None;
-                self.region_start = None;
+                self.region_start = None; self.real_region_drag = None;
             }
             "Home Grid" | "User Grid 1" | "User Grid 2" | "AutoGrid" | "Use Working Pivot" | "Show Working Pivot" | "Reset Working Pivot" | "Set Working Pivot from Selection" => {
                 let mut reference = self.dialogs.reference_settings();
@@ -822,7 +836,7 @@ impl Workspace {
                 let view = &mut self.views[self.active_view];
                 if view.display.enabled { view.screen_mode = !view.screen_mode; }
                 self.navigation_mode = Mode::None;
-                self.region_start = None;
+                self.region_start = None; self.real_region_drag = None;
                 self.pending_action = None;
             }
             "Reset 2D Pan Zoom" => {
@@ -850,7 +864,7 @@ impl Workspace {
             key if Mode::for_action(key).is_some() => {
                 let mode = Mode::for_action(key).unwrap_or_default();
                 self.navigation_mode = if self.navigation_mode == mode { Mode::None } else { mode };
-                self.region_start = None;
+                self.region_start = None; self.real_region_drag = None;
                 self.pending_action = None;
             }
             "Show Shaded Material in Viewport" | "Show Realistic Material in Viewport" => {
@@ -868,13 +882,13 @@ impl Workspace {
             "Disable Viewport" | "Enable Viewport" => {
                 self.views[self.active_view].display.enabled = label == "Enable Viewport";
                 self.navigation_mode = Mode::None;
-                self.region_start = None;
+                self.region_start = None; self.real_region_drag = None;
                 self.pending_action = None;
             }
             "Expert Mode" => {
                 self.expert_mode = !self.expert_mode;
                 self.docking.cancel_drag();
-                self.region_start = None;
+                self.region_start = None; self.real_region_drag = None;
                 self.pending_action = None;
             }
             "Auto Key" => self.auto_key = !self.auto_key,
@@ -995,7 +1009,7 @@ impl Workspace {
             for sample in &mut self.selection_samples { sample.cancel(); }
             self.real_selection.close();
             self.real_edit.close();
-            self.region_start = None;
+            self.region_start = None; self.real_region_drag = None;
             self.navigation_mode = Mode::None;
             self.wheel_open = false;
         }
@@ -1426,7 +1440,7 @@ impl Workspace {
     // any candidate leaves all views and their histories unchanged.
     fn fit_real_views(&mut self, all: bool, selected_only: bool) {
         self.navigation_mode = Mode::None;
-        self.region_start = None;
+        self.region_start = None; self.real_region_drag = None;
         let mut candidates = self.views;
         let mut fitted = false;
         for (index, candidate) in candidates.iter_mut().enumerate() {
@@ -1518,6 +1532,22 @@ impl Workspace {
         }
     }
 
+    fn pick_viewport_region(&mut self, index: usize, rect: Rect, region: Rect, crossing: bool, mode: maxcraft_scene::SelectionMode) {
+        self.viewport_fit_status = None;
+        self.real_edit.clear_message();
+        self.real_selection.clear_error();
+        match crate::real_viewport::pick_region(self.scene_adapter.state(), self.views[index], rect, region, crossing) {
+            Ok(Some(ids)) => {
+                if self.real_selection.viewport_region(&mut self.scene_adapter, &ids, mode) {
+                    let focus = self.scene_adapter.state().selected_nodes().next();
+                    self.explorer.follow_viewport_selection(focus);
+                }
+            }
+            Ok(None) => {}
+            Err(_) => self.viewport_fit_status = Some("Viewport selection unavailable"),
+        }
+    }
+
     fn draw_view(&mut self, ui: &mut egui::Ui, rect: Rect, index: usize) {
         let locale = self.locale;
         let samples = self.explorer.is_samples();
@@ -1527,8 +1557,14 @@ impl Workspace {
         let interactive = enabled && !self.real_edit.is_open() && !self.viewport_configuration.is_open() && !self.dialogs.is_open() && !self.type_in.is_open() && !self.operations.is_open() && self.object_dialog.is_none()
             && !self.profile_manager_open && !self.quad.is_open() && !self.search.open
             && !ui.ctx().memory(|memory| memory.any_popup_open());
+        let tools = self.toolbar.selection_tools();
+        let rectangular = !samples && interactive && mode == Mode::None
+            && tools.region_key() == "Rectangular Selection Region"
+            && matches!(tools.mode_key(), "Select" | "Move" | "Rotate" | "Scale")
+            && !self.real_selection.is_open() && !self.wheel_open && !self.docking.dragging()
+            && !self.scene_adapter.state().selection_locked() && self.views[index].visual.visible(0);
         let response = ui.interact(rect, ui.id().with(("viewport", index)),
-            if interactive && mode != Mode::None { egui::Sense::click_and_drag() } else { egui::Sense::click() });
+            if interactive && (mode != Mode::None || rectangular) { egui::Sense::click_and_drag() } else { egui::Sense::click() });
         let extent = rect.width().min(rect.height()).max(1.0);
         if interactive && response.hovered() {
             let (scroll, pinch) = ui.input(|input| (input.raw_scroll_delta.y, input.zoom_delta()));
@@ -1606,9 +1642,50 @@ impl Workspace {
                 }
             }
         }
+        // A region is a distinct drag, captured only in the initiating slot.
+        // Changes to the camera, document, toolbar or layout cancel it.
+        let modifiers = ui.input(|input| input.modifiers);
+        let quiet = ui.input(|input| input.raw_scroll_delta == Vec2::ZERO && input.zoom_delta() == 1.0
+            && !input.key_pressed(egui::Key::Escape));
+        let selection_mode = crate::scene_selection::viewport_click_mode(modifiers);
+        if self.real_region_drag.is_some_and(|drag| drag.index == index
+            && (!rectangular || !quiet || selection_mode.is_none() || drag.rect != rect
+                || drag.view != self.views[index] || drag.crossing != tools.crossing
+                || drag.revision != self.scene_adapter.revision()))
+        {
+            self.real_region_drag = None;
+        }
+        if rectangular && quiet && selection_mode.is_some() && response.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(start) = ui.input(|input| input.pointer.press_origin()).filter(|&p| {
+                self.viewport_pick_allowed(index, rect, p, modifiers)
+            }) {
+                self.active_view = index;
+                self.real_region_drag = Some(RealRegionDrag {
+                    index, start, rect, view: self.views[index], crossing: tools.crossing,
+                    revision: self.scene_adapter.revision(),
+                });
+            }
+        }
+        if response.drag_stopped_by(egui::PointerButton::Primary)
+            && self.real_region_drag.is_some_and(|drag| drag.index == index)
+        {
+            if let (Some(drag), Some(end), Some(selection_mode)) = (
+                self.real_region_drag.take(), ui.input(|input| input.pointer.latest_pos()), selection_mode,
+            ) {
+                let region = Rect::from_two_pos(drag.start, end).intersect(rect);
+                if region.width() > theme::VIEW_REGION_MIN && region.height() > theme::VIEW_REGION_MIN {
+                    self.pick_viewport_region(index, rect, region, drag.crossing, selection_mode);
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+        if self.real_region_drag.is_some_and(|drag| drag.index == index)
+            && !ui.input(|input| input.pointer.primary_down())
+        {
+            self.real_region_drag = None;
+        }
         // A click is a completed primary press/release, not a pointer
         // motion, drag, scroll or secondary/quad-menu interaction.
-        let modifiers = ui.input(|input| input.modifiers);
         if interactive && mode == Mode::None && response.clicked_by(egui::PointerButton::Primary)
             && (!response.double_clicked() || modifiers != egui::Modifiers::NONE)
         {
@@ -1757,6 +1834,12 @@ impl Workspace {
                 let badge = Rect::from_min_size(rect.right_bottom() - size - Vec2::splat(theme::VIEW_MENU_INSET), size);
                 painter.rect_filled(badge, 0.0, background);
                 painter.galley(badge.min + Vec2::splat(theme::VIEW_MENU_INSET), galley, ink);
+            }
+        }
+        if let Some(drag) = self.real_region_drag.filter(|drag| drag.index == index) {
+            if let Some(end) = ui.input(|input| input.pointer.latest_pos()) {
+                painter.rect_stroke(Rect::from_two_pos(drag.start, end).intersect(rect), 0.0,
+                    Stroke::new(theme::VIEW_BORDER, theme::ACTIVE_BORDER), egui::StrokeKind::Inside);
             }
         }
         if enabled && mode == Mode::ZoomRegion && self.active_view == index {
@@ -2064,7 +2147,7 @@ impl Workspace {
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.navigation_mode = Mode::None;
             self.wheel_open = false;
-            self.region_start = None;
+            self.region_start = None; self.real_region_drag = None;
             for sample in &mut self.selection_samples { sample.cancel(); }
         }
         let menu_open = self.real_edit.is_open() || self.viewport_configuration.is_open() || self.profile_manager_open || self.dialogs.is_open() || self.type_in.is_open() || self.operations.is_open() || self.object_dialog.is_some() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
@@ -2177,7 +2260,7 @@ impl Workspace {
                 let current = self.toolbar.selection_tools();
                 if previous.mode != current.mode || previous.region != current.region {
                     self.navigation_mode = Mode::None;
-                    self.region_start = None;
+                    self.region_start = None; self.real_region_drag = None;
                     for sample in &mut self.selection_samples { sample.cancel(); }
                 }
             }
@@ -2387,6 +2470,9 @@ impl Workspace {
             // Drop resources of absent slots, but never a texture referenced
             // by the current frame's paint commands. Changes made inside a
             // viewport take effect on the next layout pass.
+            if self.real_region_drag.is_some_and(|drag| !drawn[drag.index]) {
+                self.real_region_drag = None;
+            }
             for (cache, drawn) in self.shaded_cache.iter_mut().zip(drawn) {
                 if !drawn { cache.clear(); }
             }
@@ -2574,6 +2660,45 @@ mod tests {
         workspace.scene_adapter.undo();
         assert!(workspace.scene_adapter.state().is_selected(id));
         workspace.scene_adapter.redo();
+        assert_eq!(workspace.scene_adapter.state().selection_count(), 0);
+    }
+
+    #[test]
+    fn viewport_rectangular_region_commits_one_batch_on_release() {
+        let ctx = egui::Context::default();
+        let mut workspace = Workspace::initial();
+        workspace.active_view = 0;
+        workspace.cube_visibility = CubeVisibility::Hidden;
+        let maxcraft_scene::SceneCommandOutcome::NodeCreated(id) = workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+            name: "Region box", transform: maxcraft_core::Transform::IDENTITY,
+            params: maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap() else { panic!("box"); };
+        let rect = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::new(600.0, 400.0));
+        let start = rect.center() - Vec2::splat(100.0);
+        let end = rect.center() + Vec2::splat(100.0);
+        let render = |workspace: &mut Workspace, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+                events, ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| workspace.draw_view(ui, rect, 0));
+            });
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+        };
+        render(&mut workspace, vec![]);
+        let before = workspace.scene_adapter.summary();
+        render(&mut workspace, vec![egui::Event::PointerMoved(start), button(start, true)]);
+        render(&mut workspace, vec![egui::Event::PointerMoved(end)]);
+        assert_eq!(workspace.scene_adapter.summary(), before);
+        assert!(workspace.real_region_drag.is_some());
+        render(&mut workspace, vec![button(end, false)]);
+        assert!(workspace.scene_adapter.state().is_selected(id));
+        assert!(workspace.real_region_drag.is_none());
+        assert!(!workspace.maximized);
+        workspace.scene_adapter.undo();
         assert_eq!(workspace.scene_adapter.state().selection_count(), 0);
     }
 

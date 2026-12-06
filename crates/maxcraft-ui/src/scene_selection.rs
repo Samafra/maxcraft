@@ -118,6 +118,27 @@ impl SelectionUi {
         self.error.is_none()
     }
 
+    /// Apply one atomic region selection, preserving redo on a redundant
+    /// operation. The read-only query supplies unique eligible node IDs.
+    pub(crate) fn viewport_region(&mut self, scene: &mut SceneAdapter, ids: &[NodeId], mode: SelectionMode) -> bool {
+        if scene.state().selection_locked() || ids.iter().any(|&id| !scene.state().is_selectable(id).unwrap_or(false)) {
+            return false;
+        }
+        let unchanged = match mode {
+            SelectionMode::Replace => ids.len() == scene.state().selection_count() && ids.iter().all(|&id| scene.state().is_selected(id)),
+            SelectionMode::Add => ids.iter().all(|&id| scene.state().is_selected(id)),
+            SelectionMode::Remove => ids.iter().all(|&id| !scene.state().is_selected(id)),
+            SelectionMode::Toggle => return false,
+        };
+        if unchanged { return false; }
+        self.error = if ids.is_empty() && mode == SelectionMode::Replace {
+            scene.execute(SceneCommand::ClearSelection).err()
+        } else {
+            scene.execute(SceneCommand::SelectNodes { mode, ids }).err()
+        };
+        self.error.is_none()
+    }
+
     pub(crate) fn run(&mut self, scene: &mut SceneAdapter, command: SceneCommand<'_>) {
         self.error = scene.execute(command).err();
     }
@@ -374,6 +395,30 @@ mod tests {
         assert!(!ui.viewport_pick(&mut scene, PointPick::Miss, SelectionMode::Replace));
         assert!(!ui.viewport_pick(&mut scene, PointPick::Hit(a), SelectionMode::Replace));
         assert_eq!(scene.summary(), before);
+    }
+
+    #[test]
+    fn viewport_region_batch_is_atomic_and_preserves_noop_redo() {
+        let mut scene = SceneAdapter::initial();
+        let a = node(&mut scene, "A", NodeKind::Geometry);
+        let b = node(&mut scene, "B", NodeKind::Geometry);
+        let mut ui = SelectionUi::default();
+        assert!(ui.viewport_region(&mut scene, &[a,b], SelectionMode::Replace));
+        assert_eq!(scene.state().selection_count(), 2);
+        scene.undo();
+        assert_eq!(scene.state().selection_count(), 0);
+        let before = scene.summary();
+        let revision = scene.revision();
+        assert!(!ui.viewport_region(&mut scene, &[], SelectionMode::Replace));
+        assert!(!ui.viewport_region(&mut scene, &[a,b], SelectionMode::Remove));
+        assert_eq!(scene.summary(), before);
+        assert_eq!(scene.revision(), revision);
+        scene.redo();
+        assert_eq!(scene.state().selection_count(), 2);
+        assert!(ui.viewport_region(&mut scene, &[a,b], SelectionMode::Remove));
+        assert_eq!(scene.state().selection_count(), 0);
+        scene.undo();
+        assert_eq!(scene.state().selection_count(), 2);
     }
 
     #[test]

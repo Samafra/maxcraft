@@ -9,3 +9,5 @@ Only accepted primary click hits use existing strict SelectNodes Add/Remove/Repl
 Five new tests (three in scene_selection and two in workspace); existing viewport gesture policy test expanded. Verify via cargo test -p maxcraft-ui --locked viewport_modifier; cargo test -p maxcraft-ui --locked viewport_modified_primary_release; cargo test -p maxcraft-ui --locked viewport_pick; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. Manual validation on actual trackpad required for native modifier routing, double clicks, no-ops, history, Explorer synchronization, all real styles, view activation and navigation isolation. Rust tooling unavailable to author; no execution or platform certification claimed.
 
 Next: rectangular Window/Crossing selection (2.05.E.4 proposed), then additional region types. No drag selection, clone gestures, transform manipulators, subobject picking, hover or GPU acceleration in this phase.
+
+Accepted 67/67 at f583d4c30e0c.

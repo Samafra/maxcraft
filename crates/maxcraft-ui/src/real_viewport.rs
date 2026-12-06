@@ -141,6 +141,51 @@ pub(crate) fn pick_point(state: &SceneState, view: ViewState, rect: Rect, point:
     }
 }
 
+/// A blocked region is distinct from an empty eligible result. Query only
+/// selectable real geometry; unlike point picking, occlusion is irrelevant.
+/// The aggregate budget is shared by all eligible objects in this query.
+pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, region: Rect, crossing: bool) -> ViewportResult<Option<Vec<NodeId>>> {
+    if state.selection_locked() || !view.display.enabled || !view.visual.visible(0) {
+        return Ok(None);
+    }
+    let camera = camera_for(view, viewport_size(rect)?)?;
+    let region = region.intersect(rect);
+    let local_min = region.min - rect.min;
+    let local_max = region.max - rect.min;
+    let bounds = maxcraft_viewport::SelectionRect::new(
+        WorldVec2::new(f64::from(local_min.x), f64::from(local_min.y))?,
+        WorldVec2::new(f64::from(local_max.x), f64::from(local_max.y))?,
+    )?;
+    let mut ids = Vec::new();
+    let (mut objects, mut vertices, mut corners, mut work) = (0_usize, 0_usize, 0_usize, 0_usize);
+    for node in state.nodes() {
+        let Some(geometry) = node.geometry() else { continue; };
+        let id = node.id();
+        if !state.is_selectable(id).map_err(|_| ViewportError::CoordinateRange)? { continue; }
+        let mesh = geometry.mesh();
+        objects += 1;
+        vertices = vertices.checked_add(mesh.vertex_count()).ok_or(ViewportError::WorkLimitExceeded)?;
+        if objects > MAX_RAY_OBJECTS || vertices > maxcraft_viewport::MAX_SURFACE_VERTICES {
+            return Err(ViewportError::WorkLimitExceeded);
+        }
+        for face in mesh.faces() {
+            let n = face.len();
+            if n > maxcraft_viewport::MAX_SURFACE_FACE_CORNERS { return Err(ViewportError::WorkLimitExceeded); }
+            corners = corners.checked_add(n).ok_or(ViewportError::WorkLimitExceeded)?;
+            work = work.checked_add(n * n * n).ok_or(ViewportError::WorkLimitExceeded)?;
+            if corners > maxcraft_viewport::MAX_SURFACE_CORNERS || work > MAX_SURFACE_TRIANGULATION_WORK {
+                return Err(ViewportError::WorkLimitExceeded);
+            }
+        }
+        let model = state.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
+        if maxcraft_viewport::region_matches(mesh, model, camera, bounds, crossing)? {
+            ids.try_reserve(1).map_err(|_| ViewportError::AllocationFailed)?;
+            ids.push(id);
+        }
+    }
+    Ok(Some(ids))
+}
+
 fn checked_candidate(view: ViewState, size: ViewportSize) -> ViewportResult<ViewState> {
     camera_for(view, size)?;
     Ok(view)
@@ -782,6 +827,38 @@ mod tests {
         view.project(point).unwrap().unwrap().position()
     }
     fn near(a: f64, b: f64) { assert!((a-b).abs() < 1e-7, "{a} != {b}"); }
+
+    #[test]
+    fn region_pick_distinguishes_window_crossing_and_empty_background() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let far = create(&mut scene, PrimitiveKind::Box, translation(1000.0, 0.0, 0.0));
+        let state = ViewState::new(ViewKind::Top);
+        let rect = nav_rect();
+        let small = Rect::from_center_size(rect.center(), Vec2::splat(2.0));
+        let before = scene.state().clone();
+        assert_eq!(pick_region(scene.state(), state, rect, small, false).unwrap(), Some(vec![]));
+        assert_eq!(pick_region(scene.state(), state, rect, small, true).unwrap(), Some(vec![id]));
+        assert_eq!(pick_region(scene.state(), state, rect, rect, false).unwrap(), Some(vec![id]));
+        assert_eq!(pick_region(scene.state(), state, rect, rect, true).unwrap(), Some(vec![id]));
+        assert!(!scene.state().is_selected(far));
+        assert_eq!(scene.state(), &before);
+    }
+
+    #[test]
+    fn region_pick_includes_occluded_objects_and_excludes_frozen_geometry() {
+        let mut scene = SceneAdapter::initial();
+        let a = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let b = create(&mut scene, PrimitiveKind::Sphere, translation(0.0, 0.0, 3.0));
+        let state = ViewState::new(ViewKind::Top);
+        let rect = nav_rect();
+        let ids = pick_region(scene.state(), state, rect, rect, true).unwrap().unwrap();
+        assert!(ids.contains(&a) && ids.contains(&b));
+        scene.execute(SceneCommand::SetNodeProperties { id: b, properties: maxcraft_scene::NodeProperties { frozen: true, ..Default::default() } }).unwrap();
+        assert_eq!(pick_region(scene.state(), state, rect, rect, true).unwrap(), Some(vec![a]));
+        scene.execute(SceneCommand::SetSelectionLocked { locked: true }).unwrap();
+        assert_eq!(pick_region(scene.state(), state, rect, rect, true).unwrap(), None);
+    }
 
     #[test]
     fn point_pick_uses_viewport_origin_and_all_real_styles() {
