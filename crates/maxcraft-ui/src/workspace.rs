@@ -2306,15 +2306,24 @@ impl Workspace {
                     && if self.maximized { index == active } else { layout.kind.indices().contains(&index) }
             });
             self.preview_view_times.update(self.frame, self.playing, preview_time.active_only, active, eligible);
+            let mut drawn = [false; 4];
             if self.maximized {
+                drawn[self.active_view] = true;
                 self.draw_view(ui, rect, self.active_view);
             } else {
                 // Register the divider hit regions before the viewport click targets.
                 layout.resize(ui, rect, !self.docking.locked());
                 self.docking.set_viewport(layout);
                 for (index, region) in layout.regions(rect) {
+                    drawn[index] = true;
                     self.draw_view(ui, region, index);
                 }
+            }
+            // Drop resources of absent slots, but never a texture referenced
+            // by the current frame's paint commands. Changes made inside a
+            // viewport take effect on the next layout pass.
+            for (cache, drawn) in self.shaded_cache.iter_mut().zip(drawn) {
+                if !drawn { cache.clear(); }
             }
             if self.active_view != active && self.playing {
                 ctx.request_repaint();
@@ -2442,6 +2451,44 @@ impl eframe::App for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn viewport_cache_releases_slots_not_drawn_in_current_layout() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut workspace = Workspace::initial();
+        workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+            name: "Cache audit box", transform: maxcraft_core::Transform::IDENTITY,
+            params: maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap();
+        for view in &mut workspace.views {
+            view.shading = "Shaded";
+            view.display.enabled = true;
+        }
+        let render = |workspace: &mut Workspace| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 900.0))),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| { workspace.render(ctx); });
+        };
+        render(&mut workspace);
+        assert!(workspace.shaded_cache.iter().all(|cache| cache.has_resources()));
+        workspace.active_view = 3;
+        workspace.maximized = true;
+        render(&mut workspace);
+        assert!(workspace.shaded_cache[..3].iter().all(|cache| !cache.has_resources()));
+        assert!(workspace.shaded_cache[3].has_resources());
+        workspace.maximized = false;
+        workspace.docking.set_viewport(crate::viewport_layout::ViewportLayout::for_kind(LayoutKind::Vertical));
+        render(&mut workspace);
+        assert!(workspace.shaded_cache[0].has_resources());
+        assert!(!workspace.shaded_cache[1].has_resources() && !workspace.shaded_cache[2].has_resources());
+        assert!(workspace.shaded_cache[3].has_resources());
+        workspace.views[3].display.enabled = false;
+        render(&mut workspace);
+        assert!(!workspace.shaded_cache[3].has_resources());
+    }
 
     #[test]
     fn scene_audit_render_does_not_mutate_real_document_or_hidden_samples() {

@@ -279,6 +279,7 @@ pub(crate) fn fit_view(view: ViewState, scene: &SceneState, selected_only: bool)
     Ok(Some(candidate))
 }
 
+#[cfg(test)]
 fn collect(state: &SceneState, view: ViewProjection, geometry_visible: bool) -> Frame {
     collect_lines(state, view, geometry_visible, false)
 }
@@ -514,9 +515,8 @@ fn shaded_frame(scene: &SceneState, view: ViewProjection, size: RasterSize, visi
         if !budget.admit(3 * estimate.triangle_faces + 4 * estimate.quad_faces, estimate.vertices) {
             return Err(ViewportError::WorkLimitExceeded);
         }
-        // Unlit color needs only one face evaluation, unlike lit modes.
-        let passes = if style.mode == SurfaceMode::Consistent { 1 } else { 2 };
-        work = work.checked_add(passes * (27 * estimate.triangle_faces + 64 * estimate.quad_faces))
+        // All surface modes now evaluate each source face only once.
+        work = work.checked_add(27 * estimate.triangle_faces + 64 * estimate.quad_faces)
             .ok_or(ViewportError::WorkLimitExceeded)?;
         if work > MAX_SURFACE_TRIANGULATION_WORK {
             return Err(ViewportError::WorkLimitExceeded);
@@ -583,29 +583,72 @@ struct ShadeEntry {
     result: ViewportResult<Option<egui::TextureHandle>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LineKey {
+    revision: u64,
+    view: ViewProjection,
+    visible: bool,
+    bounds_only: bool,
+}
+
+struct LineEntry {
+    key: LineKey,
+    frame: Frame,
+}
+
+// Keep at most one representation per view: a texture, a cached
+// projection failure, or a bounded vector of projected original edges.
+// No CPU depth/color buffer or scene snapshot survives a successful upload.
 #[derive(Default)]
 pub(crate) struct ShadeCache {
     entry: Option<ShadeEntry>,
+    lines: Option<LineEntry>,
 }
 
 impl ShadeCache {
-    pub(crate) fn clear(&mut self) { self.entry = None; }
+    pub(crate) fn clear(&mut self) {
+        self.entry = None;
+        self.lines = None;
+    }
+
+    fn line_frame(&mut self, key: LineKey, scene: &SceneState) -> &Frame {
+        // Retain a cached surface error while its wireframe fallback is
+        // active. Successful surface frames and line frames never coexist.
+        if self.lines.as_ref().is_none_or(|entry| entry.key != key) {
+            self.lines = None;
+            self.lines = Some(LineEntry { key, frame: collect_lines(scene, key.view, key.visible, key.bounds_only) });
+        }
+        &self.lines.as_ref().expect("line cache initialized").frame
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_resources(&self) -> bool {
+        self.entry.is_some() || self.lines.is_some()
+    }
 
     fn image(&mut self, painter: &egui::Painter, key: ShadeKey, scene: &SceneState) -> ViewportResult<Option<egui::TextureId>> {
         if self.entry.as_ref().is_none_or(|entry| entry.key != key) {
+            self.entry = None;
+            self.lines = None;
             let result = shaded_frame(scene, key.view, key.size, key.visible, key.style).and_then(|frame| {
                 let Some(frame) = frame else { return Ok(None); };
-                let mut rgba = Vec::new();
-                rgba.try_reserve_exact(key.size.pixel_count() * 4).map_err(|_| ViewportError::AllocationFailed)?;
-                rgba.extend(frame.pixels().iter().flatten().copied());
-                let image = egui::ColorImage::from_rgba_unmultiplied(
-                    [key.size.width() as usize, key.size.height() as usize], &rgba);
+                // Directly convert opaque/transparent RGBA into egui pixels,
+                // removing the intermediate byte vector. Drop CPU buffers
+                // before creating the texture.
+                let mut pixels = Vec::new();
+                pixels.try_reserve_exact(key.size.pixel_count()).map_err(|_| ViewportError::AllocationFailed)?;
+                pixels.extend(frame.pixels().iter().map(|&[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a)));
+                drop(frame);
+                let image = egui::ColorImage { size: [key.size.width() as usize, key.size.height() as usize], pixels };
                 Ok(Some(painter.ctx().load_texture("real_shaded_view", image, egui::TextureOptions::NEAREST)))
             });
             self.entry = Some(ShadeEntry { key, result });
         }
         match &self.entry.as_ref().expect("cache initialized").result {
-            Ok(texture) => Ok(texture.as_ref().map(egui::TextureHandle::id)),
+            Ok(texture) => {
+                self.lines = None;
+                Ok(texture.as_ref().map(egui::TextureHandle::id))
+            }
             Err(error) => Err(*error),
         }
     }
@@ -640,13 +683,12 @@ pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: 
             Err(_) => shaded_failed = true,
         }
     } else {
-        cache.clear();
+        cache.entry = None;
     }
-    let frame = if real_style(state.shading) == "Bounding Box" {
-        collect_lines(scene.state(), view, state.visual.visible(0), true)
-    } else {
-        collect(scene.state(), view, state.visual.visible(0))
-    };
+    let frame = cache.line_frame(LineKey {
+        revision: scene.revision(), view, visible: state.visual.visible(0),
+        bounds_only: real_style(state.shading) == "Bounding Box",
+    }, scene.state());
     let (background, _) = state.display.menu_backdrop(state.kind == ViewKind::Perspective);
     for object in &frame.objects {
         let stroke = wire_stroke(object, background);
@@ -1574,6 +1616,63 @@ mod tests {
         assert!(frame.pixels().iter().all(|pixel| *pixel == [20, 100, 220, 255] || *pixel == [0; 4]));
         let lit = shaded_frame(scene.state(), view, size, true, test_style(SurfaceMode::Shaded)).unwrap().unwrap();
         assert!(frame.visibility().samples().eq(lit.visibility().samples()));
+    }
+
+    #[test]
+    fn line_cache_reuses_projection_and_invalidates_on_mode_camera_and_revision() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Sphere, Transform::IDENTITY);
+        let mut cache = ShadeCache::default();
+        let mut key = LineKey { revision: scene.revision(), view: view(ViewKind::Top), visible: true, bounds_only: false };
+        let original = cache.line_frame(key, scene.state()).objects[0].edges.len();
+        // A sentinel verifies that an identical key does not recompute.
+        cache.lines.as_mut().unwrap().frame.failed = 7;
+        assert_eq!(cache.line_frame(key, scene.state()).failed, 7);
+        key.bounds_only = true;
+        assert_eq!(cache.line_frame(key, scene.state()).objects[0].edges.len(), 12);
+        assert!(original > 12);
+        key.view = view(ViewKind::Front);
+        cache.line_frame(key, scene.state());
+        assert_eq!(cache.lines.as_ref().unwrap().key, key);
+        scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { hidden: true, ..Default::default() } }).unwrap();
+        key.revision = scene.revision();
+        assert!(cache.line_frame(key, scene.state()).objects.is_empty());
+        key.visible = false;
+        assert!(cache.line_frame(key, scene.state()).objects.is_empty());
+        cache.clear();
+        assert!(!cache.has_resources());
+    }
+
+    #[test]
+    fn all_real_styles_paint_without_scene_mutation_and_clear_resources() {
+        let mut scene = SceneAdapter::initial();
+        create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        create(&mut scene, PrimitiveKind::Sphere, translation(1.0, 0.0, 0.0));
+        let before = scene.state().clone();
+        let ctx = egui::Context::default();
+        let mut cache = ShadeCache::default();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(120.0, 80.0));
+                for &style in REAL_STYLES {
+                    let mut state = ViewState::new(ViewKind::Perspective);
+                    state.shading = style;
+                    paint(ui.painter(), rect, Locale::En, state, &scene, GridSettings::default(), &mut cache);
+                    if surface_mode(style).is_some() {
+                        assert!(matches!(cache.entry.as_ref().map(|entry| &entry.result), Some(Ok(Some(_)))));
+                        assert!(cache.lines.is_none());
+                    } else {
+                        assert!(cache.entry.is_none());
+                        assert!(!cache.lines.as_ref().unwrap().frame.objects.is_empty());
+                    }
+                    assert_eq!(scene.state(), &before);
+                }
+                let mut disabled = ViewState::new(ViewKind::Perspective);
+                disabled.display.enabled = false;
+                paint(ui.painter(), rect, Locale::Es, disabled, &scene, GridSettings::default(), &mut cache);
+                assert!(!cache.has_resources());
+            });
+        });
     }
 
     #[test]

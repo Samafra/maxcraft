@@ -227,3 +227,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.05.D.5 — Bounds proxies and additional real styles
 
 2.05.D.4 accepted 96/96. Real Bounding Box draws the affine image of cached local bounds, Clay uses original uniform lit palette, Consistent Colors uses opaque unlit effective object color. All use existing camera and filters; surface modes use shared depth and outlines. No claim of exact reference appearance or artistic/Realistic rendering. See [contracts](viewport-2.05-d-5.md). Local validation pending.
+
+## Phase 2.05.D.6 — Viewport consolidation
+
+2.05.D.5 accepted 94/94. Optimized integer raster stepping, streamed projection and reuse of face evaluation, reduced transient allocations, bounded per-view line caches and release of absent viewport resources. Eight real modes retained. Opt-in native timing test; performance certification pending measured hardware results. See [contracts](viewport-2.05-d-6.md). Local validation pending.

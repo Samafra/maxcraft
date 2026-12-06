@@ -1,11 +1,13 @@
 //! Original flat, two-sided viewport lighting and opaque color resolve.
 //! This is an editor preview, not a physical material or render engine.
 use crate::{
-    project_surface, rasterize, RasterFrame, RasterSize, RasterTriangle, ViewProjection,
-    ViewportError, ViewportResult, ViewportSize, MAX_RASTER_TRIANGLES,
+    RasterFrame, RasterSize, RasterTriangle, ViewProjection,
+    ViewportError, ViewportResult, ViewportSize, MAX_RASTER_TRIANGLES, MAX_RASTER_PIXEL_TESTS, MAX_SURFACE_OUTPUT_TRIANGLES,
 };
 use maxcraft_core::{Matrix4, NodeId, Vec3};
-use maxcraft_geometry::{FaceIndex, Mesh};
+use maxcraft_geometry::{FaceEvaluation, Mesh};
+use crate::surface::project_surfaces;
+use crate::raster::rasterize_inputs;
 
 /// Ambient + directional diffuse light in optical view coordinates.
 /// Direction points from surface toward light. No distance attenuation.
@@ -40,8 +42,7 @@ impl FlatLight {
 /// A normal follows transformed oriented edges, not the model matrix
 /// applied to a normal. This also handles reflected and rank-two models.
 /// Normalize the edges before crossing to avoid squared scale overflow.
-fn face_normal(mesh: &Mesh, face: FaceIndex, model_view: Matrix4) -> ViewportResult<Vec3> {
-    let evaluated = mesh.evaluate_face(face)?;
+fn face_normal(mesh: &Mesh, evaluated: &FaceEvaluation, model_view: Matrix4) -> ViewportResult<Vec3> {
     let [a, b, c] = evaluated.triangles()[0].map(|index| mesh.vertices()[index.0]);
     let u = model_view.transform_direction(b.try_sub(a)?)?.normalized()?;
     let v = model_view.transform_direction(c.try_sub(a)?)?.normalized()?;
@@ -68,22 +69,27 @@ pub fn project_lit_surface(
     color: [u8; 3],
     light: FlatLight,
 ) -> ViewportResult<Vec<LitTriangle>> {
-    let surfaces = project_surface(mesh, model, view)?;
-    if surfaces.is_empty() { return Ok(Vec::new()); }
-    let model_view = view.view_matrix().try_mul(model)?;
-    let mut result = Vec::new();
-    result.try_reserve_exact(surfaces.len()).map_err(|_| ViewportError::AllocationFailed)?;
+    let mut model_view = None;
     let mut previous = None;
     let mut normal = Vec3::ZERO;
-    for surface in surfaces {
+    // The local face triangulation is already available in the projection
+    // pass. Keep the same first triangle and lazy normal computation.
+    project_surfaces(mesh, model, view, MAX_SURFACE_OUTPUT_TRIANGLES, |surface, evaluated| {
         if previous != Some(surface.face) {
-            normal = face_normal(mesh, surface.face, model_view)?;
+            let matrix = match model_view {
+                Some(matrix) => matrix,
+                None => {
+                    let matrix = view.view_matrix().try_mul(model)?;
+                    model_view = Some(matrix);
+                    matrix
+                }
+            };
+            normal = face_normal(mesh, evaluated, matrix)?;
             previous = Some(surface.face);
         }
         let color = light.shade(color, normal, surface.triangle.is_front_facing())?;
-        result.push(LitTriangle { raster: RasterTriangle { node, surface }, color });
-    }
-    Ok(result)
+        Ok(LitTriangle { raster: RasterTriangle { node, surface }, color })
+    })
 }
 
 /// Project opaque, unlit object color without transforming normals.
@@ -91,13 +97,9 @@ pub fn project_lit_surface(
 pub fn project_colored_surface(
     mesh: &Mesh, model: Matrix4, view: ViewProjection, node: NodeId, color: [u8; 3],
 ) -> ViewportResult<Vec<LitTriangle>> {
-    let surfaces = project_surface(mesh, model, view)?;
-    let mut result = Vec::new();
-    result.try_reserve_exact(surfaces.len()).map_err(|_| ViewportError::AllocationFailed)?;
-    result.extend(surfaces.into_iter().map(|surface| LitTriangle {
-        raster: RasterTriangle { node, surface }, color,
-    }));
-    Ok(result)
+    project_surfaces(mesh, model, view, MAX_SURFACE_OUTPUT_TRIANGLES, |surface, _| {
+        Ok(LitTriangle { raster: RasterTriangle { node, surface }, color })
+    })
 }
 
 /// Completed color image with the same depth and identity buffer used for
@@ -130,11 +132,8 @@ pub fn render_color(viewport: ViewportSize, size: RasterSize, inputs: &[LitTrian
         return Err(ViewportError::ConflictingSurfaceColor);
     }
     drop(colors);
-    let mut raster = Vec::new();
-    raster.try_reserve_exact(inputs.len()).map_err(|_| ViewportError::AllocationFailed)?;
-    raster.extend(inputs.iter().map(|input| input.raster));
-    let visibility = rasterize(viewport, size, &raster)?;
-    drop(raster);
+    let visibility = rasterize_inputs(viewport, size, inputs.iter().map(|input| input.raster),
+        MAX_RASTER_TRIANGLES, MAX_RASTER_PIXEL_TESTS)?;
     let mut pixels = Vec::new();
     pixels.try_reserve_exact(size.pixel_count()).map_err(|_| ViewportError::AllocationFailed)?;
     pixels.extend(visibility.owners().map(|owner| {

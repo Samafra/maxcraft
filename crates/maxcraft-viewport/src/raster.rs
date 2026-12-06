@@ -207,21 +207,31 @@ impl Prepared {
         let [a, b, c] = self.vertices;
         let [x0, y0, x1, y1] = self.bounds;
         let id = frame.sources[self.owner as usize - 1];
+        // Affine integer edge equations: one initial evaluation per
+        // edge, then exact additions along columns and rows. The bounded
+        // raster dimensions keep even the one-past-last values in i64.
+        let pairs = [(b, c), (c, a), (a, b)];
+        let sx = i64::from(x0) * SUBPIXEL + HALF;
+        let sy = i64::from(y0) * SUBPIXEL + HALF;
+        let mut row_values = pairs.map(|(p, q)| edge(p, q, sx, sy));
+        let dx = pairs.map(|(p, q)| (p.y - q.y) * SUBPIXEL);
+        let dy = pairs.map(|(p, q)| (q.x - p.x) * SUBPIXEL);
         for y in y0..y1 {
-            let sy = i64::from(y) * SUBPIXEL + HALF;
             let row = y as usize * frame.size.width as usize;
+            let mut values = row_values;
+            row_values = std::array::from_fn(|i| row_values[i] + dy[i]);
             for x in x0..x1 {
-                let sx = i64::from(x) * SUBPIXEL + HALF;
-                let values = [edge(b, c, sx, sy), edge(c, a, sx, sy), edge(a, b, sx, sy)];
-                if !values.into_iter().zip(self.inclusive).all(|(value, include)| covered(value, include)) {
+                let current = values;
+                values = std::array::from_fn(|i| values[i] + dx[i]);
+                if !current.into_iter().zip(self.inclusive).all(|(value, include)| covered(value, include)) {
                     continue;
                 }
                 // NDC depth (already divided by w) is affine in screen
                 // barycentrics. Do NOT perspective-correct depth again.
                 // Use snapped positions consistently for coverage and weights.
                 // Difference form preserves exactly constant depth values.
-                let wb = values[1] as f64 / self.area as f64;
-                let wc = values[2] as f64 / self.area as f64;
+                let wb = current[1] as f64 / self.area as f64;
+                let wc = current[2] as f64 / self.area as f64;
                 let depth = (a.depth + (b.depth - a.depth) * wb + (c.depth - a.depth) * wc).clamp(0.0, 1.0);
                 let pixel = &mut frame.pixels[row + x as usize];
                 // Smaller depth is closer. Exact ties choose the stable
@@ -249,13 +259,15 @@ pub fn rasterize(
     size: RasterSize,
     triangles: &[RasterTriangle],
 ) -> ViewportResult<RasterFrame> {
-    rasterize_bounded(viewport, size, triangles, MAX_RASTER_TRIANGLES, MAX_RASTER_PIXEL_TESTS)
+    rasterize_inputs(viewport, size, triangles.iter().copied(), MAX_RASTER_TRIANGLES, MAX_RASTER_PIXEL_TESTS)
 }
 
-fn rasterize_bounded(
+// Accept an exact-size iterator so color rendering need not copy an
+// entire batch of RasterTriangle values into an intermediate vector.
+pub(crate) fn rasterize_inputs(
     viewport: ViewportSize,
     size: RasterSize,
-    triangles: &[RasterTriangle],
+    triangles: impl ExactSizeIterator<Item = RasterTriangle>,
     triangle_limit: usize,
     work_limit: usize,
 ) -> ViewportResult<RasterFrame> {
@@ -267,10 +279,10 @@ fn rasterize_bounded(
     let mut sources = Vec::new();
     sources.try_reserve_exact(triangles.len()).map_err(|_| ViewportError::AllocationFailed)?;
     let mut pixel_tests = 0_usize;
-    for (index, triangle) in triangles.iter().enumerate() {
+    for (index, triangle) in triangles.enumerate() {
         sources.push(triangle.id());
         let owner = u32::try_from(index + 1).map_err(|_| ViewportError::WorkLimitExceeded)?;
-        if let Some(item) = Prepared::new(triangle, viewport, size, owner)? {
+        if let Some(item) = Prepared::new(&triangle, viewport, size, owner)? {
             pixel_tests = pixel_tests.checked_add(item.work()).ok_or(ViewportError::WorkLimitExceeded)?;
             if pixel_tests > work_limit {
                 return Err(ViewportError::WorkLimitExceeded);
@@ -295,6 +307,54 @@ mod tests {
     use maxcraft_core::Vec3;
 
     #[test]
+    fn incremental_raster_matches_direct_edge_reference_bit_for_bit() {
+        let size = RasterSize::new(31, 23).unwrap();
+        let viewport = ViewportSize::new(31.0, 23.0).unwrap();
+        let view = Camera::look_at(Vec3::ZERO, Vec3::Z, Vec3::Y,
+            Projection::Orthographic { height: 8.0 }, 1.0, 11.0).unwrap().prepare(viewport).unwrap();
+        let mut seed = 0x94fe1_u32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            f64::from(seed) / 4_294_967_296.0
+        };
+        let mut compared = 0;
+        for i in 0..256 {
+            let points = std::array::from_fn(|_| crate::ClipPoint::from_array([
+                2.0 * random() - 1.0, 2.0 * random() - 1.0, 2.0 * random() - 1.0, 1.0,
+            ]).unwrap());
+            for triangle in view.project_clip_triangle(points).unwrap() {
+                let input = RasterTriangle { node: NodeId::from_raw(1).unwrap(),
+                    surface: SurfaceTriangle { face: FaceIndex(i), source_triangle: 0, triangle } };
+                let actual = rasterize(viewport, size, &[input]).unwrap();
+                let Some(prepared) = Prepared::new(&input, viewport, size, 1).unwrap() else { continue; };
+                let [a, b, c] = prepared.vertices;
+                // Deliberately use the old direct equation for every pixel,
+                // including outside the bounding rectangle.
+                for y in 0..size.height() {
+                    for x in 0..size.width() {
+                        let sx = i64::from(x) * SUBPIXEL + HALF;
+                        let sy = i64::from(y) * SUBPIXEL + HALF;
+                        let values = [edge(b, c, sx, sy), edge(c, a, sx, sy), edge(a, b, sx, sy)];
+                        let expected = values.into_iter().zip(prepared.inclusive)
+                            .all(|(value, include)| covered(value, include));
+                        let sample = actual.sample(x, y);
+                        assert_eq!(sample.is_some(), expected);
+                        if let Some(sample) = sample {
+                            let wb = values[1] as f64 / prepared.area as f64;
+                            let wc = values[2] as f64 / prepared.area as f64;
+                            let depth = (a.depth + (b.depth - a.depth) * wb + (c.depth - a.depth) * wc).clamp(0.0, 1.0);
+                            assert_eq!(sample.depth.to_bits(), depth.to_bits());
+                            assert_eq!(sample.surface, input.id());
+                        }
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert!(compared > 100_000);
+    }
+
+    #[test]
     fn work_and_triangle_limits_reject_entire_frame_before_drawing() {
         let viewport = ViewportSize::new(8.0, 8.0).unwrap();
         let size = RasterSize::new(8, 8).unwrap();
@@ -305,10 +365,10 @@ mod tests {
             Vec3::new(4.0, -4.0, 5.0).unwrap(),
         ]).unwrap()[0];
         let input = RasterTriangle { node: NodeId::from_raw(1).unwrap(), surface: SurfaceTriangle { face: FaceIndex(0), source_triangle: 0, triangle } };
-        assert_eq!(rasterize_bounded(viewport, size, &[input], 0, 64).unwrap_err(), ViewportError::WorkLimitExceeded);
-        assert_eq!(rasterize_bounded(viewport, size, &[input], 1, 63).unwrap_err(), ViewportError::WorkLimitExceeded);
-        assert_eq!(rasterize_bounded(viewport, size, &[input, input], 2, 127).unwrap_err(), ViewportError::WorkLimitExceeded);
-        assert_eq!(rasterize_bounded(viewport, size, &[input, input], 2, 128).unwrap().pixel_tests(), 128);
-        assert_eq!(rasterize_bounded(viewport, size, &[input], 1, 64).unwrap().pixel_tests(), 64);
+        assert_eq!(rasterize_inputs(viewport, size, [input].into_iter(), 0, 64).unwrap_err(), ViewportError::WorkLimitExceeded);
+        assert_eq!(rasterize_inputs(viewport, size, [input].into_iter(), 1, 63).unwrap_err(), ViewportError::WorkLimitExceeded);
+        assert_eq!(rasterize_inputs(viewport, size, [input, input].into_iter(), 2, 127).unwrap_err(), ViewportError::WorkLimitExceeded);
+        assert_eq!(rasterize_inputs(viewport, size, [input, input].into_iter(), 2, 128).unwrap().pixel_tests(), 128);
+        assert_eq!(rasterize_inputs(viewport, size, [input].into_iter(), 1, 64).unwrap().pixel_tests(), 64);
     }
 }

@@ -9,3 +9,7 @@ project_colored_surface reuses validated projection and surface provenance with 
 Validation: 10 bounds tests, 3 colored tests, 4 real_viewport tests, 1 preferences test (18 new); prior 161 viewport,54 real_viewport,11 configuration tests retained. Existing mode/filter and cache tests extended. Independent JS comparison: 5,000 affine transforms, 30,000 extrema comparisons against interval arithmetic, 60,000 interior containment comparisons, all eight dimensional collapse masks. No discrepancies beyond tolerance; maximum absolute extrema error 1.43e-14. Not Rust execution. Author has not executed Cargo/Clippy/rustfmt or platform builds. Run cargo test -p maxcraft-viewport --locked --test bounds --test colored; cargo test -p maxcraft-viewport --locked; cargo test -p maxcraft-ui --locked real_viewport; cargo test -p maxcraft-ui --locked viewport_configuration; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. Manual validation: new modes, transform/hierarchy, visibility, color, selection, clipping, navigation, persistence and regression. Exact visual and unavailable platform certification deferred.
 
 Next 2.05.D.6 integration, performance and regression audit.
+
+## Acceptance update
+
+User confirmed 94/94 at ecb1caf218f0. Cumulative accepted checklist: 3,710 (1,647 phase 1; 2,063 phase 2). Proceed to 2.05.D.6 viewport consolidation.
