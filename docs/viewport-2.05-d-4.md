@@ -11,3 +11,7 @@ UI: Default Shading and Shaded retain flat lighting and selected tint, now visib
 Validation: 20 new engine integration tests, 4 new real_viewport tests; existing style/resolution and cache tests extended. Previous 141 viewport and 50 real_viewport tests retained. Independent JS comparison: 4,000 segments and reversed directions, 100,347 major-axis coverage/depth/constant-depth occlusion comparisons each; 512,000 interior outline pixel comparisons against direct rectangle boundary predicates. No discrepancy; maximum absolute depth difference 2.23e-16. This validates the discrete mathematical policy, not Rust execution or exact continuous hidden-line removal. Author has not executed Cargo/Clippy/rustfmt or platform builds. Run cargo test -p maxcraft-viewport --locked --test overlay; cargo test -p maxcraft-viewport --locked; cargo test -p maxcraft-ui --locked real_viewport; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. Manual: real Edged Faces/Hidden Line in canonical and perspective views, front/back occlusion, partial visibility, selection, clipping, style and backdrop cache invalidation, quality, persistence, independent samples and regression checks. Exact visual and unavailable platform certification deferred.
 
 Next 2.05.D.5: real Bounding Box and additional representation modes.
+
+## Acceptance update
+
+User confirmed 96/96 at f273d3fd2d30. Cumulative accepted checklist: 3,616 (1,647 phase 1; 1,969 phase 2). Proceed to 2.05.D.5.

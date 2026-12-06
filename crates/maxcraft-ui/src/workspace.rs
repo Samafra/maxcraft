@@ -1411,7 +1411,7 @@ impl Workspace {
                         ui.close_menu();
                     }
                 }
-                ui.weak(locale.text("Real scene supports surface and edge modes"));
+                ui.weak(locale.text("Real scene supports surface, edge and bounds modes"));
             }
             ui.menu_button(locale.text("Display Filters"), |ui| view.visual.filters_ui(ui, locale));
             if samples && ui.button(locale.text("Visual Style")).clicked() {

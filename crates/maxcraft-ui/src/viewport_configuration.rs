@@ -419,6 +419,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn additional_real_styles_round_trip_with_independent_sample_bank() {
+        let mut p = Preferences::default();
+        let mut samples = p.views;
+        samples[0].shading = "Graphite";
+        samples[1].shading = "Realistic";
+        p.views[0].shading = "Bounding Box";
+        p.views[1].shading = "Clay";
+        p.views[2].shading = "Consistent Colors";
+        p.sample_cameras = Some(samples.map(CameraState::from_view));
+        assert_eq!(Preferences::decode(&p.encode()), Some(p));
+        assert_eq!(&SHADING[..5], &["Default Shading", "Wireframe", "Edged Faces", "Clay", "Bounding Box"]);
+    }
+
+    #[test]
     fn preferences_round_trip_and_reject_invalid_storage() {
         let mut p = Preferences::default();
         p.views[1].set_kind(ViewKind::Perspective);

@@ -86,6 +86,20 @@ pub fn project_lit_surface(
     Ok(result)
 }
 
+/// Project opaque, unlit object color without transforming normals.
+/// Uses the same validated surface pipeline, depth and clipping rules.
+pub fn project_colored_surface(
+    mesh: &Mesh, model: Matrix4, view: ViewProjection, node: NodeId, color: [u8; 3],
+) -> ViewportResult<Vec<LitTriangle>> {
+    let surfaces = project_surface(mesh, model, view)?;
+    let mut result = Vec::new();
+    result.try_reserve_exact(surfaces.len()).map_err(|_| ViewportError::AllocationFailed)?;
+    result.extend(surfaces.into_iter().map(|surface| LitTriangle {
+        raster: RasterTriangle { node, surface }, color,
+    }));
+    Ok(result)
+}
+
 /// Completed color image with the same depth and identity buffer used for
 /// resolving visibility. Transparent pixels preserve the caller's backdrop.
 #[derive(Debug)]

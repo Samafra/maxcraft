@@ -12,9 +12,9 @@ use maxcraft_scene::SceneState;
 use maxcraft_theme as theme;
 use std::collections::BTreeSet;
 use maxcraft_viewport::{
-    orbit_direction, project_wireframe, target_plane_offset, Camera, Framing, Projection, ScreenSegment, ViewProjection, ViewportError,
+    orbit_direction, project_bounds, project_colored_surface, project_wireframe, target_plane_offset, Camera, Framing, Projection, ScreenSegment, ViewProjection, ViewportError,
     compose_edges, project_depth_edges, project_lit_surface, render_color, ColorFrame, EdgeInput, EdgeOverlay, FlatLight, RasterSize, MAX_OVERLAY_EDGES, MAX_RASTER_TRIANGLES, MAX_SURFACE_TRIANGULATION_WORK,
-    ViewportResult, ViewportSize, WireEdge, MAX_WIREFRAME_CORNERS, MAX_WIREFRAME_VERTICES,
+    ViewportResult, ViewportSize, WireEdge, BOUNDS_EDGE_COUNT, BOUNDS_VERTEX_COUNT, MAX_WIREFRAME_CORNERS, MAX_WIREFRAME_VERTICES,
 };
 
 // Provisional camera framing in scene units. The shorter screen dimension
@@ -280,6 +280,10 @@ pub(crate) fn fit_view(view: ViewState, scene: &SceneState, selected_only: bool)
 }
 
 fn collect(state: &SceneState, view: ViewProjection, geometry_visible: bool) -> Frame {
+    collect_lines(state, view, geometry_visible, false)
+}
+
+fn collect_lines(state: &SceneState, view: ViewProjection, geometry_visible: bool, bounds_only: bool) -> Frame {
     let mut frame = Frame::default();
     if !geometry_visible {
         return frame;
@@ -295,9 +299,14 @@ fn collect(state: &SceneState, view: ViewProjection, geometry_visible: bool) -> 
         if props.hidden {
             continue;
         }
-        let estimate = geometry.estimate();
-        let corners = 3 * estimate.triangle_faces + 4 * estimate.quad_faces;
-        if !budget.admit(corners, estimate.vertices) {
+        // Cached local bounds use constant proxy work, not mesh complexity.
+        let (corners, vertices) = if bounds_only {
+            (2 * BOUNDS_EDGE_COUNT, BOUNDS_VERTEX_COUNT)
+        } else {
+            let estimate = geometry.estimate();
+            (3 * estimate.triangle_faces + 4 * estimate.quad_faces, estimate.vertices)
+        };
+        if !budget.admit(corners, vertices) {
             frame.over_budget += 1;
             continue;
         }
@@ -305,7 +314,12 @@ fn collect(state: &SceneState, view: ViewProjection, geometry_visible: bool) -> 
             frame.failed += 1;
             continue;
         };
-        match project_wireframe(geometry.mesh(), model, view) {
+        let projected = if bounds_only {
+            project_bounds(*geometry.bounds(), model, view)
+        } else {
+            project_wireframe(geometry.mesh(), model, view)
+        };
+        match projected {
             Ok(edges) if !edges.is_empty() => {
                 let [r, g, b] = props.color.to_array();
                 frame.objects.push(DrawObject {
@@ -400,7 +414,7 @@ fn notice(painter: &egui::Painter, rect: Rect, text: &str) {
 
 /// Real modes are deliberately explicit. Unsupported saved sample styles
 /// fall back to Wireframe, without rewriting the stored preferences.
-pub(crate) const REAL_STYLES: &[&str] = &["Default Shading", "Shaded", "Edged Faces", "Hidden Line", "Wireframe"];
+pub(crate) const REAL_STYLES: &[&str] = &["Default Shading", "Shaded", "Clay", "Consistent Colors", "Edged Faces", "Hidden Line", "Wireframe", "Bounding Box"];
 
 pub(crate) fn real_style(style: &'static str) -> &'static str {
     if REAL_STYLES.contains(&style) { style } else { "Wireframe" }
@@ -409,6 +423,8 @@ pub(crate) fn real_style(style: &'static str) -> &'static str {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SurfaceMode {
     Shaded,
+    Clay,
+    Consistent,
     Edged,
     HiddenLine,
 }
@@ -416,6 +432,8 @@ enum SurfaceMode {
 fn surface_mode(style: &'static str) -> Option<SurfaceMode> {
     match real_style(style) {
         "Default Shading" | "Shaded" => Some(SurfaceMode::Shaded),
+        "Clay" => Some(SurfaceMode::Clay),
+        "Consistent Colors" => Some(SurfaceMode::Consistent),
         "Edged Faces" => Some(SurfaceMode::Edged),
         "Hidden Line" => Some(SurfaceMode::HiddenLine),
         _ => None,
@@ -496,22 +514,33 @@ fn shaded_frame(scene: &SceneState, view: ViewProjection, size: RasterSize, visi
         if !budget.admit(3 * estimate.triangle_faces + 4 * estimate.quad_faces, estimate.vertices) {
             return Err(ViewportError::WorkLimitExceeded);
         }
-        // The shading pass evaluates visible faces a second time for normals.
-        work = work.checked_add(2 * (27 * estimate.triangle_faces + 64 * estimate.quad_faces))
+        // Unlit color needs only one face evaluation, unlike lit modes.
+        let passes = if style.mode == SurfaceMode::Consistent { 1 } else { 2 };
+        work = work.checked_add(passes * (27 * estimate.triangle_faces + 64 * estimate.quad_faces))
             .ok_or(ViewportError::WorkLimitExceeded)?;
         if work > MAX_SURFACE_TRIANGULATION_WORK {
             return Err(ViewportError::WorkLimitExceeded);
         }
         let model = scene.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
-        let color = surface_color(props.color.to_array(), scene.is_selected(id), props.frozen);
-        let triangles = project_lit_surface(geometry.mesh(), model, view, id, color, light)?;
+        let base_color = if style.mode == SurfaceMode::Clay {
+            let [r, g, b, _] = theme::STYLE_CLAY.to_array();
+            [r, g, b]
+        } else {
+            props.color.to_array()
+        };
+        let color = surface_color(base_color, scene.is_selected(id), props.frozen);
+        let triangles = if style.mode == SurfaceMode::Consistent {
+            project_colored_surface(geometry.mesh(), model, view, id, color)?
+        } else {
+            project_lit_surface(geometry.mesh(), model, view, id, color, light)?
+        };
         if inputs.len() + triangles.len() > MAX_RASTER_TRIANGLES {
             return Err(ViewportError::WorkLimitExceeded);
         }
         inputs.try_reserve(triangles.len()).map_err(|_| ViewportError::AllocationFailed)?;
         inputs.extend(triangles);
         if scene.is_selected(id) { selected.insert(id); }
-        if style.mode != SurfaceMode::Shaded {
+        if matches!(style.mode, SurfaceMode::Edged | SurfaceMode::HiddenLine) {
             let edges = project_depth_edges(geometry.mesh(), model, view)?;
             if lines.len() + edges.len() > MAX_OVERLAY_EDGES {
                 return Err(ViewportError::WorkLimitExceeded);
@@ -613,7 +642,11 @@ pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: 
     } else {
         cache.clear();
     }
-    let frame = collect(scene.state(), view, state.visual.visible(0));
+    let frame = if real_style(state.shading) == "Bounding Box" {
+        collect_lines(scene.state(), view, state.visual.visible(0), true)
+    } else {
+        collect(scene.state(), view, state.visual.visible(0))
+    };
     let (background, _) = state.display.menu_backdrop(state.kind == ViewKind::Perspective);
     for object in &frame.objects {
         let stroke = wire_stroke(object, background);
@@ -1314,6 +1347,10 @@ mod tests {
         assert_eq!(surface_mode("Shaded"), Some(SurfaceMode::Shaded));
         assert_eq!(surface_mode("Edged Faces"), Some(SurfaceMode::Edged));
         assert_eq!(surface_mode("Hidden Line"), Some(SurfaceMode::HiddenLine));
+        assert_eq!(surface_mode("Clay"), Some(SurfaceMode::Clay));
+        assert_eq!(surface_mode("Consistent Colors"), Some(SurfaceMode::Consistent));
+        assert_eq!(real_style("Bounding Box"), "Bounding Box");
+        assert_eq!(surface_mode("Bounding Box"), None);
         assert_eq!(surface_mode("Wireframe"), None);
         assert_eq!(real_style("Graphite"), "Wireframe");
         let view = camera_for(ViewState::new(ViewKind::Perspective), ViewportSize::new(1600.0, 800.0).unwrap()).unwrap();
@@ -1392,6 +1429,12 @@ mod tests {
                 key.style.backdrop = [220; 3];
                 let backdrop = cache.image(painter, key, scene.state()).unwrap().unwrap();
                 assert_ne!(backdrop, hidden);
+                key.style.mode = SurfaceMode::Clay;
+                let clay = cache.image(painter, key, scene.state()).unwrap().unwrap();
+                assert_ne!(clay, backdrop);
+                key.style.mode = SurfaceMode::Consistent;
+                let consistent = cache.image(painter, key, scene.state()).unwrap().unwrap();
+                assert_ne!(consistent, clay);
                 key.visible = false;
                 assert_eq!(cache.image(painter, key, scene.state()).unwrap(), None);
                 cache.clear();
@@ -1424,11 +1467,11 @@ mod tests {
         let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
         let view = view(ViewKind::Perspective);
         let size = RasterSize::new(120, 80).unwrap();
-        for mode in [SurfaceMode::Shaded, SurfaceMode::Edged, SurfaceMode::HiddenLine] {
+        for mode in [SurfaceMode::Shaded, SurfaceMode::Edged, SurfaceMode::HiddenLine, SurfaceMode::Clay, SurfaceMode::Consistent] {
             assert!(shaded_frame(scene.state(), view, size, false, test_style(mode)).unwrap().is_none());
         }
         scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { hidden: true, ..Default::default() } }).unwrap();
-        for mode in [SurfaceMode::Shaded, SurfaceMode::Edged, SurfaceMode::HiddenLine] {
+        for mode in [SurfaceMode::Shaded, SurfaceMode::Edged, SurfaceMode::HiddenLine, SurfaceMode::Clay, SurfaceMode::Consistent] {
             assert!(shaded_frame(scene.state(), view, size, true, test_style(mode)).unwrap().is_none());
         }
     }
@@ -1464,12 +1507,83 @@ mod tests {
     }
 
     #[test]
+    fn bounds_proxy_uses_cached_geometry_and_full_world_matrix() {
+        let mut scene = SceneAdapter::initial();
+        let SceneCommandOutcome::NodeCreated(parent) = scene.execute(SceneCommand::CreateNode {
+            name: "Parent", kind: NodeKind::Empty,
+            transform: Transform::new(v(1.0, 0.0, 0.0), Quaternion::IDENTITY, v(1.5, 0.5, 1.0)),
+        }).unwrap() else { panic!("parent"); };
+        let id = create(&mut scene, PrimitiveKind::Sphere, Transform::new(Vec3::ZERO,
+            Quaternion::from_axis_angle(Vec3::Z, 0.5).unwrap(), Vec3::ONE));
+        scene.execute(SceneCommand::SetParent { id, parent: Some(parent) }).unwrap();
+        let before = scene.state().clone();
+        let view = view(ViewKind::Top);
+        let frame = collect_lines(scene.state(), view, true, true);
+        assert_eq!((frame.failed, frame.over_budget), (0, 0));
+        assert_eq!(frame.objects.len(), 1);
+        let object = &frame.objects[0];
+        let bounds = scene.state().node(id).unwrap().local_bounds().unwrap();
+        assert_eq!(object.edges, project_bounds(bounds, scene.state().world_matrix(id).unwrap(), view).unwrap());
+        assert_eq!(object.edges.len(), 12);
+        assert!(collect(scene.state(), view, true).objects[0].edges.len() > object.edges.len());
+        assert_eq!(scene.state(), &before);
+    }
+
+    #[test]
+    fn bounds_proxy_respects_filter_selection_frozen_and_hidden() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let view = view(ViewKind::Top);
+        assert!(collect_lines(scene.state(), view, false, true).objects.is_empty());
+        scene.execute(SceneCommand::SelectNodes { mode: SelectionMode::Replace, ids: &[id] }).unwrap();
+        let frame = collect_lines(scene.state(), view, true, true);
+        assert!(frame.objects[0].selected);
+        assert_eq!(wire_stroke(&frame.objects[0], Color32::BLACK).color, Color32::WHITE);
+        scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { frozen: true, ..Default::default() } }).unwrap();
+        let frame = collect_lines(scene.state(), view, true, true);
+        assert!(frame.objects[0].frozen);
+        scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { hidden: true, ..Default::default() } }).unwrap();
+        assert!(collect_lines(scene.state(), view, true, true).objects.is_empty());
+    }
+
+    #[test]
+    fn clay_ignores_object_color_but_preserves_depth_and_lighting() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let view = view(ViewKind::Perspective);
+        let size = RasterSize::new(120, 80).unwrap();
+        let before = shaded_frame(scene.state(), view, size, true, test_style(SurfaceMode::Clay)).unwrap().unwrap();
+        scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { color: Some(ObjectColor::new(255, 0, 0)), ..Default::default() } }).unwrap();
+        let after = shaded_frame(scene.state(), view, size, true, test_style(SurfaceMode::Clay)).unwrap().unwrap();
+        let shaded = shaded_frame(scene.state(), view, size, true, test_style(SurfaceMode::Shaded)).unwrap().unwrap();
+        assert_eq!(before.pixels(), after.pixels());
+        assert_ne!(after.pixels(), shaded.pixels());
+        assert!(after.visibility().samples().eq(shaded.visibility().samples()));
+        assert!(after.pixels().iter().filter(|pixel| pixel[3] == 255).collect::<BTreeSet<_>>().len() > 1);
+    }
+
+    #[test]
+    fn consistent_colors_preserves_exact_effective_rgb_and_depth() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        scene.execute(SceneCommand::SetNodeProperties { id, properties: NodeProperties { color: Some(ObjectColor::new(20, 100, 220)), ..Default::default() } }).unwrap();
+        let view = view(ViewKind::Perspective);
+        let size = RasterSize::new(120, 80).unwrap();
+        let frame = shaded_frame(scene.state(), view, size, true, test_style(SurfaceMode::Consistent)).unwrap().unwrap();
+        assert!(frame.pixels().contains(&[20, 100, 220, 255]));
+        assert!(frame.pixels().iter().all(|pixel| *pixel == [20, 100, 220, 255] || *pixel == [0; 4]));
+        let lit = shaded_frame(scene.state(), view, size, true, test_style(SurfaceMode::Shaded)).unwrap().unwrap();
+        assert!(frame.visibility().samples().eq(lit.visibility().samples()));
+    }
+
+    #[test]
     fn viewport_messages_have_spanish_translations() {
         for key in ["Real scene supports wireframe only", "Real geometry; wireframe in viewports", "Real viewport camera error",
             "Viewport projection failures", "Viewport budget omissions", "Grid projection failed",
             "Real scene supports wireframe and shaded", "Shaded preview unavailable; showing wireframe",
             "Real geometry; wireframe and shaded in viewports",
-            "Real scene supports surface and edge modes", "Surface preview unavailable; showing wireframe"] {
+            "Real scene supports surface and edge modes", "Surface preview unavailable; showing wireframe",
+            "Real scene supports surface, edge and bounds modes"] {
             assert!(Locale::Es.has_translation(key), "{key}");
         }
     }

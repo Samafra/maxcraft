@@ -223,3 +223,7 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 ## Phase 2.05.D.4 — Depth-aware edges and selection outlines
 
 2.05.D.3 accepted 77/77. Original polygon edge incidence, bounded one-pixel depth-aware line pass, stable overlap resolution, real Edged Faces and Hidden Line, visible selected-node boundary outline in surface modes. Discrete approximation at capped preview resolution; no exact reference parity or continuous hidden-line computation. See [contracts](viewport-2.05-d-4.md). Local validation pending.
+
+## Phase 2.05.D.5 — Bounds proxies and additional real styles
+
+2.05.D.4 accepted 96/96. Real Bounding Box draws the affine image of cached local bounds, Clay uses original uniform lit palette, Consistent Colors uses opaque unlit effective object color. All use existing camera and filters; surface modes use shared depth and outlines. No claim of exact reference appearance or artistic/Realistic rendering. See [contracts](viewport-2.05-d-5.md). Local validation pending.

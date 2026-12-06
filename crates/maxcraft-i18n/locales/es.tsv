@@ -1592,3 +1592,4 @@ Shaded preview unavailable; showing wireframe	Sombreado no disponible; se muestr
 Real geometry; wireframe and shaded in viewports	Geometría real; estructura alámbrica y sombreado en visores
 Real scene supports surface and edge modes	La escena real admite modos de superficies y aristas
 Surface preview unavailable; showing wireframe	Representación de superficies no disponible; se muestra la estructura alámbrica
+Real scene supports surface, edge and bounds modes	La escena real admite modos de superficies, aristas y cajas delimitadoras
