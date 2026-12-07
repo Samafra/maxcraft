@@ -11,3 +11,5 @@ Axis parameter solves nearest points of infinite axis and finite near/far screen
 19 new integration tests in crates/maxcraft-viewport/tests/gizmo.rs cover basis, sizing, projection, clipping, hit priority, signed constrained motion, angle, scale and invalid inputs. Run cargo test -p maxcraft-viewport --locked --test gizmo; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. No local Rust execution claimed. This is engine-only; native application validation is regression of real selection and navigation, not a claim that real manipulators are already interactive.
 
 Next: 2.05.F.2 Move Gizmo; integrate the engine with a captured real scene gesture and one transactional scene command. Other transforms and reference parity are not included in F.1.
+
+Accepted 63/63 at b95d368d9087.

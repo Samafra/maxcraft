@@ -117,6 +117,22 @@ impl SceneState {
         Ok(result)
     }
 
+    /// Derive an isolated display snapshot with one candidate transform.
+    /// No identity allocation, live scene mutation or history operation is
+    /// performed. Immutable evaluated geometry remains shared through Arc.
+    pub fn preview_node_transform(&self, id: NodeId, transform: Transform) -> SceneResult<Self> {
+        transform.to_matrix().map_err(SceneError::Math)?;
+        let mut preview = self.clone();
+        preview.set_node_transform(id, transform)?;
+        // Validate the changed branch, including descendants whose world
+        // matrices inherit the candidate translation.
+        preview.world_matrix(id)?;
+        for child in preview.descendants(id)? {
+            preview.world_matrix(child)?;
+        }
+        Ok(preview)
+    }
+
     pub fn local_matrix(&self, id: NodeId) -> SceneResult<Matrix4> {
         self.require_node(id)?.local_transform().to_matrix().map_err(SceneError::Math)
     }

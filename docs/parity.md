@@ -265,4 +265,8 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 
 
 ## Phase 2.05.F.1 — Independent transform gizmo math
-Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot, camera-plane logical-pixel sizing, frustum-clipped axes and sampled rotation rings, fully visible plane quads, uniform center and deterministic hit testing. Finite screen-ray axis/plane translation, principal signed rotation and positive axis/uniform scale ratios. No real UI integration or scene mutation yet. See [contracts](viewport-2.05-f-1.md). Local validation pending.
+Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot, camera-plane logical-pixel sizing, frustum-clipped axes and sampled rotation rings, fully visible plane quads, uniform center and deterministic hit testing. Finite screen-ray axis/plane translation, principal signed rotation and positive axis/uniform scale ratios. No real UI integration or scene mutation yet. See [contracts](viewport-2.05-f-1.md). Accepted 63/63 at b95d368d9087.
+
+
+## Phase 2.05.F.2 — Real single-object Move Gizmo
+2.05.F.1 accepted 63/63. Real world-axis and plane translation on eligible single geometry selection, parent inverse conversion, colored projected handles, hover/drag highlight and detached scene rendering with cache isolation. Only a valid changed release commits the numeric Move history key once. Selection lock preserves membership without preventing movement. Press on a handle claims the unmodified gesture; off-handle and modifier gestures retain existing region behavior. See [contracts](viewport-2.05-f-2.md). Local validation pending.

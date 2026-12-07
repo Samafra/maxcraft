@@ -82,7 +82,7 @@ fn camera_setup(view: ViewState, size: ViewportSize) -> ViewportResult<(Camera, 
     Ok((Camera::look_at(eye, target, up, projection, near, far)?, target))
 }
 
-fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProjection> {
+pub(crate) fn camera_for(view: ViewState, size: ViewportSize) -> ViewportResult<ViewProjection> {
     let optical = camera_setup(view, size)?.0.prepare(size)?;
     if !view.screen_mode { return Ok(optical); }
     let [scale, x, y, _, _, _] = view.screen_pose.camera_components();
@@ -97,7 +97,7 @@ fn base_span(view: ViewState) -> f64 {
     view.pose.framing().map_or(DEFAULT_SPAN, Framing::span)
 }
 
-fn viewport_size(rect: Rect) -> ViewportResult<ViewportSize> {
+pub(crate) fn viewport_size(rect: Rect) -> ViewportResult<ViewportSize> {
     ViewportSize::new(f64::from(rect.width()), f64::from(rect.height()))
 }
 
@@ -740,12 +740,14 @@ struct LineEntry {
 pub(crate) struct ShadeCache {
     entry: Option<ShadeEntry>,
     lines: Option<LineEntry>,
+    preview: Option<(NodeId, maxcraft_core::Transform)>,
 }
 
 impl ShadeCache {
     pub(crate) fn clear(&mut self) {
         self.entry = None;
         self.lines = None;
+        self.preview = None;
     }
 
     fn line_frame(&mut self, key: LineKey, scene: &SceneState) -> &Frame {
@@ -792,6 +794,19 @@ impl ShadeCache {
 }
 
 pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: ViewState, scene: &SceneAdapter, grid: GridSettings, cache: &mut ShadeCache) {
+    paint_snapshot(painter, rect, locale, state, (scene.state(), scene.revision(), None), grid, cache);
+}
+
+/// Render a detached candidate snapshot with the same renderer. Invalidate
+/// cached content when its transform differs, even though the document
+/// revision has not changed. Returning to the live scene also invalidates it.
+pub(crate) fn paint_snapshot(painter: &egui::Painter, rect: Rect, locale: Locale, state: ViewState,
+    source: (&SceneState, u64, Option<(NodeId, maxcraft_core::Transform)>), grid: GridSettings, cache: &mut ShadeCache) {
+    let (scene, revision, preview) = source;
+    if cache.preview != preview {
+        cache.clear();
+        cache.preview = preview;
+    }
     if !state.display.enabled || rect.width() <= 0.0 || rect.height() <= 0.0 {
         cache.clear();
         return;
@@ -807,8 +822,8 @@ pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: 
     let mut shaded_failed = false;
     if let Some(style) = SurfaceStyle::from_view(state) {
         let result = shade_size(view, state.preset).and_then(|size| cache.image(painter, ShadeKey {
-            revision: scene.revision(), view, size, visible: state.visual.visible(0), style,
-        }, scene.state()));
+            revision, view, size, visible: state.visual.visible(0), style,
+        }, scene));
         match result {
             Ok(texture) => {
                 if let Some(texture) = texture {
@@ -823,9 +838,9 @@ pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: 
         cache.entry = None;
     }
     let frame = cache.line_frame(LineKey {
-        revision: scene.revision(), view, visible: state.visual.visible(0),
+        revision, view, visible: state.visual.visible(0),
         bounds_only: real_style(state.shading) == "Bounding Box",
-    }, scene.state());
+    }, scene);
     let (background, _) = state.display.menu_backdrop(state.kind == ViewKind::Perspective);
     for object in &frame.objects {
         let stroke = wire_stroke(object, background);
