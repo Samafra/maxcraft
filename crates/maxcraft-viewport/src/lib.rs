@@ -14,6 +14,7 @@ mod raster;
 mod raycast;
 mod region;
 mod region_polygon;
+mod region_brush;
 mod shading;
 mod surface;
 mod wireframe;
@@ -28,6 +29,7 @@ pub use overlay::{compose_edges, EdgeInput, EdgeOverlay, MAX_OVERLAY_EDGES, MAX_
 pub use raster::{rasterize, RasterFrame, RasterSample, RasterSize, RasterTriangle, SurfaceId, MAX_RASTER_DIMENSION, MAX_RASTER_PIXELS, MAX_RASTER_PIXEL_TESTS, MAX_RASTER_TRIANGLES, RASTER_SUBPIXEL_BITS};
 pub use raycast::{raycast, RayInterval, RayMesh, RayQuery, SurfaceHit, TriangleHit, MAX_RAY_OBJECTS};
 pub use region::{region_matches, selection_region_matches, SelectionCircle, SelectionRect, SelectionRegion};
+pub use region_brush::{brush_matches, SelectionBrush, MAX_BRUSH_POINTS, MAX_BRUSH_WORK};
 pub use region_polygon::{SelectionPolygon, MAX_POLYGON_REGION_POINTS, MAX_POLYGON_REGION_WORK};
 pub use shading::{project_colored_surface, project_lit_surface, render_color, ColorFrame, FlatLight, LitTriangle};
 pub use surface::{project_surface, ScreenTriangle, ScreenVertex, SurfaceTriangle, MAX_SURFACE_CORNERS, MAX_SURFACE_FACE_CORNERS, MAX_SURFACE_INPUT_TRIANGLES, MAX_SURFACE_OUTPUT_TRIANGLES, MAX_SURFACE_TRIANGULATION_WORK, MAX_SURFACE_VERTICES};

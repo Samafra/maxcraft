@@ -7,3 +7,5 @@ Real Lasso uses the same Window/Crossing polygon semantics and existing per-mesh
 Four new tests: three trace tests and one synthetic real drag with intermediate events and Undo/Redo. Run cargo test -p maxcraft-ui --locked lasso_trace; cargo test -p maxcraft-ui --locked viewport_lasso_region; cargo test -p maxcraft-viewport --locked fence_polygon; cargo test -p maxcraft-ui --locked fence_region; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. No local Rust execution claimed. Validate actual trackpad gestures, cancellation, concave regions, styles and previous tools.
 
 Next: Paint Selection Region (2.05.E.8).
+
+Accepted 138/138 at e3609953fb95.

@@ -126,6 +126,7 @@ struct RealLasso {
     view: ViewState,
     crossing: bool,
     revision: u64,
+    paint: bool,
     trace: crate::viewport_lasso::Trace,
 }
 
@@ -1653,6 +1654,7 @@ impl Workspace {
         let tools = self.toolbar.selection_tools();
         let region_kind = RealRegionKind::from_key(tools.region_key());
         let fence_mode = !samples && mode == Mode::None && tools.region_key() == "Fence Selection Region";
+        let paint_mode = !samples && mode == Mode::None && tools.region_key() == "Paint Selection Region";
         let lasso_mode = !samples && mode == Mode::None && tools.region_key() == "Lasso Selection Region";
         let region_enabled = !samples && interactive && mode == Mode::None
             && region_kind.is_some()
@@ -1663,7 +1665,7 @@ impl Workspace {
             && matches!(tools.mode_key(), "Select" | "Move" | "Rotate" | "Scale")
             && !self.real_selection.is_open() && !self.wheel_open && !self.docking.dragging()
             && !self.scene_adapter.state().selection_locked() && self.views[index].visual.visible(0);
-        let lasso_enabled = lasso_mode && interactive
+        let lasso_enabled = (lasso_mode || paint_mode) && interactive
             && matches!(tools.mode_key(), "Select" | "Move" | "Rotate" | "Scale")
             && !self.real_selection.is_open() && !self.wheel_open && !self.docking.dragging()
             && !self.scene_adapter.state().selection_locked() && self.views[index].visual.visible(0);
@@ -1780,7 +1782,7 @@ impl Workspace {
                 let large_enough = match region {
                     crate::real_viewport::RegionArea::Rectangle(region) => region.width() > theme::VIEW_REGION_MIN && region.height() > theme::VIEW_REGION_MIN,
                     crate::real_viewport::RegionArea::Circle { radius, .. } => radius.is_finite() && radius > theme::VIEW_REGION_MIN,
-                    crate::real_viewport::RegionArea::Polygon(_) => false,
+                    crate::real_viewport::RegionArea::Polygon(_) | crate::real_viewport::RegionArea::Brush { .. } => false,
                 };
                 if large_enough {
                     self.pick_viewport_region(index, rect, region, drag.crossing, selection_mode);
@@ -1793,12 +1795,13 @@ impl Workspace {
         {
             self.real_region_drag = None;
         }
-        // Lasso samples the originating slot only. The final endpoint is
+        // Lasso and Paint sample the originating slot only. The final endpoint is
         // sampled on release, even if it is outside the viewport.
         if self.real_lasso.as_ref().is_some_and(|lasso| lasso.index == index
-            && (!lasso_enabled || !quiet || selection_mode.is_none() || lasso.rect != rect
+            && (!lasso_enabled || !quiet || selection_mode.is_none() || lasso.rect != rect || lasso.paint != paint_mode
                 || lasso.view != self.views[index] || lasso.crossing != tools.crossing
-                || lasso.revision != self.scene_adapter.revision() || response.secondary_clicked()))
+                || lasso.revision != self.scene_adapter.revision() || response.secondary_clicked()
+                || (lasso.paint && ui.input(|input| input.pointer.button_pressed(egui::PointerButton::Secondary)))))
         {
             self.real_lasso = None;
         }
@@ -1809,7 +1812,8 @@ impl Workspace {
                 self.active_view = index;
                 self.real_lasso = Some(RealLasso {
                     index, rect, view: self.views[index], crossing: tools.crossing,
-                    revision: self.scene_adapter.revision(), trace: crate::viewport_lasso::Trace::new(rect,start),
+                    revision: self.scene_adapter.revision(), paint: paint_mode,
+                    trace: crate::viewport_lasso::Trace::new(rect,start),
                 });
             }
         }
@@ -1845,7 +1849,13 @@ impl Workspace {
             && self.real_lasso.as_ref().is_some_and(|lasso| lasso.index == index)
         {
             if let (Some(lasso), Some(selection_mode)) = (self.real_lasso.take(), selection_mode) {
-                if let Some(points) = lasso.trace.finish() {
+                if lasso.paint {
+                    // An open continuous brush path; never close or simplify it as a polygon.
+                    let area = crate::real_viewport::RegionArea::Brush {
+                        points: lasso.trace.points(), radius: theme::GIZMO_PREVIEW_HIT,
+                    };
+                    self.pick_viewport_region(index, rect, area, lasso.crossing, selection_mode);
+                } else if let Some(points) = lasso.trace.finish() {
                     self.pick_viewport_region(index, rect, crate::real_viewport::RegionArea::Polygon(&points), lasso.crossing, selection_mode);
                 }
                 ui.ctx().request_repaint();
@@ -1874,9 +1884,19 @@ impl Workspace {
                 self.real_fence = None;
             }
         }
+        // A stationary Paint dab uses the same disk query as a stroke.
+        if paint_mode && lasso_enabled && quiet && response.clicked_by(egui::PointerButton::Primary) {
+            if let (Some(selection_mode), Some(point)) = (selection_mode, response.interact_pointer_pos().filter(|&p| self.viewport_pick_allowed(index, rect, p, modifiers))) {
+                self.active_view = index;
+                let points = [point];
+                let area = crate::real_viewport::RegionArea::Brush { points: &points, radius: theme::GIZMO_PREVIEW_HIT };
+                self.pick_viewport_region(index, rect, area, tools.crossing, selection_mode);
+                ui.ctx().request_repaint();
+            }
+        }
         // A click is a completed primary press/release, not a pointer
         // motion, drag, scroll or secondary/quad-menu interaction.
-        if !fence_mode && interactive && mode == Mode::None && response.clicked_by(egui::PointerButton::Primary)
+        if !fence_mode && !paint_mode && interactive && mode == Mode::None && response.clicked_by(egui::PointerButton::Primary)
             && (!response.double_clicked() || modifiers != egui::Modifiers::NONE)
         {
             if let (Some(selection_mode), Some(point)) = (
@@ -1893,7 +1913,7 @@ impl Workspace {
         if !self.operations.is_open() && self.object_dialog.is_none() && !self.quad.is_open() && response.clicked() { self.active_view = index; }
         // Modified real point clicks never trigger viewport maximization.
         if enabled && !self.operations.is_open() && self.object_dialog.is_none() && !self.quad.is_open() && response.double_clicked()
-            && !fence_mode && (samples || mode != Mode::None || modifiers == egui::Modifiers::NONE)
+            && !fence_mode && !paint_mode && (samples || mode != Mode::None || modifiers == egui::Modifiers::NONE)
         {
             self.active_view = index;
             self.maximized = !self.maximized;
@@ -2038,18 +2058,34 @@ impl Workspace {
                         // paint to the initiating viewport.
                         if radius.is_finite() { painter.circle_stroke(center, radius, stroke); }
                     }
-                    crate::real_viewport::RegionArea::Polygon(_) => {}
+                    crate::real_viewport::RegionArea::Polygon(_) | crate::real_viewport::RegionArea::Brush { .. } => {}
                 }
             }
         }
         if let Some(lasso) = self.real_lasso.as_ref().filter(|lasso| lasso.index == index) {
             let points = lasso.trace.points();
             let stroke = Stroke::new(theme::VIEW_BORDER, theme::ACTIVE_BORDER);
-            if points.len() >= 2 {
+            if lasso.paint {
+                // Show the swept path and current circular brush, without a
+                // closing segment. The painter already clips to this slot.
+                if points.len() >= 2 {
+                    painter.add(egui::Shape::line(points.to_vec(), Stroke::new(theme::GIZMO_PREVIEW_HIT*2.0,theme::SELECTION_PREVIEW_FILL)));
+                }
+                if let Some(&last) = points.last() {
+                    painter.circle_stroke(last,theme::GIZMO_PREVIEW_HIT,stroke);
+                }
+            } else if points.len() >= 2 {
                 painter.add(egui::Shape::line(points.to_vec(), stroke));
                 if let (Some(&first), Some(&last)) = (points.first(), points.last()) {
                     painter.line_segment([last,first], stroke);
                 }
+            }
+        }
+        // Hover-only brush outline; overlays and blocked tools do not
+        // advertise an available brush. Hover never changes selection.
+        if paint_mode && lasso_enabled && response.hovered() && self.real_lasso.is_none() {
+            if let Some(point) = ui.input(|input| input.pointer.hover_pos()).filter(|&p| self.viewport_pick_allowed(index,rect,p,modifiers)) {
+                painter.circle_stroke(point,theme::GIZMO_PREVIEW_HIT,Stroke::new(theme::VIEW_BORDER,theme::ACTIVE_BORDER));
             }
         }
         if let Some(fence) = self.real_fence.as_ref().filter(|fence| fence.index == index) {
@@ -2891,6 +2927,52 @@ mod tests {
         assert!(workspace.scene_adapter.state().is_selected(id));
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().selection_count(), 0);
+    }
+
+    #[test]
+    fn viewport_paint_region_commits_continuous_stroke_on_release() {
+        let ctx = egui::Context::default();
+        let mut workspace = Workspace::initial();
+        workspace.active_view = 0;
+        workspace.cube_visibility = CubeVisibility::Hidden;
+        let mut tools = workspace.toolbar.selection_tools();
+        tools.region = 4;
+        tools.crossing = true;
+        workspace.toolbar.restore_selection_tools(tools);
+        let maxcraft_scene::SceneCommandOutcome::NodeCreated(id) = workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+            name: "Paint box", transform: maxcraft_core::Transform::IDENTITY,
+            params: maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap() else { panic!("box"); };
+        let rect = Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let c = rect.center();
+        let start = c-Vec2::new(100.,0.);
+        let end = c+Vec2::new(100.,0.);
+        let render = |workspace: &mut Workspace, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),
+                events, ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| workspace.draw_view(ui,rect,0));
+            });
+        };
+        let button = |pos,pressed| egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+        };
+        render(&mut workspace,vec![]);
+        let before = workspace.scene_adapter.summary();
+        render(&mut workspace,vec![egui::Event::PointerMoved(start),button(start,true)]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(end)]);
+        assert!(workspace.real_lasso.as_ref().is_some_and(|stroke| stroke.paint));
+        assert_eq!(workspace.scene_adapter.summary(),before);
+        render(&mut workspace,vec![button(end,false)]);
+        assert!(workspace.real_lasso.is_none());
+        assert!(workspace.scene_adapter.state().is_selected(id));
+        assert!(!workspace.maximized);
+        workspace.scene_adapter.undo();
+        assert_eq!(workspace.scene_adapter.state().selection_count(),0);
+        workspace.scene_adapter.redo();
+        assert!(workspace.scene_adapter.state().is_selected(id));
     }
 
     #[test]

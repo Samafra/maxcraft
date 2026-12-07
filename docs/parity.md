@@ -257,4 +257,8 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 
 
 ## Phase 2.05.E.7 — Lasso Window/Crossing selection
-2.05.E.6 accepted 135/135 including the E0597 iterator lifetime fix. Bounded logical-pixel freehand trace, multi-event sampling, implicit closure on primary release, fixed-tolerance simplification and shared simple polygon validation. Selection batch only on release; preserves prior regions, navigation, eligibility and history policy. See [contracts](viewport-2.05-e-7.md). Local validation pending.
+2.05.E.6 accepted 135/135 including the E0597 iterator lifetime fix. Bounded logical-pixel freehand trace, multi-event sampling, implicit closure on primary release, fixed-tolerance simplification and shared simple polygon validation. Selection batch only on release; preserves prior regions, navigation, eligibility and history policy. See [contracts](viewport-2.05-e-7.md). Accepted 138/138 at e3609953fb95.
+
+
+## Phase 2.05.E.8 — Paint Window/Crossing selection
+2.05.E.7 accepted 138/138. Independent bounded continuous disk sweep with capsule intersection against clipped real triangles and edges, or common-center interval containment of all original projected vertices. Fixed seven-logical-pixel radius matches existing sample metric; configurable brush size and exact native reference parity remain pending. Stationary dab or open drag commits one selection batch on release. See [contracts](viewport-2.05-e-8.md). Local validation pending.

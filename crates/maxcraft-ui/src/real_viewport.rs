@@ -148,6 +148,7 @@ pub(crate) enum RegionArea<'a> {
     Rectangle(Rect),
     Circle { center: Pos2, radius: f32 },
     Polygon(&'a [Pos2]),
+    Brush { points: &'a [Pos2], radius: f32 },
 }
 
 /// A blocked region is distinct from an empty eligible result. Query only
@@ -158,7 +159,7 @@ pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, regio
         return Ok(None);
     }
     let camera = camera_for(view, viewport_size(rect)?)?;
-    use maxcraft_viewport::{SelectionCircle, SelectionPolygon, SelectionRect, SelectionRegion, MAX_POLYGON_REGION_POINTS, MAX_POLYGON_REGION_WORK};
+    use maxcraft_viewport::{SelectionBrush, SelectionCircle, SelectionPolygon, SelectionRect, SelectionRegion, MAX_BRUSH_POINTS, MAX_BRUSH_WORK, MAX_POLYGON_REGION_POINTS, MAX_POLYGON_REGION_WORK};
     let local = |point: Pos2| {
         let point = point - rect.min;
         WorldVec2::new(f64::from(point.x), f64::from(point.y))
@@ -167,11 +168,11 @@ pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, regio
     let bounds = match region {
         RegionArea::Rectangle(region) => {
             let clipped = region.intersect(rect);
-            SelectionRegion::Rectangle(SelectionRect::new(local(clipped.min)?, local(clipped.max)?)?)
+            Some(SelectionRegion::Rectangle(SelectionRect::new(local(clipped.min)?, local(clipped.max)?)?))
         }
         RegionArea::Circle { center, radius } => {
             if !rect.contains(center) { return Err(ViewportError::CoordinateRange); }
-            SelectionRegion::Circle(SelectionCircle::new(local(center)?, f64::from(radius))?)
+            Some(SelectionRegion::Circle(SelectionCircle::new(local(center)?, f64::from(radius))?))
         }
         RegionArea::Polygon(points) => {
             if points.len() > MAX_POLYGON_REGION_POINTS { return Err(ViewportError::WorkLimitExceeded); }
@@ -179,9 +180,17 @@ pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, regio
             local_points.try_reserve_exact(points.len()).map_err(|_| ViewportError::AllocationFailed)?;
             for &point in points { local_points.push(local(point)?); }
             polygon = SelectionPolygon::new(&local_points, viewport_size(rect)?)?;
-            SelectionRegion::Polygon(&polygon)
+            Some(SelectionRegion::Polygon(&polygon))
         }
+        RegionArea::Brush { .. } => None,
     };
+    let brush = if let RegionArea::Brush { points, radius } = region {
+        if points.len() > MAX_BRUSH_POINTS { return Err(ViewportError::WorkLimitExceeded); }
+        let mut local_points = Vec::new();
+        local_points.try_reserve_exact(points.len()).map_err(|_| ViewportError::AllocationFailed)?;
+        for &point in points { local_points.push(local(point)?); }
+        Some(SelectionBrush::new(&local_points, f64::from(radius), viewport_size(rect)?)?)
+    } else { None };
     let mut ids = Vec::new();
     let (mut objects, mut vertices, mut corners, mut work) = (0_usize, 0_usize, 0_usize, 0_usize);
     for node in state.nodes() {
@@ -199,7 +208,7 @@ pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, regio
             if n > maxcraft_viewport::MAX_SURFACE_FACE_CORNERS { return Err(ViewportError::WorkLimitExceeded); }
             corners = corners.checked_add(n).ok_or(ViewportError::WorkLimitExceeded)?;
             work = work.checked_add(n * n * n).ok_or(ViewportError::WorkLimitExceeded)?;
-            if let SelectionRegion::Polygon(polygon) = bounds {
+            if let Some(SelectionRegion::Polygon(polygon)) = bounds {
                 let n = polygon.point_count();
                 if corners.checked_mul(n * n * 24).ok_or(ViewportError::WorkLimitExceeded)? > MAX_POLYGON_REGION_WORK {
                     return Err(ViewportError::WorkLimitExceeded);
@@ -209,8 +218,18 @@ pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, regio
                 return Err(ViewportError::WorkLimitExceeded);
             }
         }
+        if let Some(brush) = &brush {
+            let brush_work = corners.checked_mul(32).and_then(|n| n.checked_add(vertices))
+                .and_then(|n| n.checked_mul(brush.segment_count())).ok_or(ViewportError::WorkLimitExceeded)?;
+            if brush_work > MAX_BRUSH_WORK { return Err(ViewportError::WorkLimitExceeded); }
+        }
         let model = state.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
-        if maxcraft_viewport::selection_region_matches(mesh, model, camera, bounds, crossing)? {
+        let matched = if let Some(brush) = &brush {
+            maxcraft_viewport::brush_matches(mesh, model, camera, brush, crossing)?
+        } else if let Some(bounds) = bounds {
+            maxcraft_viewport::selection_region_matches(mesh, model, camera, bounds, crossing)?
+        } else { return Err(ViewportError::CoordinateRange); };
+        if matched {
             ids.try_reserve(1).map_err(|_| ViewportError::AllocationFailed)?;
             ids.push(id);
         }
@@ -859,6 +878,23 @@ mod tests {
         view.project(point).unwrap().unwrap().position()
     }
     fn near(a: f64, b: f64) { assert!((a-b).abs() < 1e-7, "{a} != {b}"); }
+
+    #[test]
+    fn paint_region_pick_sweeps_between_samples_and_keeps_window_distinct() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let state = ViewState::new(ViewKind::Top);
+        let rect = nav_rect();
+        let center = rect.center();
+        let points = [center-Vec2::new(100.,0.),center+Vec2::new(100.,0.)];
+        let before = scene.state().clone();
+        let small = RegionArea::Brush { points: &points, radius: 2.0 };
+        let large = RegionArea::Brush { points: &points, radius: 150.0 };
+        assert_eq!(pick_region(scene.state(),state,rect,small,true).unwrap(),Some(vec![id]));
+        assert_eq!(pick_region(scene.state(),state,rect,small,false).unwrap(),Some(vec![]));
+        assert_eq!(pick_region(scene.state(),state,rect,large,false).unwrap(),Some(vec![id]));
+        assert_eq!(scene.state(),&before);
+    }
 
     #[test]
     fn fence_region_pick_distinguishes_window_crossing_and_invalid_polygon() {
