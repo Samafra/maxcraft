@@ -9,12 +9,14 @@ use maxcraft_viewport::{axis_delta,plane_delta,GizmoFrame,GizmoHandle,GizmoMode,
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct Edit {
     pub(crate) mode:GizmoMode,
+    // Placement temporarily replaces the gizmo without losing either tool's reference.
+    pub(crate) placement:bool,
     // Move and Rotate recall their own reference within this edit session.
     local:[bool;2],
 }
 
 impl Default for Edit {
-    fn default()->Self {Self {mode:GizmoMode::Move,local:[true;2]}}
+    fn default()->Self {Self {mode:GizmoMode::Move,placement:false,local:[true;2]}}
 }
 
 impl Edit {

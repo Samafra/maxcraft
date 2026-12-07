@@ -165,6 +165,18 @@ struct WorkingDrag {
     drag:crate::working_pivot_edit::Drag,
 }
 
+/// Detached surface placement captured on a primary press. All inputs
+/// needed to reject a stale release are kept with the candidate.
+struct WorkingPlace {
+    index:usize,
+    rect:Rect,
+    view:ViewState,
+    revision:u64,
+    reference:crate::viewport_reference::Settings,
+    edit:crate::working_pivot_edit::Edit,
+    candidate:crate::viewport_reference::WorldFrame,
+}
+
 pub struct Workspace {
     panel: usize,
     category: usize,
@@ -200,6 +212,7 @@ pub struct Workspace {
     real_move: Option<RealMove>,
     working_edit:Option<crate::working_pivot_edit::Edit>,
     working_drag:Option<WorkingDrag>,
+    working_place:Option<WorkingPlace>,
     pivot_edit: Option<(maxcraft_core::NodeId,maxcraft_scene::PivotEdit)>,
     picked_reference: Option<maxcraft_core::NodeId>,
     pick_history:crate::real_reference::PickHistory,
@@ -457,6 +470,7 @@ impl Workspace {
             real_move: None,
             working_edit:None,
             working_drag:None,
+            working_place:None,
             pivot_edit: None,
             picked_reference: None,
             pick_history:Default::default(),
@@ -833,6 +847,7 @@ impl Workspace {
 
     fn end_working_edit(&mut self) {
         self.working_drag=None;
+        self.working_place=None;
         self.working_edit=None;
     }
 
@@ -864,15 +879,29 @@ impl Workspace {
         let mut local=edit.local();
         let finish=ui.horizontal_wrapped(|ui| {
             ui.strong(locale.text("Edit Working Pivot"));
-            ui.selectable_value(&mut edit.mode,GizmoMode::Move,locale.text("Move"));
-            ui.selectable_value(&mut edit.mode,GizmoMode::Rotate,locale.text("Rotate"));
+            if ui.selectable_label(!edit.placement && edit.mode==GizmoMode::Move,locale.text("Move")).clicked() {
+                edit.mode=GizmoMode::Move;
+                edit.placement=false;
+            }
+            if ui.selectable_label(!edit.placement && edit.mode==GizmoMode::Rotate,locale.text("Rotate")).clicked() {
+                edit.mode=GizmoMode::Rotate;
+                edit.placement=false;
+            }
+            if ui.selectable_label(edit.placement,locale.text("Place on Surface")).clicked() {
+                edit.placement=true;
+            }
             if before.mode!=edit.mode {local=edit.local();}
-            ui.selectable_value(&mut local,true,locale.text("Local"));
-            ui.selectable_value(&mut local,false,locale.text("World"));
+            if !edit.placement {
+                ui.selectable_value(&mut local,true,locale.text("Local"));
+                ui.selectable_value(&mut local,false,locale.text("World"));
+            }
             ui.button(locale.text("OK")).clicked()
         }).inner;
         edit.set_local(local);
-        if edit!=before {self.working_drag=None;}
+        if edit!=before {
+            self.working_drag=None;
+            self.working_place=None;
+        }
         self.working_edit=Some(edit);
         if finish {self.end_working_edit();}
     }
@@ -890,6 +919,7 @@ impl Workspace {
         // geometry. The normal toolbar's banks remain completely intact.
         if self.working_edit.is_some() && label=="Search Commands" {
             self.working_drag=None;
+            self.working_place=None;
             self.search.open(None);
             return;
         }
@@ -899,9 +929,11 @@ impl Workspace {
                 "Rotate" | "Select and Rotate"=>Some(maxcraft_viewport::GizmoMode::Rotate),
                 _=>None,
             };
-            if let Some(mode)=mode.filter(|&mode|mode!=edit.mode) {
+            if let Some(mode)=mode.filter(|&mode|mode!=edit.mode || edit.placement) {
                 edit.mode=mode;
+                edit.placement=false;
                 self.working_drag=None;
+                self.working_place=None;
             }
             return;
         }
@@ -1367,6 +1399,7 @@ impl Workspace {
         if self.working_edit.is_some() {
             self.working_edit_controls(ui,locale);
             let pose=self.working_drag.as_ref().and_then(|active|active.drag.candidate())
+                .or_else(||self.working_place_candidate())
                 .or_else(||self.dialogs.reference_settings().real_coordinate_frame(7));
             if let Some(pose)=pose {
                 if let Ok(origin)=pose.origin() {
@@ -1976,6 +2009,82 @@ impl Workspace {
         }
     }
 
+    fn working_place_candidate(&self)->Option<crate::viewport_reference::WorldFrame> {
+        self.working_place.as_ref().filter(|active|
+            self.working_edit==Some(active.edit)
+            && active.reference==self.dialogs.reference_settings()
+            && active.revision==self.scene_adapter.revision()
+            && active.view==self.views[active.index]
+        ).map(|active|active.candidate)
+    }
+
+    /// The placement gesture is deliberately separate from handle dragging:
+    /// only a completed primary click may commit the detached world point.
+    fn interact_working_place(&mut self,ui:&egui::Ui,response:&egui::Response,rect:Rect,index:usize,enabled:bool) {
+        let Some(edit)=self.working_edit else {return;};
+        let reference=self.dialogs.reference_settings();
+        let Some(pose)=reference.real_coordinate_frame(7) else {return;};
+        if self.working_place.as_ref().is_some_and(|active|active.index==index &&
+            (!enabled || active.rect!=rect || active.view!=self.views[index]
+                || active.revision!=self.scene_adapter.revision() || active.reference!=reference
+                || active.edit!=edit || response.dragged_by(egui::PointerButton::Primary)
+                || response.drag_stopped_by(egui::PointerButton::Primary))) {
+            self.working_place=None;
+            ui.ctx().request_repaint();
+        }
+        let allowed=|point:Pos2| {
+            rect.contains(point) && point.y>rect.top()+theme::VIEW_MENU_HEIGHT &&
+                !(self.cube_visibility.visible(true) && rect.width()>=theme::CUBE_SIZE*2.0
+                && rect.height()>=theme::CUBE_SIZE*2.0 && viewport_controls::cube_bounds(rect).contains(point))
+        };
+        let (press,release)=ui.input(|input| {
+            let mut press=None;
+            let mut release=None;
+            for event in &input.events {
+                if let egui::Event::PointerButton {pos,button:egui::PointerButton::Primary,pressed,modifiers}=event {
+                    if *pressed {
+                        press=(*modifiers==egui::Modifiers::NONE).then_some(*pos);
+                        release=None;
+                    } else {
+                        release=(*modifiers==egui::Modifiers::NONE).then_some(*pos);
+                    }
+                }
+            }
+            (press,release)
+        });
+        if enabled && self.working_place.is_none()
+            && (response.is_pointer_button_down_on() || response.clicked_by(egui::PointerButton::Primary))
+            && !response.dragged_by(egui::PointerButton::Primary)
+        {
+            if let Some(point)=press.filter(|&point|allowed(point)) {
+                if let Ok(Some(origin))=crate::real_viewport::pick_working_surface(
+                    self.scene_adapter.state(),self.views[index],rect,point)
+                {
+                    if let Some(candidate)=pose.with_origin(origin) {
+                        self.working_place=Some(WorkingPlace {index,rect,view:self.views[index],revision:self.scene_adapter.revision(),reference,edit,candidate});
+                        self.active_view=index;
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
+        }
+        if self.working_place.as_ref().is_some_and(|active|active.index==index)
+            && (!ui.input(|input|input.pointer.primary_down()) || release.is_some())
+        {
+            let commit=enabled && response.clicked_by(egui::PointerButton::Primary)
+                && release.is_some_and(allowed);
+            if let Some(active)=self.working_place.take().filter(|_|commit) {
+                if active.candidate!=pose || !reference.show_pivot {
+                    let mut reference=reference;
+                    reference.set_working_frame(active.candidate);
+                    reference.show_pivot=true;
+                    self.dialogs.restore_reference_settings(reference);
+                }
+            }
+            ui.ctx().request_repaint();
+        }
+    }
+
     fn interact_working_pivot(&mut self,ui:&egui::Ui,response:&egui::Response,rect:Rect,index:usize,enabled:bool,size:i32) {
         let Some(edit)=self.working_edit else {return;};
         let reference=self.dialogs.reference_settings();
@@ -2051,6 +2160,15 @@ impl Workspace {
             && active.reference==reference && active.edit==edit && active.size==size && active.view==self.views[active.index]);
         let Some(pose)=captured.and_then(|active|active.drag.candidate()).or_else(||reference.real_coordinate_frame(7)) else {return;};
         let Ok(camera)=crate::real_viewport::viewport_size(rect).and_then(|size|crate::real_viewport::camera_for(self.views[index],size)) else {return;};
+        if edit.placement {
+            let mut display=reference;
+            display.set_working_frame(self.working_place_candidate().unwrap_or(pose));
+            display.show_pivot=true;
+            let _=display.paint_real_pivot(painter,rect,self.locale,camera);
+            painter.text(rect.left_bottom()+Vec2::new(8.,-12.),egui::Align2::LEFT_BOTTOM,self.locale.text("Place on Surface"),
+                egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::SELECTION_PREVIEW_HIGHLIGHT);
+            return;
+        }
         let frame=if let Some(active)=captured {
             // Frozen press axes keep the ring and axis solver visually
             // stable during capture. Move follows the candidate origin.
@@ -2278,9 +2396,12 @@ impl Workspace {
         // document transform/selection commit paths.
         if working {
             let can_edit=interactive && quiet && plain && !pointer_lost && mode==Mode::None
-                && !screen_mode && gizmo_preference && self.views[index].selection.gizmo
-                && !self.wheel_open && !self.docking.dragging();
-            self.interact_working_pivot(ui,&response,rect,index,can_edit,gizmo_size);
+                && !screen_mode && !self.wheel_open && !self.docking.dragging();
+            if self.working_edit.is_some_and(|edit|edit.placement) {
+                self.interact_working_place(ui,&response,rect,index,can_edit);
+            } else {
+                self.interact_working_pivot(ui,&response,rect,index,can_edit && gizmo_preference && self.views[index].selection.gizmo,gizmo_size);
+            }
         }
         if self.real_move.as_ref().is_some_and(|active| active.index == index
             && (!move_enabled || !quiet || !plain || pointer_lost || active.rect != rect
@@ -3117,7 +3238,12 @@ impl Workspace {
             self.set_pivot_edit(None);
         }
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
-            if self.working_drag.is_some() {self.working_drag=None;} else {self.end_working_edit();}
+            if self.working_drag.is_some() || self.working_place.is_some() {
+                self.working_drag=None;
+                self.working_place=None;
+            } else if let Some(edit)=self.working_edit.as_mut().filter(|edit|edit.placement) {
+                edit.placement=false;
+            } else {self.end_working_edit();}
             if self.pivot_edit.is_some() { self.set_pivot_edit(None); }
             self.picking_reference = false;
             self.navigation_mode = Mode::None;
@@ -3528,6 +3654,7 @@ impl Workspace {
                 self.real_lasso = None;
             }
             if self.working_drag.as_ref().is_some_and(|active|!drawn[active.index]) {self.working_drag=None;ctx.request_repaint();}
+            if self.working_place.as_ref().is_some_and(|active|!drawn[active.index]) {self.working_place=None;ctx.request_repaint();}
             if self.real_move.as_ref().is_some_and(|active| !drawn[active.index]) {
                 self.real_move = None;
                 ctx.request_repaint();
@@ -3789,6 +3916,81 @@ mod tests {
         assert_eq!(workspace.scene_adapter.state(),&baseline);
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),next);
+    }
+
+    #[test]
+    fn f9d2b1_surface_click_commits_preference_only_and_keeps_rotation() {
+        use maxcraft_core::{Quaternion,Vec3 as WorldVec3};
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        f9c_create(&mut workspace,"Surface");
+        let before=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        let mut settings=workspace.dialogs.reference_settings();
+        let pose=settings.real_coordinate_frame(7).unwrap().with_orientation(
+            Quaternion::from_axis_angle(WorldVec3::Z,0.5).unwrap()).unwrap();
+        settings.set_working_frame(pose);
+        workspace.dialogs.restore_reference_settings(settings);
+        workspace.dispatch("Edit Working Pivot");
+        workspace.working_edit.as_mut().unwrap().placement=true;
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let point=rect.center();
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button=|pos,pressed|egui::Event::PointerButton {pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE};
+        render(&mut workspace,vec![]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(point),button(point,true)]);
+        let candidate=workspace.working_place_candidate().unwrap();
+        assert!(candidate.origin().unwrap().z()>0.);
+        assert_eq!(candidate.orientation().unwrap(),pose.orientation().unwrap());
+        assert_eq!(workspace.dialogs.reference_settings(),settings);
+        render(&mut workspace,vec![button(point,false)]);
+        assert!(workspace.working_place.is_none());
+        assert_eq!(workspace.dialogs.reference_settings().real_coordinate_frame(7),Some(candidate));
+        assert!(workspace.dialogs.reference_settings().show_pivot);
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        assert_eq!(workspace.scene_adapter.revision(),revision);
+        workspace.dispatch("Select and Move");
+        assert!(!workspace.working_edit.unwrap().placement);
+    }
+
+    #[test]
+    fn f9d2b1_surface_click_rejects_stale_document_and_drag() {
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        let id=f9c_create(&mut workspace,"Surface");
+        workspace.dispatch("Edit Working Pivot");
+        workspace.working_edit.as_mut().unwrap().placement=true;
+        let settings=workspace.dialogs.reference_settings();
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let point=rect.center();
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button=|pos,pressed|egui::Event::PointerButton {pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE};
+        render(&mut workspace,vec![]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(point),button(point,true)]);
+        assert!(workspace.working_place.is_some());
+        workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::RenameNode {id,name:"Changed"}).unwrap();
+        render(&mut workspace,vec![button(point,false)]);
+        assert!(workspace.working_place.is_none());
+        assert_eq!(workspace.dialogs.reference_settings(),settings);
+        render(&mut workspace,vec![egui::Event::PointerMoved(point),button(point,true)]);
+        assert!(workspace.working_place.is_some());
+        let end=point+Vec2::new(50.,0.);
+        render(&mut workspace,vec![egui::Event::PointerMoved(end)]);
+        render(&mut workspace,vec![button(end,false)]);
+        assert!(workspace.working_place.is_none());
+        assert_eq!(workspace.dialogs.reference_settings(),settings);
     }
 
     #[test]
