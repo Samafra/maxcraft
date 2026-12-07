@@ -159,6 +159,30 @@ pub struct SurfaceHit {
     pub intersection: TriangleHit,
 }
 
+impl SurfaceHit {
+    /// Unit geometric normal of the intersected triangle in world space.
+    /// Use the same geometry matrix as raycast (including offsets and
+    /// hierarchy). The transformed winding determines the sign even for
+    /// mirrored models; the camera and shading normals do not affect it.
+    /// The caller must supply the mesh and model used for this hit.
+    pub fn geometric_normal(self, mesh: &Mesh, model: Matrix4) -> ViewportResult<Vec3> {
+        if !model.is_affine() {
+            return Err(ViewportError::NonAffineModel);
+        }
+        let point = |index: maxcraft_geometry::VertexIndex| -> ViewportResult<Vec3> {
+            let vertex = mesh.vertices().get(index.0).ok_or(ViewportError::CoordinateRange)?;
+            Ok(model.transform_point(*vertex)?)
+        };
+        let [a, b, c] = self.vertices;
+        let a = point(a)?;
+        // Normalize the edges separately before the cross product to
+        // avoid intermediate overflow/underflow due to world unit scale.
+        let ab = point(b)?.try_sub(a)?.normalized()?;
+        let ac = point(c)?.try_sub(a)?.normalized()?;
+        Ok(ab.cross(ac)?.normalized()?)
+    }
+}
+
 // Total budget across the submitted batch, not merely each mesh. Check
 // even excluded objects before allocating transformed vertex storage.
 #[derive(Default)]

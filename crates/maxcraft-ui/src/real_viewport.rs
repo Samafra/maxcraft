@@ -159,15 +159,34 @@ fn surface_hit(state: &SceneState, view: ViewState, rect: Rect, point: Pos2)
 
 /// Place the pivot on the nearest eligible real surface without changing
 /// selection. Selection lock is irrelevant because no document is edited.
-pub(crate) fn pick_working_surface(state: &SceneState, view: ViewState, rect: Rect, point: Pos2)
-    -> ViewportResult<Option<Vec3>>
+fn working_surface_hit(state: &SceneState, view: ViewState, rect: Rect, point: Pos2)
+    -> ViewportResult<Option<maxcraft_viewport::SurfaceHit>>
 {
     if !view.display.enabled || !view.visual.visible(0) { return Ok(None); }
     let Some(hit) = surface_hit(state, view, rect, point)? else { return Ok(None); };
     if !state.is_selectable(hit.surface.node).map_err(|_| ViewportError::CoordinateRange)? {
         return Ok(None);
     }
-    Ok(Some(hit.intersection.point))
+    Ok(Some(hit))
+}
+
+pub(crate) fn pick_working_surface(state: &SceneState, view: ViewState, rect: Rect, point: Pos2)
+    -> ViewportResult<Option<Vec3>>
+{
+    Ok(working_surface_hit(state, view, rect, point)?.map(|hit| hit.intersection.point))
+}
+
+/// Return the position and normal of exactly the same eligible hit.
+/// Never substitute a different surface or the object's rotation.
+pub(crate) fn pick_working_surface_normal(state: &SceneState, view: ViewState, rect: Rect, point: Pos2)
+    -> ViewportResult<Option<(Vec3, Vec3)>>
+{
+    let Some(hit) = working_surface_hit(state, view, rect, point)? else { return Ok(None); };
+    let id = hit.surface.node;
+    let geometry = state.node(id).and_then(|node| node.geometry()).ok_or(ViewportError::CoordinateRange)?;
+    let model = state.geometry_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
+    let normal = hit.geometric_normal(geometry.mesh(), model)?;
+    Ok(Some((hit.intersection.point, normal)))
 }
 
 /// Absolute UI coordinates, converted once into viewport-local logical

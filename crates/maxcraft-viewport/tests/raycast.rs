@@ -242,6 +242,36 @@ fn hierarchical_affine_transform_retains_original_barycentrics() {
 }
 
 #[test]
+fn f9d2b2_geometric_normal_uses_transformed_winding_not_camera() {
+    let mesh = mesh(0.0);
+    let angle = 0.3_f64;
+    let rotation = Matrix4::rotation(Quaternion::from_axis_angle(Vec3::Y, angle).unwrap());
+    let parent = Matrix4::translation(v(2.0, 1.0, -5.0))
+        .try_mul(Matrix4::scaling(v(-2.0, 0.5, 1.5))).unwrap();
+    let model = parent.try_mul(rotation).unwrap();
+    let target = model.transform_point(Vec3::ZERO).unwrap();
+    let expected = v(0.75 * angle.sin(), 0.0, -angle.cos()).normalized().unwrap();
+    for query in [
+        RayQuery::new(v(target.x(), target.y(), 0.0), v(0.0, 0.0, -1.0), 10.0).unwrap(),
+        RayQuery::new(v(target.x(), target.y(), -10.0), Vec3::Z, 10.0).unwrap(),
+    ] {
+        let hit = raycast(query, &[object(&mesh, 1, model)]).unwrap().unwrap();
+        near_vec(hit.geometric_normal(&mesh, model).unwrap(), expected);
+    }
+}
+
+#[test]
+fn f9d2b2_geometric_normal_handles_flat_and_rejects_collapsed_geometry() {
+    let mesh = mesh(0.0);
+    let model = Matrix4::translation(v(0.0, 0.0, -4.0))
+        .try_mul(Matrix4::scaling(v(1.0, 1.0, 0.0))).unwrap();
+    let hit = raycast(ray(), &[object(&mesh, 1, model)]).unwrap().unwrap();
+    near_vec(hit.geometric_normal(&mesh, model).unwrap(), Vec3::Z);
+    assert!(hit.geometric_normal(&mesh, Matrix4::scaling(Vec3::ZERO)).is_err());
+    assert!(hit.geometric_normal(&Mesh::default(), model).is_err());
+}
+
+#[test]
 fn singular_models_keep_surfaces_but_not_collapsed_triangles() {
     let mesh = mesh(0.0);
     let translated = Matrix4::translation(v(0.0,0.0,-4.0));

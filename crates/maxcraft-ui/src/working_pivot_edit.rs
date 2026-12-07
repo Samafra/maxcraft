@@ -11,12 +11,14 @@ pub(crate) struct Edit {
     pub(crate) mode:GizmoMode,
     // Placement temporarily replaces the gizmo without losing either tool's reference.
     pub(crate) placement:bool,
+    // Opt-in per edit session; positioning alone remains the default.
+    pub(crate) align_normal:bool,
     // Move and Rotate recall their own reference within this edit session.
     local:[bool;2],
 }
 
 impl Default for Edit {
-    fn default()->Self {Self {mode:GizmoMode::Move,placement:false,local:[true;2]}}
+    fn default()->Self {Self {mode:GizmoMode::Move,placement:false,align_normal:false,local:[true;2]}}
 }
 
 impl Edit {
@@ -30,6 +32,31 @@ impl Edit {
         let rotation=pose.orientation()?;
         GizmoFrame::new(origin,rotation.rotate(Vec3::X)?,rotation.rotate(Vec3::Y)?,rotation.rotate(Vec3::Z)?)
     }
+}
+
+/// Position and orient a detached pose. Rotate the previous local Z
+/// onto the geometric normal by the shortest arc, avoiding arbitrary
+/// roll around the new normal. Opposite normals have infinitely many
+/// shortest arcs; use the previous local X as a deterministic tie break.
+pub(crate) fn place_aligned(pose: WorldFrame, origin: Vec3, normal: Vec3) -> ViewportResult<Option<WorldFrame>> {
+    let Some(positioned) = pose.with_origin(origin) else { return Ok(None); };
+    let normal = normal.normalized()?;
+    let rotation = pose.orientation()?;
+    let z = rotation.rotate(Vec3::Z)?.normalized()?;
+    let cross = z.cross(normal)?;
+    let sine = cross.length()?;
+    let cosine = z.dot(normal)?.clamp(-1.0, 1.0);
+    // Keep an already aligned pose bit-for-bit, including its Euler
+    // representation, rather than introducing a quantization change.
+    if sine <= 1e-12 && cosine >= 0.0 {
+        return Ok(Some(positioned));
+    }
+    let delta = if sine <= 1e-12 {
+        Quaternion::from_axis_angle(rotation.rotate(Vec3::X)?, std::f64::consts::PI)?
+    } else {
+        Quaternion::from_axis_angle(cross, sine.atan2(cosine))?
+    };
+    Ok(positioned.with_orientation(delta.try_mul(rotation)?))
 }
 
 pub(crate) struct Drag {
@@ -108,6 +135,45 @@ mod tests {
         Camera::look_at(Vec3::new(0.,0.,10.).unwrap(),Vec3::ZERO,Vec3::Y,Projection::Orthographic {height:10.},0.1,100.).unwrap()
             .prepare(ViewportSize::new(600.,400.).unwrap()).unwrap()
     }
+    #[test]
+    fn f9d2b2_alignment_preserves_existing_roll_when_already_aligned() {
+        let pose = WorldFrame::default().with_orientation(
+            Quaternion::from_axis_angle(Vec3::Z, 0.7).unwrap()).unwrap();
+        let next = place_aligned(pose, Vec3::X, Vec3::Z).unwrap().unwrap();
+        assert_eq!(next, pose.with_origin(Vec3::X).unwrap());
+        assert!(!Edit::default().align_normal);
+    }
+
+    #[test]
+    fn f9d2b2_alignment_maps_local_z_to_oblique_normal() {
+        let pose = WorldFrame::default().with_orientation(
+            Quaternion::from_axis_angle(Vec3::Z, 0.7).unwrap()).unwrap();
+        let normal = Vec3::new(1.0, -2.0, 3.0).unwrap().normalized().unwrap();
+        let origin = Vec3::new(4.0, -2.0, 1.0).unwrap();
+        let next = place_aligned(pose, origin, normal).unwrap().unwrap();
+        assert_eq!(next.origin().unwrap(), origin);
+        let rotation = next.orientation().unwrap();
+        assert!(rotation.rotate(Vec3::Z).unwrap().distance(normal).unwrap() < 3e-5);
+        let x = rotation.rotate(Vec3::X).unwrap();
+        let y = rotation.rotate(Vec3::Y).unwrap();
+        assert!(x.cross(y).unwrap().distance(rotation.rotate(Vec3::Z).unwrap()).unwrap() < 1e-10);
+        assert!(x.dot(normal).unwrap().abs() < 3e-5);
+    }
+
+    #[test]
+    fn f9d2b2_alignment_opposite_normal_and_invalid_inputs() {
+        let pose = WorldFrame::default().with_orientation(
+            Quaternion::from_axis_angle(Vec3::Z, 0.7).unwrap()).unwrap();
+        let normal = Vec3::Z.try_scale(-1.0).unwrap();
+        let next = place_aligned(pose, Vec3::ZERO, normal).unwrap().unwrap();
+        let rotation = next.orientation().unwrap();
+        assert!(rotation.rotate(Vec3::Z).unwrap().distance(normal).unwrap() < 3e-5);
+        assert!(rotation.rotate(Vec3::X).unwrap().distance(pose.orientation().unwrap().rotate(Vec3::X).unwrap()).unwrap() < 3e-5);
+        assert_eq!(place_aligned(pose, Vec3::ZERO, normal).unwrap(), Some(next));
+        assert!(place_aligned(pose, Vec3::ZERO, Vec3::ZERO).is_err());
+        assert_eq!(place_aligned(pose, Vec3::new(1_000_001.0, 0.0, 0.0).unwrap(), Vec3::Z).unwrap(), None);
+    }
+
     #[test]
     fn f9d2a_move_is_absolute_and_keeps_orientation() {
         let pose=Settings::decode("0,0,0,0,50,50,0,10,50,50,0,10,50,50,90").unwrap().real_coordinate_frame(7).unwrap();
