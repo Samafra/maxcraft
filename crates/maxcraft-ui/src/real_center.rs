@@ -59,7 +59,7 @@ pub(crate) fn resolve(
             },
             6 => Ok(Some(settings.real_coordinate_frame(6).ok_or(ViewportError::CoordinateRange)?.origin()?)),
             // View/Screen change orientation, not the global origin.
-            0 | 1 | 2 => Ok(Some(Vec3::ZERO)),
+            0..=2 => Ok(Some(Vec3::ZERO)),
             _ => Ok(None),
         },
         _ => Ok(None),
