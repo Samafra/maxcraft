@@ -1281,9 +1281,8 @@ impl Workspace {
                         _ => self.docking.checked(label).or_else(|| self.toolbar.checked(label)),
                     };
                     let shortcut = self.dialogs.customization().shortcut(label);
-                    let clicked = if self.working_edit.is_some() {
-                        crate::menu_ui::action_with_enabled(ui,label,locale.text(label),checked,shortcut,self.sample_operation_enabled(label))
-                    } else if crate::viewport_operations::Tool::for_action(label).is_some()
+                    let clicked = if self.working_edit.is_some()
+                        || crate::viewport_operations::Tool::for_action(label).is_some()
                         || crate::sample_objects::Objects::managed(label)
                         || crate::scene_selection::handles(label)
                         || crate::scene_edit::handles(label)
