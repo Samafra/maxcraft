@@ -11,6 +11,7 @@ mod selection;
 mod history;
 mod geometry;
 mod pivot;
+mod selection_transform;
 pub use pivot::PivotEdit;
 pub use history::{SceneCommand, SceneCommandOutcome, SceneHistory};
 pub use selection::{NameMatch, SelectionFilter, SelectionMode, SelectionQuery};
