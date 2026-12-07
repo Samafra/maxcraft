@@ -27,29 +27,45 @@ fn transform_slot(mode:&str)->Option<usize> {
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct ReferenceMemory {
     coordinates:[usize;3],
+    // Active selection class and the opposite class each own three centers.
     centers:[usize;3],
+    other_centers:[usize;3],
+    multiple:bool,
     constant:bool,
     last_tool:usize,
 }
 
 impl ReferenceMemory {
     fn seed(coordinates:usize,center:usize,last_tool:usize)->Self {
-        Self {coordinates:[coordinates;3],centers:[center;3],constant:false,last_tool}
+        Self {coordinates:[coordinates;3],centers:[center;3],other_centers:[1;3],multiple:false,constant:false,last_tool}
     }
 
     fn remember(&mut self,coordinates:usize,center:usize) {
         if self.constant {
             self.coordinates.fill(coordinates);
             self.centers.fill(center);
+            self.other_centers.fill(center);
         } else {
             self.coordinates[self.last_tool]=coordinates;
             self.centers[self.last_tool]=center;
         }
     }
 
+    /// Empty selection retains the last nonempty class.
+    fn select_count(&mut self,count:usize)->bool {
+        if count==0 || self.multiple==(count>1) {return false;}
+        self.multiple=count>1;
+        std::mem::swap(&mut self.centers,&mut self.other_centers);
+        true
+    }
+
+    fn needs_center_suffix(self)->bool {
+        self.multiple || self.other_centers!=if self.constant {self.centers} else {[1;3]}
+    }
+
     /// Keep legacy seven-field records when they fully represent the bank.
     fn needs_suffix(self,mode:&str)->bool {
-        self.constant || self.coordinates.iter().any(|&v|v!=self.coordinates[0])
+        self.needs_center_suffix() || self.constant || self.coordinates.iter().any(|&v|v!=self.coordinates[0])
             || self.centers.iter().any(|&v|v!=self.centers[0])
             || (transform_slot(mode).is_none() && self.last_tool!=0)
     }
@@ -81,7 +97,11 @@ impl SelectionTools {
         if let Some(memory)=self.reference_memory {
             let [a,b,c]=memory.coordinates;
             let [x,y,z]=memory.centers;
-            format!("{legacy},{},{},{a},{b},{c},{x},{y},{z}",u8::from(memory.constant),memory.last_tool)
+            let extended=format!("{legacy},{},{},{a},{b},{c},{x},{y},{z}",u8::from(memory.constant),memory.last_tool);
+            if memory.needs_center_suffix() {
+                let [x,y,z]=memory.other_centers;
+                format!("{extended},{},{x},{y},{z}",u8::from(memory.multiple))
+            } else {extended}
         } else {legacy}
     }
 
@@ -94,13 +114,19 @@ impl SelectionTools {
             || *coordinates >= menus::COORDINATE_SYSTEMS.len() || *filter >= menus::SELECTION_FILTERS.len() { return None; }
         let reference_memory=match suffix {
             []=>None,
-            [constant,last,a,b,c,x,y,z] if *constant<=1 && *last<3
+            [constant,last,a,b,c,x,y,z,rest @ ..] if *constant<=1 && *last<3
                 && [a,b,c].into_iter().all(|&v|v<menus::COORDINATE_SYSTEMS.len())
                 && [x,y,z].into_iter().all(|&v|v<FLYOUTS[3].1.len()) => {
-                let memory=ReferenceMemory {constant:*constant==1,last_tool:*last,coordinates:[*a,*b,*c],centers:[*x,*y,*z]};
+                let centers=[*x,*y,*z];
+                let (multiple,other_centers)=match rest {
+                    []=>(false,if *constant==1 {centers} else {[1;3]}),
+                    [class,a,b,c] if *class<=1 && [a,b,c].into_iter().all(|&v|v<FLYOUTS[3].1.len())=>(*class==1,[*a,*b,*c]),
+                    _=>return None,
+                };
+                let memory=ReferenceMemory {constant:*constant==1,last_tool:*last,coordinates:[*a,*b,*c],centers,other_centers,multiple};
                 // Reject inconsistent Constant banks rather than silently
                 // accepting a corrupted preference file.
-                if memory.constant && (memory.coordinates!=[*coordinates;3] || memory.centers!=[*center;3]) {return None;}
+                if memory.constant && (memory.coordinates!=[*coordinates;3] || memory.centers!=[*center;3] || memory.other_centers!=[*center;3]) {return None;}
                 if transform_slot(MODES[*mode]).is_some_and(|slot|slot!=*last) {return None;}
                 Some(memory)
             }
@@ -169,6 +195,26 @@ impl Toolbar {
 
     pub(crate) fn constant_reference(&self)->bool {self.reference_memory.constant}
 
+    /// Synchronize before consuming a transform tool; no scene commands.
+    pub(crate) fn sync_selection_count(&mut self,count:usize)->bool {
+        let mut memory=self.remembered();
+        if !memory.select_count(count) {return false;}
+        self.choices[3]=memory.centers[memory.last_tool];
+        self.reference_memory=memory;
+        true
+    }
+
+    /// Inactive sample viewports read their own selection class without
+    /// changing the active toolbar or the remembered banks.
+    pub(crate) fn tools_for_count(&self,count:usize)->SelectionTools {
+        let mut tools=self.selection_tools();
+        let mut memory=self.remembered();
+        memory.select_count(count);
+        tools.center=memory.centers[memory.last_tool];
+        tools.reference_memory=memory.needs_suffix(self.mode).then_some(memory);
+        tools
+    }
+
     pub(crate) fn set_center(&mut self,center:usize) {
         self.choices[3]=center;
     }
@@ -181,9 +227,14 @@ impl Toolbar {
     /// settings. Disabling it keeps the common values as the new baseline.
     pub(crate) fn set_constant_reference(&mut self,value:bool) {
         if self.reference_memory.constant==value {return;}
-        let last=self.reference_memory.last_tool;
-        self.reference_memory=ReferenceMemory::seed(self.current_coordinates(),self.choices[3],last);
-        self.reference_memory.constant=value;
+        // Both count classes start from the last shared values when
+        // Constant is turned off, matching the F.9.A transition policy.
+        let mut memory=self.remembered();
+        memory.coordinates.fill(self.current_coordinates());
+        memory.centers.fill(self.choices[3]);
+        memory.other_centers.fill(self.choices[3]);
+        memory.constant=value;
+        self.reference_memory=memory;
     }
 
     pub(crate) fn selection_tools(&self) -> SelectionTools {
@@ -407,6 +458,100 @@ mod tests {
         toolbar.coordinates="World";
         assert!(!toolbar.center_locked(true));
         assert_eq!(toolbar.selection_tools().center,2);
+    }
+
+    #[test]
+    fn f9b_defaults_and_independent_count_banks() {
+        let mut toolbar=Toolbar::default();
+        for mode in ["Move","Rotate","Scale"] {
+            toolbar.select_mode(mode);
+            assert_eq!(toolbar.selection_tools().center,0);
+            toolbar.set_center(2);
+            assert!(toolbar.sync_selection_count(2));
+            assert_eq!(toolbar.selection_tools().center,1);
+            toolbar.set_center(0);
+            assert!(!toolbar.sync_selection_count(3));
+            assert!(!toolbar.sync_selection_count(0));
+            assert_eq!(toolbar.selection_tools().center,0);
+            assert!(toolbar.sync_selection_count(1));
+            assert_eq!(toolbar.selection_tools().center,2);
+        }
+        toolbar.select_mode("Move");
+        assert_eq!(toolbar.selection_tools().center,2);
+        let before=toolbar.selection_tools();
+        assert_eq!(toolbar.tools_for_count(5).center,0);
+        assert_eq!(toolbar.selection_tools(),before);
+        toolbar.sync_selection_count(5);
+        assert_eq!(toolbar.selection_tools().center,0);
+    }
+
+    #[test]
+    fn f9b_constant_overrides_selection_count_and_tool() {
+        let mut toolbar=Toolbar::default();
+        toolbar.select_mode("Move");
+        toolbar.sync_selection_count(2);
+        assert_eq!(toolbar.selection_tools().center,1);
+        toolbar.set_constant_reference(true);
+        toolbar.set_center(2);
+        for count in [1,2,0,3] {
+            toolbar.sync_selection_count(count);
+            for mode in ["Move","Rotate","Scale"] {
+                toolbar.select_mode(mode);
+                assert_eq!(toolbar.selection_tools().center,2);
+            }
+        }
+        toolbar.set_constant_reference(false);
+        toolbar.set_center(0);
+        toolbar.sync_selection_count(1);
+        assert_eq!(toolbar.selection_tools().center,2);
+        toolbar.sync_selection_count(2);
+        assert_eq!(toolbar.selection_tools().center,0);
+    }
+
+    #[test]
+    fn f9b_migration_and_extended_record_validation() {
+        for legacy in ["3,0,1,0,2,4,0","3,0,1,0,2,4,0,0,1,0,4,3,1,2,0"] {
+            let record=SelectionTools::decode(legacy).unwrap();
+            assert_eq!(record.encode(),legacy);
+            let mut toolbar=Toolbar::default();
+            toolbar.restore_selection_tools(record);
+            assert_eq!(toolbar.selection_tools().center,2);
+            toolbar.sync_selection_count(2);
+            assert_eq!(toolbar.selection_tools().center,1);
+            toolbar.set_center(0);
+            let record=toolbar.selection_tools();
+            let encoded=record.encode();
+            assert_eq!(encoded.split(',').count(),19);
+            assert_eq!(SelectionTools::decode(&encoded),Some(record));
+            let mut restored=Toolbar::default();
+            restored.restore_selection_tools(record);
+            assert_eq!(restored.selection_tools().center,0);
+            restored.sync_selection_count(1);
+            assert_eq!(restored.selection_tools().center,2);
+        }
+        for bad in ["3,0,1,0,2,4,0,0,1,0,4,3,1,2,0,2,1,1,1",
+            "3,0,1,0,2,4,0,0,1,0,4,3,1,2,0,1,1,3,1",
+            "3,0,1,0,2,4,0,1,1,4,4,4,2,2,2,1,2,1,2"] {
+            assert!(SelectionTools::decode(bad).is_none());
+        }
+    }
+
+    #[test]
+    fn f9b_locked_center_preserves_each_requested_class() {
+        let mut toolbar=Toolbar::default();
+        toolbar.select_mode("Rotate");
+        toolbar.set_center(2);
+        toolbar.sync_selection_count(2);
+        toolbar.set_center(1);
+        toolbar.set_reference_index(4);
+        assert!(toolbar.center_locked(true));
+        toolbar.sync_selection_count(1);
+        assert!(toolbar.center_locked(true));
+        toolbar.set_reference_index(2);
+        assert!(!toolbar.center_locked(true));
+        assert_eq!(toolbar.selection_tools().center,2);
+        toolbar.sync_selection_count(2);
+        assert_eq!(toolbar.selection_tools().center,1);
     }
 
     #[test]

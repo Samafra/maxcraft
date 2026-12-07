@@ -301,8 +301,21 @@ impl Workspace {
         self.viewport_configuration.cancel();
     }
 
+    /// One real selection for all views; sample selections belong to slots.
+    /// Empty selection preserves the last nonempty center class.
+    fn sync_selection_center(&mut self)->bool {
+        let count=if self.explorer.is_samples() {
+            self.selection_samples[self.active_view].selected_count() as usize
+        } else {self.scene_adapter.state().selection_count()};
+        if self.toolbar.sync_selection_count(count) {
+            self.real_move=None;
+            true
+        } else {false}
+    }
+
     fn capture_view_preferences(&mut self) {
         self.sync_camera_source();
+        self.sync_selection_center();
         let mut views = self.views;
         let sample_bank = if self.cameras_are_samples {
             let samples = views.map(CameraState::from_view);
@@ -356,6 +369,7 @@ impl Workspace {
         self.view_history = Default::default();
         self.viewport_fit_status = None;
         self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; self.real_move = None;
+        self.sync_selection_center();
     }
 
     fn persist_layout(&mut self) {
@@ -722,6 +736,7 @@ impl Workspace {
 
     fn dispatch(&mut self, label: &'static str) {
         self.sync_camera_source();
+        self.sync_selection_center();
         if self.operations.is_open() || self.object_dialog.is_some() || self.real_edit.is_open() { return; }
         if label == "Transform Type-In" && self.active_pivot_edit().is_some() { return; }
         self.viewport_fit_status = None;
@@ -733,6 +748,7 @@ impl Workspace {
                 let mode = crate::viewport_precision::TransformMode::from_key(self.toolbar.selection_tools().mode_key());
                 self.real_selection.close();
                 self.real_edit.dispatch(&mut self.scene_adapter, label, mode);
+                self.sync_selection_center();
                 self.pending_action = None;
                 self.navigation_mode = Mode::None;
                 self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; self.real_move = None;
@@ -745,6 +761,7 @@ impl Workspace {
             if !self.type_in.is_open() && !self.dialogs.is_open()
                 && !self.viewport_configuration.is_open() && !self.profile_manager_open {
                 self.real_selection.dispatch(&mut self.scene_adapter, label, self.toolbar.selection_name());
+                self.sync_selection_center();
                 self.pending_action = None;
                 self.navigation_mode = Mode::None;
                 self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; self.real_move = None;
@@ -1762,6 +1779,7 @@ impl Workspace {
     }
 
     fn draw_view(&mut self, ui: &mut egui::Ui, rect: Rect, index: usize) {
+        if self.sync_selection_center() {ui.ctx().request_repaint();}
         let locale = self.locale;
         let samples = self.explorer.is_samples();
         let screen_mode = self.views[index].screen_mode;
@@ -2255,6 +2273,8 @@ impl Workspace {
             }
         }
         if enabled && !self.explorer.is_samples() {
+            if self.sync_selection_center() {ui.ctx().request_repaint();}
+            let tools=self.toolbar.selection_tools();
             let captured=self.real_move.as_ref().filter(|active|active.revision == self.scene_adapter.revision());
             let preview=captured.and_then(|active|active.drag.preview());
             if let Some((scene,key)) = preview {
@@ -2314,7 +2334,7 @@ impl Workspace {
         // The visibility preference is retained, but sample geometry is only
         // evaluated in its explicit mode (Sample::show can prune selection).
         if enabled && self.explorer.is_samples() && self.views[index].selection.sample {
-            let tools = self.toolbar.selection_tools();
+            let tools = self.toolbar.tools_for_count(self.selection_samples[index].selected_count() as usize);
             let (gizmo_enabled, gizmo_size) = self.dialogs.customization().gizmo_preferences();
             let settings = &mut self.views[index].selection;
             let precision = crate::viewport_precision::Record::new(self.dialogs.grid_settings(), self.toolbar.snap_tools());
@@ -2779,6 +2799,7 @@ impl Workspace {
 
     fn render(&mut self, ctx: &egui::Context) -> Rect {
         self.sync_camera_source();
+        self.sync_selection_center();
         let locale = self.locale;
         if self.pivot_edit.is_some() && self.active_pivot_edit().is_none() {
             self.set_pivot_edit(None);
@@ -2900,6 +2921,7 @@ impl Workspace {
                 ui.label(locale.text("Active Workspace"));
             });
             if self.main_toolbar {
+                self.sync_selection_center();
                 let previous = self.toolbar.selection_tools();
                 let index=self.active_view;
                 // The toolbar's persisted filter remains the sample preference.
@@ -3281,6 +3303,7 @@ impl Workspace {
             self.real_selection.show(ctx, locale, &mut self.scene_adapter);
             self.real_edit.show(ctx, locale, &mut self.scene_adapter);
         }
+        if self.sync_selection_center() {ctx.request_repaint();}
         self.show_profile_manager(ctx);
         if let Some(draft) = self.viewport_configuration.show(ctx, locale, self.docking.locked(), &mut self.viewport_images) {
             if !self.docking.locked() && self.docking.viewport() != draft.layout {
@@ -4646,7 +4669,11 @@ mod tests {
         assert!(workspace.selection_status().contains("Selected scene nodes: 2"));
         assert_eq!(workspace.selection_samples[workspace.active_view].selected_count(), 0);
         workspace.real_selection.set_filter(&mut workspace.scene_adapter, SelectionFilter::Kind(NodeKind::Camera));
-        assert_eq!(workspace.toolbar.selection_tools(), tools);
+        workspace.sync_selection_center();
+        let current=workspace.toolbar.selection_tools();
+        // Selection count may change the center, not the sample filter.
+        assert_eq!(current.filter,tools.filter);
+        assert_eq!(current.coordinates,tools.coordinates);
         let before = workspace.scene_adapter().state().clone();
         let layout = workspace.docking.encode(workspace.visibility());
         assert!(workspace.profiles.create("Selection profile", layout));
@@ -5079,6 +5106,80 @@ mod tests {
         assert!(workspace.switch_profile(1));
         assert!(!workspace.views[3].display.enabled);
         assert!(workspace.views[3].display.safe_frames);
+    }
+
+    #[test]
+    fn f9b_real_selection_count_tracks_undo_redo_and_constant() {
+        use maxcraft_scene::{SceneCommand,SceneCommandOutcome,SelectionMode};
+        let mut workspace=Workspace::initial();
+        workspace.dispatch("Select and Rotate");
+        let mut ids=Vec::new();
+        for name in ["A","B","C"] {
+            let SceneCommandOutcome::NodeCreated(id)=workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+                name,transform:maxcraft_core::Transform::IDENTITY,params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+            }).unwrap() else {panic!("box");};
+            ids.push(id);
+        }
+        workspace.scene_adapter_mut().execute(SceneCommand::SelectNodes {mode:SelectionMode::Replace,ids:&ids[..1]}).unwrap();
+        workspace.sync_selection_center();
+        assert_eq!(workspace.toolbar.selection_tools().center,0);
+        workspace.toolbar.set_center(2);
+        workspace.dispatch("Select All");
+        assert_eq!(workspace.scene_adapter.state().selection_count(),3);
+        assert_eq!(workspace.toolbar.selection_tools().center,1);
+        workspace.toolbar.set_center(0);
+        let revision=workspace.scene_adapter.revision();
+        assert!(!workspace.sync_selection_center());
+        assert_eq!(workspace.scene_adapter.revision(),revision);
+        workspace.dispatch("Undo");
+        workspace.sync_selection_center();
+        assert_eq!(workspace.scene_adapter.state().selection_count(),1);
+        assert_eq!(workspace.toolbar.selection_tools().center,2);
+        workspace.dispatch("Redo");
+        workspace.sync_selection_center();
+        assert_eq!(workspace.scene_adapter.state().selection_count(),3);
+        assert_eq!(workspace.toolbar.selection_tools().center,0);
+        workspace.dialogs.restore_constant_reference(true);
+        workspace.apply_constant_reference();
+        workspace.toolbar.set_center(2);
+        workspace.dispatch("Select None");
+        assert_eq!(workspace.toolbar.selection_tools().center,2);
+        workspace.dispatch("Undo");
+        workspace.sync_selection_center();
+        assert_eq!(workspace.toolbar.selection_tools().center,2);
+        workspace.dispatch("Select and Move");
+        assert_eq!(workspace.toolbar.selection_tools().center,2);
+    }
+
+    #[test]
+    fn f9b_workspace_round_trip_preserves_both_center_classes() {
+        use maxcraft_scene::{SceneCommand,SceneCommandOutcome,SelectionMode};
+        let mut workspace=Workspace::initial();
+        let initial=workspace.docking.encode(workspace.visibility());
+        assert!(workspace.profiles.create("Center test",initial));
+        let mut ids=Vec::new();
+        for name in ["A","B"] {
+            let SceneCommandOutcome::NodeCreated(id)=workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+                name,transform:maxcraft_core::Transform::IDENTITY,params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+            }).unwrap() else {panic!("box");};
+            ids.push(id);
+        }
+        workspace.dispatch("Select and Scale");
+        workspace.toolbar.set_center(2);
+        workspace.dispatch("Select All");
+        workspace.toolbar.set_center(0);
+        workspace.capture_view_preferences();
+        let record=workspace.docking.view_preferences();
+        assert_eq!(Preferences::decode(&record.encode()),Some(record));
+        assert!(workspace.switch_profile(0));
+        assert_eq!(workspace.toolbar.selection_tools().center,1);
+        assert!(workspace.switch_profile(1));
+        assert_eq!(workspace.toolbar.selection_tools().center,0);
+        workspace.scene_adapter_mut().execute(SceneCommand::SelectNodes {mode:SelectionMode::Replace,ids:&ids[..1]}).unwrap();
+        workspace.sync_selection_center();
+        assert_eq!(workspace.toolbar.selection_tools().center,2);
+        workspace.dispatch("Select All");
+        assert_eq!(workspace.toolbar.selection_tools().center,0);
     }
 
     #[test]
