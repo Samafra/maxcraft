@@ -28,6 +28,9 @@ pub enum SceneError {
     NodeAlreadyHasGeometry(NodeId),
     NodeHasNoGeometry(NodeId),
     IncompatibleRotationParent(NodeId),
+    IncompatibleSelectionScale(NodeId),
+    InvalidScaleFrame,
+    InvalidScaleFactors,
 }
 
 pub type SceneResult<T> = Result<T, SceneError>;
@@ -56,6 +59,9 @@ impl SceneError {
             Self::NodeAlreadyHasGeometry(_) => "scene.node_already_has_geometry",
             Self::NodeHasNoGeometry(_) => "scene.node_has_no_geometry",
             Self::IncompatibleRotationParent(_) => "scene.incompatible_rotation_parent",
+            Self::IncompatibleSelectionScale(_) => "scene.incompatible_selection_scale",
+            Self::InvalidScaleFrame => "scene.invalid_scale_frame",
+            Self::InvalidScaleFactors => "scene.invalid_scale_factors",
         }
     }
 }
@@ -69,7 +75,7 @@ impl From<CoreError> for SceneError {
 impl fmt::Display for SceneError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NodeNotFound(id) | Self::DuplicateNode(id) | Self::HierarchyCycle(id) | Self::NodeHasChildren(id) | Self::NodeNotSelectable(id) | Self::GeometryRequiresNodeKind(id) | Self::NodeAlreadyHasGeometry(id) | Self::NodeHasNoGeometry(id) | Self::IncompatibleRotationParent(id) => {
+            Self::NodeNotFound(id) | Self::DuplicateNode(id) | Self::HierarchyCycle(id) | Self::NodeHasChildren(id) | Self::NodeNotSelectable(id) | Self::GeometryRequiresNodeKind(id) | Self::NodeAlreadyHasGeometry(id) | Self::NodeHasNoGeometry(id) | Self::IncompatibleRotationParent(id) | Self::IncompatibleSelectionScale(id) => {
                 write!(formatter, "{}: {}", self.code(), id.get())
             }
             Self::LayerNotFound(id) | Self::DuplicateLayer(id) | Self::LayerNotEmpty(id) => {

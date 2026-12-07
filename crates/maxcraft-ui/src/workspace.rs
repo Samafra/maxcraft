@@ -1892,7 +1892,7 @@ impl Workspace {
         let move_gizmo = move_target.zip(move_camera).and_then(|(target,camera)| {
             let mode = gizmo_mode?;
             if mode == maxcraft_viewport::GizmoMode::Scale {
-                target.project_scale(camera,pixels,squash).ok().flatten()
+                target.project_scale_for_scene(self.scene_adapter.state(),camera,pixels,squash,[1.0;3]).ok().flatten()
             } else {
                 target.project(camera,mode,pixels).ok().flatten()
             }
@@ -1984,6 +1984,7 @@ impl Workspace {
                     self.real_region_drag = None;
                     self.real_fence = None;
                     self.real_lasso = None;
+                    for cache in &mut self.shaded_cache { cache.clear(); }
                     self.real_move = Some(RealMove {
                         index,rect,view:self.views[index],revision:self.scene_adapter.revision(),tools,size:gizmo_size,
                         reference:reference_settings,picked:self.picked_reference,drag,
@@ -2046,6 +2047,8 @@ impl Workspace {
                     self.real_edit.commit_viewport_selection_move(&mut self.scene_adapter,displacement);
                 } else if let Some((axis,radians,center)) = active.drag.selection_rotation() {
                     self.real_edit.commit_viewport_selection_rotate(&mut self.scene_adapter,axis,radians,center);
+                } else if let Some(scale) = active.drag.selection_scale() {
+                    self.real_edit.commit_viewport_selection_scale(&mut self.scene_adapter,scale);
                 } else if let Some((id,transform)) = active.drag.candidate() {
                     let mode = match gizmo_mode {
                         Some(maxcraft_viewport::GizmoMode::Rotate) => crate::viewport_precision::TransformMode::Rotate,
@@ -2267,8 +2270,8 @@ impl Workspace {
                     .and_then(|target| {
                         if mode == maxcraft_viewport::GizmoMode::Scale {
                             let factors=self.real_move.as_ref().and_then(|active|active.drag.scale_factors()).unwrap_or([1.0;3]);
-                            target.project_scale_feedback(camera,pixels,squash,factors).ok().flatten()
-                                .or_else(||target.project_scale(camera,pixels,squash).ok().flatten())
+                            target.project_scale_for_scene(self.scene_adapter.state(),camera,pixels,squash,factors).ok().flatten()
+                                .or_else(||target.project_scale_for_scene(self.scene_adapter.state(),camera,pixels,squash,[1.0;3]).ok().flatten())
                         } else {
                             target.project(camera,mode,pixels).ok().flatten()
                         }
@@ -3613,6 +3616,57 @@ mod tests {
         assert_eq!(workspace.scene_adapter.state(),&baseline);
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),transform);
+    }
+
+    #[test]
+    fn viewport_multi_scale_gizmo_commits_once() {
+        use maxcraft_core::{Quaternion,Transform,Vec3 as WorldVec3};
+        use maxcraft_scene::{SceneCommand,SceneCommandOutcome,SelectionMode};
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        workspace.toolbar.select_mode("Scale");
+        let mut tools=workspace.toolbar.selection_tools();
+        tools.coordinates=2;
+        tools.center=1;
+        workspace.toolbar.restore_selection_tools(tools);
+        let mut ids=Vec::new();
+        for x in [-2.,2.] {
+            let SceneCommandOutcome::NodeCreated(id)=workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+                name:"Box",transform:Transform::new(WorldVec3::new(x,0.,0.).unwrap(),Quaternion::IDENTITY,WorldVec3::ONE),
+                params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+            }).unwrap() else {panic!("box");};
+            ids.push(id);
+        }
+        workspace.scene_adapter_mut().execute(SceneCommand::SelectNodes {mode:SelectionMode::Replace,ids:&ids}).unwrap();
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let start=rect.center();
+        let end=start-Vec2::new(0.,theme::GIZMO_PREVIEW_LENGTH);
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button=|pos,pressed|egui::Event::PointerButton {
+            pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE,
+        };
+        render(&mut workspace,vec![]);
+        let before=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        render(&mut workspace,vec![egui::Event::PointerMoved(start),button(start,true)]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(end)]);
+        let drag=&workspace.real_move.as_ref().unwrap().drag;
+        assert!(drag.selection_scale().is_some());
+        let preview=drag.preview().unwrap().0.clone();
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        render(&mut workspace,vec![button(end,false)]);
+        assert_eq!(workspace.scene_adapter.revision(),revision+1);
+        assert_eq!(workspace.scene_adapter.state(),&preview);
+        workspace.scene_adapter.undo();
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        workspace.scene_adapter.redo();
+        assert_eq!(workspace.scene_adapter.state(),&preview);
     }
 
     #[test]

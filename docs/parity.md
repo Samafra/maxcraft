@@ -306,4 +306,7 @@ F.7.B.2 accepted 157/157. Detached world translation of eligible selected geomet
 Common reference frame, world bounds midpoint, gizmo axes/planes and constrained direct selected-surface dragging. One detached scene preview shared by all real viewports and one grouped release. Multi-selection Local/Parent/Gimbal and Rotate/Scale are intentionally unavailable. See [contracts](viewport-2.05-f-8-b.md). Accepted 3/3 new tests, 5/5 regression tests, full workspace validation and 115/115 manual checks at 8f8c8d064fcf.
 
 ## Phase 2.05.F.8.C — Multi-selection Rotate
-Common reference rings and three center policies; selected forest rotates exactly once, with proper similarity effective parents, detached previews and grouped history. Local/Parent/Gimbal and Scale remain pending. See [contracts](viewport-2.05-f-8-c.md). Local validation pending.
+Common reference rings and three center policies; selected forest rotates exactly once, with proper similarity effective parents, detached previews and grouped history. Local/Parent/Gimbal and Scale remain pending. See [contracts](viewport-2.05-f-8-c.md). Accepted 5/5 new tests, 8/8 regression tests, full workspace validation and 153/153 manual checks at a6ffb216b468.
+
+## Phase 2.05.F.8.D — Multi-selection Scale and Squash
+Common reference factors and three center policies; selected forest scales once, with intersected compatible handles, detached previews and grouped history. Local/Parent/Gimbal remain pending. See [contracts](viewport-2.05-f-8-d.md). Local validation pending.

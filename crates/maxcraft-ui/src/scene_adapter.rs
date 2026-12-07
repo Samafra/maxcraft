@@ -163,6 +163,12 @@ impl SceneAdapter {
         result
     }
 
+    pub(crate) fn scale_selection_world(&mut self, axes: [Vec3;3], factors: [f64;3], center: Option<Vec3>) -> Result<bool, HistoryError<SceneError>> {
+        let result = self.history.scale_selection_world(axes,factors,center);
+        if matches!(result, Ok(true)) { self.revision = self.revision.wrapping_add(1); }
+        result
+    }
+
     pub fn undo(&mut self) -> Option<CommandKey> {
         let result = self.history.undo();
         if result.is_some() { self.revision = self.revision.wrapping_add(1); }
@@ -242,6 +248,9 @@ pub fn scene_error_text(locale: Locale, error: SceneError) -> &'static str {
         SceneError::NodeAlreadyHasGeometry(_) => "Scene node already has geometry",
         SceneError::NodeHasNoGeometry(_) => "Scene node has no geometry",
         SceneError::IncompatibleRotationParent(_) => "Incompatible rotation parent frame",
+        SceneError::IncompatibleSelectionScale(_) => "Incompatible selection scale",
+        SceneError::InvalidScaleFrame => "Invalid scale reference frame",
+        SceneError::InvalidScaleFactors => "Invalid scale factors",
     };
     locale.text(key)
 }

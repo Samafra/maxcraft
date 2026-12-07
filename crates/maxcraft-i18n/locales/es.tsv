@@ -1597,3 +1597,6 @@ Surface preview unavailable; showing wireframe	Representación de superficies no
 Real scene supports surface, edge and bounds modes	La escena real admite modos de superficies, aristas y cajas delimitadoras
 Viewport selection unavailable	Selección desde el visor no disponible
 Incompatible rotation parent frame	Sistema de referencia padre incompatible con la rotación
+Incompatible selection scale	Escalado de selección incompatible
+Invalid scale reference frame	Sistema de referencia de escalado no válido
+Invalid scale factors	Factores de escalado no válidos

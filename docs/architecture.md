@@ -70,3 +70,6 @@ The existing real viewport drag owns a common frame and exact world displacement
 
 ### Multi-selection Rotate (2.05.F.8.C)
 Scene rotation accepts a world axis, radians and optional common center; None rotates independent selected roots at their own pivots. Proper-similarity effective parents permit exact world rotation with preserved local scale. The UI freezes the press reference and center, uses the existing accumulated ring solver, and submits a typed release distinct from the preview cache token. All descendant branches are validated before commit.
+
+### Multi-selection Scale and Squash (2.05.F.8.D)
+The independent scene engine checks an orthonormal world frame, positive bounded factors and each independent root's local basis against the equal-factor eigenspaces. Uniform scale accepts any invertible parent; unequal factors require compatible columns. A common center moves roots by the same world scaling map, whereas individual pivot mode fixes root positions. The UI intersects handle availability across roots, uses the existing factor solver and volume compensation, freezes the press frame, and commits the typed scale payload as one history entry. Preview caches reset at new gesture capture.

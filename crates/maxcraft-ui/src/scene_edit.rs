@@ -303,6 +303,15 @@ impl EditUi {
         self.error = scene.rotate_selection_world(axis,radians,center).err().map(EditError::History);
     }
 
+    pub(crate) fn commit_viewport_selection_scale(&mut self, scene: &mut SceneAdapter, scale: crate::viewport_move::SelectionScale) {
+        self.error = None;
+        if scene.state().selection_count() < 2 {
+            self.error = Some(EditError::Stale);
+            return;
+        }
+        self.error = scene.scale_selection_world(scale.axes,scale.factors,scale.center).err().map(EditError::History);
+    }
+
     pub(crate) fn center_pivot(&mut self, scene: &mut SceneAdapter) {
         self.error = None;
         let Some((id, transform)) = centered_pivot(scene.state()) else {

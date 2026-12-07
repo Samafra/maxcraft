@@ -1,4 +1,4 @@
-//! World-space translation of a selected forest. This module has no
+//! World-space transforms of a selected forest. This module has no
 //! dependency on the viewport, camera, input device or UI.
 use super::{SceneCommand, SceneHistory, SceneState};
 use crate::{SceneError, SceneResult};
@@ -20,7 +20,112 @@ fn proper_similarity(inverse: Matrix4) -> SceneResult<bool> {
         && x.cross(y).map_err(SceneError::Math)?.distance(z).map_err(SceneError::Math)?<=1e-8)
 }
 
+/// Validate the independent engine's public input, even when it did
+/// not originate in a viewport. A scale frame is orthonormal and proper.
+fn check_scale_frame(axes: [Vec3;3], factors: [f64;3]) -> SceneResult<()> {
+    let [x,y,z] = axes;
+    for axis in axes {
+        if (axis.length().map_err(SceneError::Math)?-1.0).abs()>1e-8 {
+            return Err(SceneError::InvalidScaleFrame);
+        }
+    }
+    if x.dot(y).map_err(SceneError::Math)?.abs()>1e-8
+        || x.dot(z).map_err(SceneError::Math)?.abs()>1e-8
+        || y.dot(z).map_err(SceneError::Math)?.abs()>1e-8
+        || x.cross(y).map_err(SceneError::Math)?.distance(z).map_err(SceneError::Math)?>1e-8 {
+        return Err(SceneError::InvalidScaleFrame);
+    }
+    if factors.iter().any(|f| !f.is_finite() || !(1e-4..=1e4).contains(f)) {
+        return Err(SceneError::InvalidScaleFactors);
+    }
+    Ok(())
+}
+
+/// Resolve the factor of each original local basis column. Mixing
+/// eigenspaces of unequal factors would introduce shear or change rotation.
+fn local_scale_factors(parent: Matrix4, rotation: Quaternion, axes: [Vec3;3], factors: [f64;3]) -> SceneResult<Option<[f64;3]>> {
+    let mut local = [1.0;3];
+    for (i,direction) in [Vec3::X,Vec3::Y,Vec3::Z].into_iter().enumerate() {
+        let column = parent.transform_direction(rotation.rotate(direction).map_err(SceneError::Math)?)
+            .map_err(SceneError::Math)?.normalized().map_err(SceneError::Math)?;
+        let mut components = [0.0;3];
+        for (j,axis) in axes.into_iter().enumerate() {
+            components[j] = column.dot(axis).map_err(SceneError::Math)?.abs();
+        }
+        let dominant = (0..3).max_by(|&a,&b|components[a].total_cmp(&components[b])).expect("three axes");
+        let factor = factors[dominant];
+        let mut other = 0.0_f64;
+        for (component,f) in components.into_iter().zip(factors) {
+            if f != factor { other = other.hypot(component); }
+        }
+        if other > 1e-8 { return Ok(None); }
+        local[i] = factor;
+    }
+    Ok(Some(local))
+}
+
 impl SceneState {
+    /// Handle compatibility is the intersection over independent roots.
+    /// Use a representative nonidentity factor set to test a gizmo handle.
+    pub fn selection_scale_supported(&self, axes: [Vec3;3], factors: [f64;3]) -> SceneResult<bool> {
+        check_scale_frame(axes,factors)?;
+        let roots = self.selected_transform_roots()?;
+        if roots.is_empty() {return Ok(false);}
+        for id in roots {
+            let old = self.require_node(id)?.local_transform();
+            let parent = self.parent_matrix(id)?;
+            parent.inverse().map_err(SceneError::Math)?;
+            if old.scale().to_array().contains(&0.0)
+                || local_scale_factors(parent,old.rotation(),axes,factors)?.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Apply a common positive diagonal scale in an orthonormal world
+    /// frame. None fixes each independent root's pivot; Some fixes the
+    /// common center. Original rotation, scale signs and offsets survive.
+    pub fn preview_selection_scale(
+        &self, axes: [Vec3;3], factors: [f64;3], center: Option<Vec3>,
+    ) -> SceneResult<(Self, Vec<(NodeId, Transform)>)> {
+        check_scale_frame(axes,factors)?;
+        let roots = self.selected_transform_roots()?;
+        let mut preview = self.clone();
+        let mut changes = Vec::with_capacity(roots.len());
+        for id in roots {
+            let old = self.require_node(id)?.local_transform();
+            let parent = self.parent_matrix(id)?;
+            let inverse = parent.inverse().map_err(SceneError::Math)?;
+            let local = local_scale_factors(parent,old.rotation(),axes,factors)?
+                .ok_or(SceneError::IncompatibleSelectionScale(id))?;
+            let old_scale = old.scale().to_array();
+            let scaled = std::array::from_fn(|i|old_scale[i]*local[i]);
+            if old_scale.contains(&0.0) || scaled.contains(&0.0) {
+                return Err(SceneError::IncompatibleSelectionScale(id));
+            }
+            if factors == [1.0;3] {continue;}
+            let translation = if let Some(center) = center {
+                let origin = self.world_matrix(id)?.transform_point(Vec3::ZERO).map_err(SceneError::Math)?;
+                let offset = origin.try_sub(center).map_err(SceneError::Math)?;
+                let mut displacement = Vec3::ZERO;
+                for (axis,factor) in axes.into_iter().zip(factors) {
+                    let amount = offset.dot(axis).map_err(SceneError::Math)?*(factor-1.0);
+                    displacement = displacement.try_add(axis.try_scale(amount).map_err(SceneError::Math)?).map_err(SceneError::Math)?;
+                }
+                old.translation().try_add(inverse.transform_direction(displacement).map_err(SceneError::Math)?).map_err(SceneError::Math)?
+            } else {old.translation()};
+            let next = Transform::new(translation,old.rotation(),Vec3::from_array(scaled).map_err(SceneError::Math)?);
+            next.to_matrix().map_err(SceneError::Math)?;
+            if next != old {
+                preview.set_node_transform(id,next)?;
+                changes.push((id,next));
+            }
+        }
+        for &(id,_) in &changes {preview.validate_transform_branch(id)?;}
+        Ok((preview,changes))
+    }
+
     /// Preflight every independent selected root before offering rotation.
     pub fn selection_rotation_supported(&self) -> SceneResult<bool> {
         let roots = self.selected_transform_roots()?;
@@ -128,6 +233,17 @@ impl SceneState {
 }
 
 impl SceneHistory {
+    /// Commit all compatible roots in one Scale history entry.
+    pub fn scale_selection_world(&mut self, axes: [Vec3;3], factors: [f64;3], center: Option<Vec3>) -> Result<bool, HistoryError<SceneError>> {
+        let key = CommandKey::new("maxcraft.scene.scale_nodes").expect("static command key");
+        let (_,changes) = self.state().preview_selection_scale(axes,factors,center)
+            .map_err(|source| HistoryError::Rejected {index:0,command:key,source})?;
+        if changes.is_empty() {return Ok(false);}
+        let commands: Vec<_> = changes.into_iter().map(|(id,transform)| SceneCommand::SetNodeTransform {id,transform}).collect();
+        self.execute_group(key,&commands)?;
+        Ok(true)
+    }
+
     /// Commit the same candidate in one Rotate history entry.
     pub fn rotate_selection_world(&mut self, axis: Vec3, radians: f64, center: Option<Vec3>) -> Result<bool, HistoryError<SceneError>> {
         let key = CommandKey::new("maxcraft.scene.rotate_nodes").expect("static command key");
