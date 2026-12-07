@@ -7,3 +7,5 @@ Existing Circular Selection Region toolbar option now drives real primary drag s
 Six new tests: two engine disk tests, two real adapter tests, two workspace tests including synthetic drag and Undo/Redo. Run cargo test -p maxcraft-viewport --locked circular_region; cargo test -p maxcraft-viewport --locked rectangular_region; cargo test -p maxcraft-ui --locked circular_region; cargo test -p maxcraft-ui --locked viewport_rectangular_region; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. No local Rust execution claimed. Validate actual trackpad gestures, region changes, cancellation and all styles.
 
 Next: Fence (2.05.E.6), Lasso and Paint; no subobject picking or transform gizmos in this phase.
+
+Accepted 113/113 at cda2c0bee76d.

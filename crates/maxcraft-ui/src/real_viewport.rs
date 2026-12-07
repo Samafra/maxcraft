@@ -144,24 +144,26 @@ pub(crate) fn pick_point(state: &SceneState, view: ViewState, rect: Rect, point:
 /// Absolute UI coordinates, converted once into viewport-local logical
 /// pixels before invoking the independent region engine.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum RegionArea {
+pub(crate) enum RegionArea<'a> {
     Rectangle(Rect),
     Circle { center: Pos2, radius: f32 },
+    Polygon(&'a [Pos2]),
 }
 
 /// A blocked region is distinct from an empty eligible result. Query only
 /// selectable real geometry; unlike point picking, occlusion is irrelevant.
 /// The aggregate budget is shared by all eligible objects in this query.
-pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, region: RegionArea, crossing: bool) -> ViewportResult<Option<Vec<NodeId>>> {
+pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, region: RegionArea<'_>, crossing: bool) -> ViewportResult<Option<Vec<NodeId>>> {
     if state.selection_locked() || !view.display.enabled || !view.visual.visible(0) {
         return Ok(None);
     }
     let camera = camera_for(view, viewport_size(rect)?)?;
-    use maxcraft_viewport::{SelectionCircle, SelectionRect, SelectionRegion};
+    use maxcraft_viewport::{SelectionCircle, SelectionPolygon, SelectionRect, SelectionRegion, MAX_POLYGON_REGION_POINTS, MAX_POLYGON_REGION_WORK};
     let local = |point: Pos2| {
         let point = point - rect.min;
         WorldVec2::new(f64::from(point.x), f64::from(point.y))
     };
+    let polygon;
     let bounds = match region {
         RegionArea::Rectangle(region) => {
             let clipped = region.intersect(rect);
@@ -170,6 +172,14 @@ pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, regio
         RegionArea::Circle { center, radius } => {
             if !rect.contains(center) { return Err(ViewportError::CoordinateRange); }
             SelectionRegion::Circle(SelectionCircle::new(local(center)?, f64::from(radius))?)
+        }
+        RegionArea::Polygon(points) => {
+            if points.len() > MAX_POLYGON_REGION_POINTS { return Err(ViewportError::WorkLimitExceeded); }
+            let mut local_points = Vec::new();
+            local_points.try_reserve_exact(points.len()).map_err(|_| ViewportError::AllocationFailed)?;
+            for &point in points { local_points.push(local(point)?); }
+            polygon = SelectionPolygon::new(&local_points, viewport_size(rect)?)?;
+            SelectionRegion::Polygon(&polygon)
         }
     };
     let mut ids = Vec::new();
@@ -189,6 +199,12 @@ pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, regio
             if n > maxcraft_viewport::MAX_SURFACE_FACE_CORNERS { return Err(ViewportError::WorkLimitExceeded); }
             corners = corners.checked_add(n).ok_or(ViewportError::WorkLimitExceeded)?;
             work = work.checked_add(n * n * n).ok_or(ViewportError::WorkLimitExceeded)?;
+            if let SelectionRegion::Polygon(polygon) = bounds {
+                let n = polygon.point_count();
+                if corners.checked_mul(n * n * 24).ok_or(ViewportError::WorkLimitExceeded)? > MAX_POLYGON_REGION_WORK {
+                    return Err(ViewportError::WorkLimitExceeded);
+                }
+            }
             if corners > maxcraft_viewport::MAX_SURFACE_CORNERS || work > MAX_SURFACE_TRIANGULATION_WORK {
                 return Err(ViewportError::WorkLimitExceeded);
             }
@@ -843,6 +859,24 @@ mod tests {
         view.project(point).unwrap().unwrap().position()
     }
     fn near(a: f64, b: f64) { assert!((a-b).abs() < 1e-7, "{a} != {b}"); }
+
+    #[test]
+    fn fence_region_pick_distinguishes_window_crossing_and_invalid_polygon() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let state = ViewState::new(ViewKind::Top);
+        let rect = nav_rect();
+        let c = rect.center();
+        let small = [c+Vec2::new(-2.,-2.),c+Vec2::new(2.,-2.),c+Vec2::new(0.,2.)];
+        let large = [c+Vec2::new(-100.,-100.),c+Vec2::new(100.,-100.),c+Vec2::new(100.,100.),c+Vec2::new(-100.,100.)];
+        let before = scene.state().clone();
+        assert_eq!(pick_region(scene.state(),state,rect,RegionArea::Polygon(&small),false).unwrap(),Some(vec![]));
+        assert_eq!(pick_region(scene.state(),state,rect,RegionArea::Polygon(&small),true).unwrap(),Some(vec![id]));
+        assert_eq!(pick_region(scene.state(),state,rect,RegionArea::Polygon(&large),false).unwrap(),Some(vec![id]));
+        let invalid = [large[0],large[2],large[1],large[3]];
+        assert!(pick_region(scene.state(),state,rect,RegionArea::Polygon(&invalid),true).is_err());
+        assert_eq!(scene.state(),&before);
+    }
 
     #[test]
     fn circular_region_pick_uses_true_disk_and_viewport_origin() {

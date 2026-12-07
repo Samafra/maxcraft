@@ -1,7 +1,8 @@
-//! Read-only rectangular and circular object-region queries. Independent of GUI and scene history.
+//! Read-only rectangular, circular and simple polygon region queries. Independent of GUI and scene history.
 use crate::{project_surface, project_wireframe, ViewProjection, ViewportError, ViewportResult, MAX_SURFACE_VERTICES};
 use maxcraft_core::{Matrix4, Vec2};
 use maxcraft_geometry::Mesh;
+use crate::{SelectionPolygon, MAX_POLYGON_REGION_WORK};
 
 /// Inclusive rectangle in viewport-local logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,16 +50,18 @@ impl SelectionCircle {
 /// contract. Rectangles and disks are convex, so all source vertices inside
 /// the region imply all source faces inside it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SelectionRegion {
+pub enum SelectionRegion<'a> {
     Rectangle(SelectionRect),
     Circle(SelectionCircle),
+    Polygon(&'a SelectionPolygon),
 }
 
-impl SelectionRegion {
+impl SelectionRegion<'_> {
     fn contains(self, point: Vec2) -> bool {
         match self {
             Self::Rectangle(rect) => rect.contains(point),
             Self::Circle(circle) => circle.contains(point),
+            Self::Polygon(polygon) => polygon.contains(point),
         }
     }
 
@@ -67,6 +70,7 @@ impl SelectionRegion {
         let valid = match self {
             Self::Rectangle(rect) => rect.max.x() <= size.width() && rect.max.y() <= size.height(),
             Self::Circle(circle) => circle.center.x() <= size.width() && circle.center.y() <= size.height(),
+            Self::Polygon(polygon) => polygon.size() == size,
         };
         if !valid { return Err(ViewportError::CoordinateRange); }
         Ok(())
@@ -96,6 +100,7 @@ impl SelectionRegion {
                 }
                 disk_intersects(&normalized[..points.len()], circle.radius / scale)
             }
+            Self::Polygon(polygon) => polygon.intersects_shape(points),
         }
     }
 }
@@ -161,18 +166,37 @@ pub fn region_matches(mesh: &Mesh, model: Matrix4, view: ViewProjection, region:
 /// the region (no selection of partially offscreen objects). Crossing
 /// tests clipped polygon interiors and original edges, including edge-on
 /// geometry. Neither mode performs depth/occlusion filtering or uses AABBs.
-pub fn selection_region_matches(mesh: &Mesh, model: Matrix4, view: ViewProjection, region: SelectionRegion, crossing: bool) -> ViewportResult<bool> {
+pub fn selection_region_matches(mesh: &Mesh, model: Matrix4, view: ViewProjection, region: SelectionRegion<'_>, crossing: bool) -> ViewportResult<bool> {
     region.validate(view)?;
     if !model.is_affine() { return Err(ViewportError::NonAffineModel); }
     if mesh.vertex_count() > MAX_SURFACE_VERTICES { return Err(ViewportError::WorkLimitExceeded); }
     if mesh.face_count() == 0 { return Ok(false); }
+    if let SelectionRegion::Polygon(polygon) = region {
+        let n = polygon.point_count();
+        let corners = mesh.faces().iter().try_fold(0_usize, |sum, face| sum.checked_add(face.len())).ok_or(ViewportError::WorkLimitExceeded)?;
+        let work = corners.checked_mul(n * n * 24).ok_or(ViewportError::WorkLimitExceeded)?;
+        if work > MAX_POLYGON_REGION_WORK { return Err(ViewportError::WorkLimitExceeded); }
+    }
     if !crossing {
         let mut inside = true;
         for &vertex in mesh.vertices() {
             let projected = view.project(model.transform_point(vertex)?)?;
             inside &= projected.is_some_and(|p| region.contains(p.position()));
         }
-        return Ok(inside);
+        if !inside { return Ok(false); }
+        // Concave regions require edge and triangle containment, not just vertices.
+        if let SelectionRegion::Polygon(polygon) = region {
+            let triangles = project_surface(mesh, model, view)?;
+            if !triangles.iter().all(|surface| {
+                let points = surface.triangle.vertices().map(|vertex| vertex.point().position());
+                polygon.contains_shape(&points)
+            }) { return Ok(false); }
+            let edges = project_wireframe(mesh, model, view)?;
+            return Ok(edges.iter().all(|edge| polygon.contains_shape(&[
+                edge.segment.start.position(), edge.segment.end.position(),
+            ])));
+        }
+        return Ok(true);
     }
     let triangles = project_surface(mesh, model, view)?;
     if triangles.iter().any(|surface| {

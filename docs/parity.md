@@ -249,4 +249,8 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 
 
 ## Phase 2.05.E.5 — Circular Window/Crossing selection
-2.05.E.4 accepted 106/106. Exact screen-space disk containment and clipped triangle/edge intersection, shared eligibility and atomic region batch. Center at press origin, radial drag, endpoint clamped to initiating viewport, clipped paint. Rectangular region entry point retained. See [contracts](viewport-2.05-e-5.md). Local validation pending.
+2.05.E.4 accepted 106/106. Exact screen-space disk containment and clipped triangle/edge intersection, shared eligibility and atomic region batch. Center at press origin, radial drag, endpoint clamped to initiating viewport, clipped paint. Rectangular region entry point retained. See [contracts](viewport-2.05-e-5.md). Accepted 113/113 at cda2c0bee76d.
+
+
+## Phase 2.05.E.6 — Fence Window/Crossing selection
+2.05.E.5 accepted 113/113. Independent bounded simple polygon validation, inclusive Crossing, concave Window checks original projected vertices and triangle/edge containment. Sequential primary clicks, close with double-click or first vertex, shared atomic batch and cancellation. See [contracts](viewport-2.05-e-6.md). Local validation pending.
