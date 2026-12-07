@@ -261,4 +261,8 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 
 
 ## Phase 2.05.E.8 — Paint Window/Crossing selection
-2.05.E.7 accepted 138/138. Independent bounded continuous disk sweep with capsule intersection against clipped real triangles and edges, or common-center interval containment of all original projected vertices. Fixed seven-logical-pixel radius matches existing sample metric; configurable brush size and exact native reference parity remain pending. Stationary dab or open drag commits one selection batch on release. See [contracts](viewport-2.05-e-8.md). Local validation pending.
+2.05.E.7 accepted 138/138. Independent bounded continuous disk sweep with capsule intersection against clipped real triangles and edges, or common-center interval containment of all original projected vertices. Fixed seven-logical-pixel radius matches existing sample metric; configurable brush size and exact native reference parity remain pending. Stationary dab or open drag commits one selection batch on release. See [contracts](viewport-2.05-e-8.md). Accepted 141/141 at de60c6b8bb7c; block 2.05.E accepted 857/857.
+
+
+## Phase 2.05.F.1 — Independent transform gizmo math
+Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot, camera-plane logical-pixel sizing, frustum-clipped axes and sampled rotation rings, fully visible plane quads, uniform center and deterministic hit testing. Finite screen-ray axis/plane translation, principal signed rotation and positive axis/uniform scale ratios. No real UI integration or scene mutation yet. See [contracts](viewport-2.05-f-1.md). Local validation pending.
