@@ -269,4 +269,8 @@ Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot,
 
 
 ## Phase 2.05.F.2 — Real single-object Move Gizmo
-2.05.F.1 accepted 63/63. Real world-axis and plane translation on eligible single geometry selection, parent inverse conversion, colored projected handles, hover/drag highlight and detached scene rendering with cache isolation. Only a valid changed release commits the numeric Move history key once. Selection lock preserves membership without preventing movement. Press on a handle claims the unmodified gesture; off-handle and modifier gestures retain existing region behavior. See [contracts](viewport-2.05-f-2.md). Local validation pending.
+2.05.F.1 accepted 63/63. Real world-axis and plane translation on eligible single geometry selection, parent inverse conversion, colored projected handles, hover/drag highlight and detached scene rendering with cache isolation. Only a valid changed release commits the numeric Move history key once. Selection lock preserves membership without preventing movement. Press on a handle claims the unmodified gesture; off-handle and modifier gestures retain existing region behavior. See [contracts](viewport-2.05-f-2.md). Accepted 140/140 at b7cea93651d1 (includes Clippy borrow correction).
+
+
+## Phase 2.05.F.3 — Real single-object Rotate Gizmo
+2.05.F.2 accepted 140/140. Projected colored world rings, stable handle capture, multi-sample signed angle accumulation and shallow-angle tangent fallback, angle readout, immutable baseline quaternion and detached hierarchy preview. Proper similarity parent basis required for exact world rotation with unchanged local scale; nonuniform/sheared, singular or reflected parent bases rejected. Full-turn orientation no-ops preserve history; valid changed release commits one Rotate transaction. See [contracts](viewport-2.05-f-3.md). Local validation pending.

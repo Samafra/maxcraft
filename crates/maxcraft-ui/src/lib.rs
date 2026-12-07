@@ -29,6 +29,7 @@ mod viewport_controls;
 mod viewport_selection;
 mod viewport_lasso;
 mod viewport_move;
+mod viewport_rotate;
 mod sample_objects;
 mod sample_layers;
 mod sample_modifiers;

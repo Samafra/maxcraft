@@ -11,3 +11,5 @@ Release endpoint must be a real primary release in the initiating viewport. Inva
 Five new tests (four module tests and one synthetic workspace drag/commit/Undo/Redo/Escape test) cover single eligibility, lock, inverse-parent conversion, descendant preview, singular parent, immutable baseline, no-op and cancellation. Run cargo test -p maxcraft-ui --locked real_move; cargo test -p maxcraft-ui --locked viewport_move_gizmo; cargo test -p maxcraft-viewport --locked --test gizmo; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. No local Rust execution claimed. Validate actual trackpad interactions and regression of all selection regions.
 
 Next: 2.05.F.3 Rotate Gizmo after acceptance. Configurable brush size and previous parity/validation limitations stay pending.
+
+Accepted 140/140 at b7cea93651d1, including removal of the redundant closure borrow flagged by Clippy.

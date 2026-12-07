@@ -1683,8 +1683,13 @@ impl Workspace {
             && !self.real_selection.is_open() && !self.wheel_open && !self.docking.dragging()
             && !self.scene_adapter.state().selection_locked() && self.views[index].visual.visible(0);
         let (gizmo_preference,gizmo_size) = self.dialogs.customization().gizmo_preferences();
+        let gizmo_mode = match tools.mode_key() {
+            "Move" => Some(maxcraft_viewport::GizmoMode::Move),
+            "Rotate" => Some(maxcraft_viewport::GizmoMode::Rotate),
+            _ => None,
+        };
         let move_enabled = !samples && interactive && mode == Mode::None && !screen_mode
-            && tools.mode_key() == "Move" && gizmo_preference && self.views[index].selection.gizmo
+            && gizmo_mode.is_some() && gizmo_preference && self.views[index].selection.gizmo
             && !self.real_selection.is_open() && !self.wheel_open && !self.docking.dragging()
             && self.views[index].visual.visible(0);
         let response = ui.interact(rect, ui.id().with(("viewport", index)),
@@ -1772,7 +1777,7 @@ impl Workspace {
         let quiet = ui.input(|input| input.raw_scroll_delta == Vec2::ZERO && input.zoom_delta() == 1.0
             && !input.key_pressed(egui::Key::Escape));
         let selection_mode = crate::scene_selection::viewport_click_mode(modifiers);
-        // A Move handle owns a plain primary gesture before region picking.
+        // A transform handle owns a plain primary gesture before region picking.
         // Modified gestures keep their existing selection semantics.
         let plain = modifiers == egui::Modifiers::NONE;
         let move_camera = if move_enabled {
@@ -1782,7 +1787,7 @@ impl Workspace {
             crate::viewport_move::Target::from_scene(self.scene_adapter.state()).ok().flatten()
         } else { None };
         let move_gizmo = move_target.zip(move_camera).and_then(|(target,camera)| {
-            target.project(camera,crate::viewport_move::pixels(gizmo_size)).ok().flatten()
+            target.project(camera,gizmo_mode?,crate::viewport_move::pixels(gizmo_size)).ok().flatten()
         });
         let handle_at = |point: Pos2| {
             if !plain || !self.viewport_pick_allowed(index,rect,point,modifiers) { return None; }
@@ -1814,7 +1819,13 @@ impl Workspace {
         {
             if let (Some(target),Some(camera),Some(point),Some(handle)) = (move_target,move_camera,press,press_handle) {
                 if let Ok(Some(drag)) = crate::viewport_move::local(rect,point)
-                    .and_then(|start|crate::viewport_move::Drag::new(target,camera,handle,start))
+                    .and_then(|start| {
+                        if let Some(gizmo) = move_gizmo.as_ref().filter(|_|matches!(handle,maxcraft_viewport::GizmoHandle::Ring(_))) {
+                            crate::viewport_move::Drag::new_rotation(target,camera,handle,start,gizmo,crate::viewport_move::pixels(gizmo_size))
+                        } else {
+                            crate::viewport_move::Drag::new(target,camera,handle,start)
+                        }
+                    })
                 {
                     self.active_view = index;
                     self.viewport_fit_status = None;
@@ -1836,6 +1847,30 @@ impl Workspace {
             _ => None,
         }));
         if let Some(active) = self.real_move.as_mut().filter(|active|active.index == index) {
+            if active.drag.is_rotation() {
+                // Capture intermediate pointer events, not just the frame's
+                // final position. Ignore hover before the primary press and
+                // stop at the physical release, as for the region tools.
+                let samples_ok = ui.input(|input| {
+                    let first = input.events.iter().rposition(|event| matches!(event,
+                        egui::Event::PointerButton {button:egui::PointerButton::Primary,pressed:true,..}))
+                        .map_or(0,|i|i+1);
+                    for event in &input.events[first..] {
+                        match event {
+                            egui::Event::PointerMoved(point) => {
+                                if crate::viewport_move::local(rect,*point).and_then(|end|active.drag.sample_rotation(end)).is_err() {
+                                    return false;
+                                }
+                            }
+                            egui::Event::PointerButton {button:egui::PointerButton::Primary,pressed:false,..} => break,
+                            egui::Event::PointerGone => return false,
+                            _ => {}
+                        }
+                    }
+                    true
+                });
+                if !samples_ok { active.drag.invalidate(); }
+            }
             let end = release.or_else(||ui.input(|input| input.pointer.latest_pos()));
             if let Some(point) = end.filter(|&point|rect.contains(point)) {
                 if crate::viewport_move::local(rect,point).and_then(|end|active.drag.update(self.scene_adapter.state(),end)).is_err() {
@@ -1850,7 +1885,10 @@ impl Workspace {
             && self.real_move.as_ref().is_some_and(|active|active.index == index)
         {
             if let Some((id,transform)) = self.real_move.take().and_then(|active|active.drag.candidate()).filter(|_|release.is_some()) {
-                self.real_edit.commit_viewport_move(&mut self.scene_adapter,id,transform);
+                let mode = if gizmo_mode == Some(maxcraft_viewport::GizmoMode::Rotate) {
+                    crate::viewport_precision::TransformMode::Rotate
+                } else { crate::viewport_precision::TransformMode::Move };
+                self.real_edit.commit_viewport_transform(&mut self.scene_adapter,id,transform,mode);
             }
         }
         if self.real_move.as_ref().is_some_and(|active|active.index == index)
@@ -2045,15 +2083,17 @@ impl Workspace {
                 crate::real_viewport::paint(&painter, rect, locale, self.views[index],
                     &self.scene_adapter, grid_settings, &mut self.shaded_cache[index]);
             }
-            if let Some(camera) = move_camera {
+            if let (Some(camera),Some(mode)) = (move_camera,gizmo_mode) {
                 // All real views use the same detached candidate; the
                 // initiating slot alone highlights the captured handle.
                 let visible = preview.map_or(self.scene_adapter.state(),|(scene,_)|scene);
                 if let Some(gizmo) = crate::viewport_move::Target::from_scene(visible).ok().flatten()
-                    .and_then(|target|target.project(camera,crate::viewport_move::pixels(gizmo_size)).ok().flatten())
+                    .and_then(|target|target.project(camera,mode,crate::viewport_move::pixels(gizmo_size)).ok().flatten())
                 {
-                    let active = self.real_move.as_ref().filter(|active|active.index == index).map(|active|active.drag.handle);
-                    crate::viewport_move::paint(&painter,rect,&gizmo,active.or(hover_handle));
+                    let active = self.real_move.as_ref().filter(|active|active.index == index);
+                    let handle = active.map(|active|active.drag.handle).or(hover_handle);
+                    let angle = active.and_then(|active|active.drag.angle());
+                    crate::viewport_move::paint(&painter,rect,&gizmo,handle,angle);
                 }
             }
         } else {
@@ -3053,6 +3093,59 @@ mod tests {
         assert!(workspace.scene_adapter.state().is_selected(id));
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().selection_count(), 0);
+    }
+
+    #[test]
+    fn viewport_rotate_gizmo_accumulates_samples_and_commits_once() {
+        let ctx = egui::Context::default();
+        let mut workspace = Workspace::initial();
+        workspace.active_view = 0;
+        workspace.views[0] = ViewState::new(ViewKind::Top);
+        workspace.cube_visibility = CubeVisibility::Hidden;
+        workspace.toolbar.select_mode("Rotate");
+        let maxcraft_scene::SceneCommandOutcome::NodeCreated(id) = workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+            name:"Rotate box",transform:maxcraft_core::Transform::IDENTITY,
+            params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap() else { panic!("box"); };
+        workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::SelectNodes {
+            mode:maxcraft_scene::SelectionMode::Replace,ids:&[id],
+        }).unwrap();
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let c=rect.center();
+        // Integer offsets keep the four quarter-turn samples exactly symmetric.
+        let d=30.0;
+        let points=[c+Vec2::new(d,-d),c+Vec2::new(-d,-d),c+Vec2::new(-d,d),c+Vec2::new(d,d)];
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {
+                egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));
+            });
+        };
+        let button=|pos,pressed|egui::Event::PointerButton {
+            pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE,
+        };
+        render(&mut workspace,vec![]);
+        let baseline=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        render(&mut workspace,vec![egui::Event::PointerMoved(points[0]),button(points[0],true)]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(points[1])]);
+        assert_eq!(workspace.real_move.as_ref().unwrap().drag.handle,maxcraft_viewport::GizmoHandle::Ring(maxcraft_viewport::GizmoAxis::Z));
+        render(&mut workspace,[points[2],points[3],points[0],points[1]].into_iter().map(egui::Event::PointerMoved).collect());
+        let drag=&workspace.real_move.as_ref().unwrap().drag;
+        assert!((drag.angle().unwrap().to_degrees()-450.).abs()<1e-5);
+        let transform=drag.candidate().unwrap().1;
+        assert!(transform.rotation().rotate(maxcraft_core::Vec3::X).unwrap().distance(maxcraft_core::Vec3::Y).unwrap()<1e-8);
+        assert!(workspace.real_region_drag.is_none());
+        assert_eq!(workspace.scene_adapter.state(),&baseline);
+        assert_eq!(workspace.scene_adapter.revision(),revision);
+        render(&mut workspace,vec![button(points[1],false)]);
+        assert!(workspace.real_move.is_none());
+        assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),transform);
+        assert_eq!(workspace.scene_adapter.revision(),revision+1);
+        workspace.scene_adapter.undo();
+        assert_eq!(workspace.scene_adapter.state(),&baseline);
+        workspace.scene_adapter.redo();
+        assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),transform);
     }
 
     #[test]

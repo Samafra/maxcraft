@@ -242,8 +242,8 @@ impl EditUi {
     pub(crate) fn message(&self, locale: Locale) -> Option<String> { self.error.as_ref().map(|error| error.text(locale)) }
 
     /// One real viewport release uses the same history key and error
-    /// presentation as numeric Move. A stale or unchanged target is ignored.
-    pub(crate) fn commit_viewport_move(&mut self, scene: &mut SceneAdapter, id: NodeId, transform: Transform) {
+    /// presentation as the corresponding numeric transform. Reject stale or unchanged targets.
+    pub(crate) fn commit_viewport_transform(&mut self, scene: &mut SceneAdapter, id: NodeId, transform: Transform, mode: TransformMode) {
         self.error = None;
         let state = scene.state();
         if state.selection_count() != 1 || !state.is_selected(id) || !state.is_selectable(id).unwrap_or(false) {
@@ -252,7 +252,7 @@ impl EditUi {
         }
         let Some(node) = state.node(id) else { self.error = Some(EditError::Stale); return; };
         if transform == node.local_transform() { return; }
-        self.error = scene.execute_group(transform_key(TransformMode::Move), &[SceneCommand::SetNodeTransform {id,transform}])
+        self.error = scene.execute_group(transform_key(mode), &[SceneCommand::SetNodeTransform {id,transform}])
             .err().map(EditError::History);
     }
 
