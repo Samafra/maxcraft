@@ -124,7 +124,9 @@ impl SelectionPolygon {
     pub(crate) fn contains_shape(&self, points: &[Vec2]) -> bool {
         let mut normalized = [[0.0;2];3];
         for (target,&p) in normalized.iter_mut().zip(points) { *target = self.normalize(p); }
-        edges(&normalized[..points.len()]).all(|(a,b)| self.contains_segment(a,b))
+        // Bind the iterator so it is dropped before its borrowed array.
+        let mut boundary = edges(&normalized[..points.len()]);
+        boundary.all(|(a,b)| self.contains_segment(a,b))
     }
 
     pub(crate) fn intersects_shape(&self, points: &[Vec2]) -> bool {
