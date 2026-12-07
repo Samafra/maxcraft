@@ -169,6 +169,12 @@ impl SceneAdapter {
         result
     }
 
+    pub(crate) fn transform_selection_roots(&mut self,operations:&[(NodeId,maxcraft_scene::RootTransform)]) -> Result<bool,HistoryError<SceneError>> {
+        let result=self.history.transform_selection_roots(operations);
+        if matches!(result,Ok(true)) {self.revision=self.revision.wrapping_add(1);}
+        result
+    }
+
     pub fn undo(&mut self) -> Option<CommandKey> {
         let result = self.history.undo();
         if result.is_some() { self.revision = self.revision.wrapping_add(1); }

@@ -4,7 +4,7 @@ use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_core::{Bounds, Matrix4, NodeId, Quaternion, Transform, Vec2 as WorldVec2, Vec3};
 use crate::viewport_rotate::{Rotation,reduced_angle};
 use crate::viewport_scale::{ScaleDrag,ScaleSpec};
-use maxcraft_scene::{PivotEdit,SceneState};
+use maxcraft_scene::{PivotEdit,RootTransform,SceneState};
 use maxcraft_viewport::{axis_delta, plane_delta, project_gizmo, project_scale_feedback, GizmoAxis, GizmoFrame, GizmoHandle, GizmoMode, ProjectedGizmo, ViewProjection, ViewportError, ViewportResult};
 use maxcraft_theme as theme;
 
@@ -26,6 +26,10 @@ impl Target {
     pub(crate) fn from_scene(scene: &SceneState) -> ViewportResult<Option<Self>> {
         if scene.selection_count() != 1 { return Ok(None); }
         let Some(id) = scene.selected_nodes().next() else { return Ok(None); };
+        Self::from_id(scene,id)
+    }
+
+    fn from_id(scene:&SceneState,id:NodeId) -> ViewportResult<Option<Self>> {
         let node = scene.node(id).ok_or(ViewportError::CoordinateRange)?;
         if node.geometry().is_none() || !scene.is_selectable(id).map_err(|_| ViewportError::CoordinateRange)? {
             return Ok(None);
@@ -62,6 +66,42 @@ impl Target {
             id, original: Transform::IDENTITY, parent_inverse: Matrix4::IDENTITY,
             object_origin: pivot, frame: GizmoFrame::world(pivot), edit: None, multiple: true, individual_pivots: false,
         }))
+    }
+
+    /// Keep the established shared gizmo when the reference and center
+    /// coincide. Otherwise resolve every independent root, with no arbitrary
+    /// first-object frame. A shared Selection Center is still the bounds
+    /// midpoint; Local and Gimbal Rotate use each root's own pivot.
+    pub(crate) fn group(scene:&SceneState,mode:GizmoMode,edit:Option<PivotEdit>,
+        source:(usize,crate::viewport_reference::Settings,Option<NodeId>),
+        camera:(crate::viewport_controls::ViewKind,ViewProjection),center:usize) -> ViewportResult<Vec<Self>> {
+        let Some(base)=Self::for_mode(scene,mode)? else {return Ok(Vec::new());};
+        let base=base.with_edit(edit);
+        let shared=match base.with_reference(scene,mode,source,camera)? {
+            Some(target)=>target.with_center(scene,mode,center,source)?,
+            None=>None,
+        };
+        if let Some(target)=shared {return Ok(vec![target]);}
+        let reference=if source.1.use_pivot {7} else {source.0};
+        if !base.multiple || edit.is_some() || !matches!(reference,3..=5) {
+            return Ok(Vec::new());
+        }
+        let mut targets=Vec::new();
+        for id in scene.selected_transform_roots().map_err(|_|ViewportError::CoordinateRange)? {
+            let Some(target)=Self::from_id(scene,id)? else {return Ok(Vec::new());};
+            let Some(mut target)=target.with_reference(scene,mode,source,camera)? else {return Ok(Vec::new());};
+            let individual=mode==GizmoMode::Move || reference==4 || (reference==5 && mode==GizmoMode::Rotate) || center==0;
+            let pivot=if individual {target.object_origin}
+                else if center==1 {base.object_origin}
+                else {
+                    let Some(pivot)=crate::real_center::resolve(scene,id,mode,center,source)? else {return Ok(Vec::new());};
+                    pivot
+                };
+            target.frame=target.frame.with_pivot(pivot);
+            target.individual_pivots=individual;
+            targets.push(target);
+        }
+        Ok(targets)
     }
 
     /// Direct surface dragging may start on any eligible selected member,
@@ -264,6 +304,55 @@ impl Target {
     }
 }
 
+/// Project each available gizmo; intersect mathematical scale compatibility
+/// across the entire group, not just roots visible in this camera.
+pub(crate) fn project_group(targets:&[Target],scene:&SceneState,view:ViewProjection,mode:GizmoMode,
+    pixels:f64,squash:bool,factors:[f64;3]) -> Vec<(Target,ProjectedGizmo)> {
+    // Precompute the intersection once instead of repeating it for
+    // every projected root. Offscreen roots participate equally.
+    let compatible=if targets.len()>1 && mode==GizmoMode::Scale {
+        let handles=[
+            GizmoHandle::Axis(GizmoAxis::X),GizmoHandle::Axis(GizmoAxis::Y),GizmoHandle::Axis(GizmoAxis::Z),
+            GizmoHandle::Plane(maxcraft_viewport::GizmoPlane::XY),
+            GizmoHandle::Plane(maxcraft_viewport::GizmoPlane::XZ),
+            GizmoHandle::Plane(maxcraft_viewport::GizmoPlane::YZ),GizmoHandle::Uniform,
+        ];
+        Some(handles.into_iter().filter(|&handle|targets.iter().all(|member| {
+            !member.original.scale().to_array().contains(&0.0)
+                && member.scale_basis().ok().and_then(|basis|ScaleSpec::new(handle,squash,basis).ok().flatten()).is_some()
+        })).collect::<Vec<_>>())
+    } else {None};
+    let mut result=Vec::new();
+    for &target in targets {
+        let projected=if mode==GizmoMode::Scale {
+            target.project_scale_for_scene(scene,view,pixels,squash,factors)
+                .ok().flatten().or_else(||target.project_scale_for_scene(scene,view,pixels,squash,[1.;3]).ok().flatten())
+        } else {target.project(view,mode,pixels).ok().flatten()};
+        let Some(mut gizmo)=projected else {continue;};
+        if let Some(compatible)=&compatible {
+            gizmo.retain_handles(|handle|compatible.contains(&handle));
+            if gizmo.uniform_center().is_none() && gizmo.segments().is_empty() && gizmo.planes().is_empty() {continue;}
+        }
+        result.push((target,gizmo));
+    }
+    result
+}
+
+/// Nearest projected handle wins; sorted root order breaks exact ties.
+pub(crate) fn group_hit(gizmos:&[(Target,ProjectedGizmo)],point:WorldVec2,tolerance:f64) -> Option<(NodeId,GizmoHandle)> {
+    gizmos.iter().filter_map(|(target,gizmo)|gizmo.hit_test(point,tolerance).ok().flatten()
+        .map(|hit|(target.id,hit))).min_by(|(a,x),(b,y)|x.distance.total_cmp(&y.distance).then_with(||a.cmp(b)))
+        .map(|(id,hit)|(id,hit.handle))
+}
+
+/// Resolve a selected descendant's direct surface gesture to its root.
+pub(crate) fn group_surface(gizmos:&[(Target,ProjectedGizmo)],scene:&SceneState,id:NodeId,handle:GizmoHandle) -> Option<(NodeId,GizmoHandle)> {
+    if !scene.is_selected(id) || !scene.is_selectable(id).unwrap_or(false) {return None;}
+    let ancestors=scene.ancestors(id).ok()?;
+    gizmos.iter().find(|(target,gizmo)|(target.accepts_hit(scene,id) || ancestors.contains(&target.id))
+        && crate::viewport_constraints::available(gizmo,handle)).map(|(target,_)|(target.id,handle))
+}
+
 pub(crate) fn pixels(size: i32) -> f64 {
     f64::from(theme::GIZMO_PREVIEW_LENGTH) * (f64::from(size)/100.0).clamp(0.25,2.0)
 }
@@ -300,12 +389,14 @@ pub(crate) struct Drag {
     valid: bool,
     rotation: Option<Rotation>,
     scale: Option<ScaleDrag>,
+    root_targets: Vec<Target>,
+    root_operations: Vec<(NodeId,RootTransform)>,
 }
 
 impl Drag {
     pub(crate) fn new(target: Target,view: ViewProjection,handle: GizmoHandle,start: WorldVec2) -> ViewportResult<Option<Self>> {
         if (target.multiple && target.edit.is_some()) || target.edit == Some(PivotEdit::HierarchyOnly) || delta(view,target,handle,start,start)?.is_none() { return Ok(None); }
-        Ok(Some(Self { target,view,start,handle,preview:None,valid:true,rotation:None,scale:None }))
+        Ok(Some(Self { target,view,start,handle,preview:None,valid:true,rotation:None,scale:None,root_targets:Vec::new(),root_operations:Vec::new() }))
     }
 
     pub(crate) fn new_rotation(target: Target,view: ViewProjection,handle: GizmoHandle,start: WorldVec2,
@@ -313,7 +404,7 @@ impl Drag {
         let GizmoHandle::Ring(axis) = handle else { return Ok(None); };
         if (target.multiple && target.edit.is_some()) || !target.rotation_supported()? { return Ok(None); }
         let Some(rotation) = Rotation::new(view,target.frame,axis,start,gizmo,pixels)? else { return Ok(None); };
-        Ok(Some(Self {target,view,start,handle,preview:None,valid:true,rotation:Some(rotation),scale:None}))
+        Ok(Some(Self {target,view,start,handle,preview:None,valid:true,rotation:Some(rotation),scale:None,root_targets:Vec::new(),root_operations:Vec::new()}))
     }
 
     pub(crate) fn new_scale(target:Target,view:ViewProjection,handle:GizmoHandle,start:WorldVec2,
@@ -326,7 +417,84 @@ impl Drag {
         } else {target.scale_basis()?};
         let Some(spec)=ScaleSpec::new(handle,squash,basis)? else {return Ok(None);};
         let Some(scale)=ScaleDrag::new(spec,handle,view,target.frame,start,gizmo,pixels)? else {return Ok(None);};
-        Ok(Some(Self {target,view,start,handle,preview:None,valid:true,rotation:None,scale:Some(scale)}))
+        Ok(Some(Self {target,view,start,handle,preview:None,valid:true,rotation:None,scale:Some(scale),root_targets:Vec::new(),root_operations:Vec::new()}))
+    }
+
+    /// Keep all independent root frames from the physical press. The
+    /// initiating gizmo solves one scalar angle, scale or local displacement.
+    pub(crate) fn with_group(mut self,targets:Vec<Target>) -> Self {
+        if targets.len()>1 {self.root_targets=targets;}
+        self
+    }
+
+    pub(crate) fn target_id(&self) -> NodeId {self.target.id}
+
+    pub(crate) fn group_targets(&self,visible:&SceneState,mode:GizmoMode) -> Vec<Target> {
+        self.root_targets.iter().copied().map(|mut target| {
+            if mode==GizmoMode::Move {
+                let pivot=visible.world_matrix(target.id).and_then(|m|m.transform_point(Vec3::ZERO).map_err(maxcraft_scene::SceneError::Math));
+                target.frame=target.frame.with_pivot(pivot.unwrap_or(target.frame.pivot()));
+            }
+            target
+        }).collect()
+    }
+
+    pub(crate) fn root_operations(&self) -> Option<&[(NodeId,RootTransform)]> {
+        self.preview()?;
+        (!self.root_operations.is_empty()).then_some(self.root_operations.as_slice())
+    }
+
+    fn update_group(&mut self,scene:&SceneState,end:WorldVec2) -> ViewportResult<()> {
+        self.root_operations.clear();
+        // Keep a cache token for the exact initiating gesture. Root frames
+        // are frozen and the workspace clears caches at gesture capture.
+        let (key,operations)=if let Some(scale)=&mut self.scale {
+            if scale.sample(end)?.is_none() {self.preview=None;return Ok(());}
+            let factors=scale.factors().ok_or(ViewportError::CoordinateRange)?;
+            let ops=self.root_targets.iter().map(|t|(t.id,RootTransform::Scale {
+                axes:GizmoAxis::ALL.map(|axis|t.frame.axis(axis)),factors,
+                center:(!t.individual_pivots).then_some(t.frame.pivot()),
+            })).collect::<Vec<_>>();
+            (Transform::new(Vec3::ZERO,Quaternion::IDENTITY,Vec3::from_array(factors)?),ops)
+        } else if let Some(rotation)=&mut self.rotation {
+            let Some(angle)=rotation.sample(end)? else {self.preview=None;return Ok(());};
+            let angle=reduced_angle(angle);
+            let GizmoHandle::Ring(axis)=self.handle else {return Err(ViewportError::CoordinateRange);};
+            let ops=self.root_targets.iter().map(|t|(t.id,RootTransform::Rotate {
+                axis:t.frame.axis(axis),radians:angle,center:(!t.individual_pivots).then_some(t.frame.pivot()),
+            })).collect::<Vec<_>>();
+            (Transform::new(Vec3::new(angle,0.,0.)?,Quaternion::IDENTITY,Vec3::ONE),ops)
+        } else {
+            let Some(world)=delta(self.view,self.target,self.handle,self.start,end)? else {self.preview=None;return Ok(());};
+            // Project only onto the captured labeled axis/plane, keeping
+            // inactive components exactly zero even under roundoff.
+            let mut values=[0.;3];
+            for (i,axis) in GizmoAxis::ALL.into_iter().enumerate() {
+                let active=match self.handle {
+                    GizmoHandle::Axis(a)=>a==axis,
+                    GizmoHandle::Plane(plane)=>plane.axes().contains(&axis),
+                    _=>false,
+                };
+                if active {values[i]=world.dot(self.target.frame.axis(axis))?;}
+            }
+            let components=Vec3::from_array(values)?;
+            let mut ops=Vec::with_capacity(self.root_targets.len());
+            for target in &self.root_targets {
+                let mut displacement=Vec3::ZERO;
+                for (axis,component) in GizmoAxis::ALL.into_iter().zip(components.to_array()) {
+                    displacement=displacement.try_add(target.frame.axis(axis).try_scale(component)?)?;
+                }
+                ops.push((target.id,RootTransform::Move {displacement}));
+            }
+            (Transform::new(components,Quaternion::IDENTITY,Vec3::ONE),ops)
+        };
+        if self.preview.as_ref().is_none_or(|(previous,_)|*previous!=key) {
+            let (state,changes)=scene.preview_root_transforms(&operations).map_err(|_|ViewportError::CoordinateRange)?;
+            self.preview=if changes.is_empty() {None} else {Some((key,state))};
+        }
+        self.root_operations=operations;
+        self.valid=true;
+        Ok(())
     }
 
     pub(crate) fn scale_factors(&self) -> Option<[f64;3]> {
@@ -353,6 +521,7 @@ impl Drag {
 
     pub(crate) fn update(&mut self, scene: &SceneState, end: WorldVec2) -> ViewportResult<()> {
         self.valid = false;
+        if !self.root_targets.is_empty() {return self.update_group(scene,end);}
         if self.target.multiple {
             if let Some(scale) = &mut self.scale {
                 if scale.sample(end)?.is_none() {self.preview=None;return Ok(());}
@@ -450,7 +619,7 @@ impl Drag {
     /// The caller checks the document revision before using this command.
     /// No-op or invalid final endpoints never create a history record.
     pub(crate) fn candidate(&self) -> Option<(NodeId,Transform)> {
-        if self.target.multiple { return None; }
+        if self.target.multiple || !self.root_targets.is_empty() { return None; }
         self.preview().map(|(_,key)|key)
     }
 
@@ -482,6 +651,7 @@ impl Drag {
     pub(crate) fn invalidate(&mut self) {
         self.valid = false;
         self.preview = None;
+        self.root_operations.clear();
         if let Some(rotation) = &mut self.rotation { rotation.invalidate(); }
         if let Some(scale) = &mut self.scale { scale.invalidate(); }
     }
@@ -1050,6 +1220,179 @@ mod tests {
     }
 
     #[test]
+    fn heterogeneous_local_move_uses_captured_gizmo_and_independent_axes() {
+        let mut scene=SceneAdapter::initial();
+        let a=create(&mut scene,"A",Transform::new(v(-2.,0.,0.),Quaternion::IDENTITY,Vec3::ONE));
+        let b=create(&mut scene,"B",Transform::new(v(2.,0.,0.),Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap(),Vec3::ONE));
+        select(&mut scene,&[a,b]);
+        scene.execute(SceneCommand::SetSelectionLocked {locked:true}).unwrap();
+        let before=scene.state().clone();
+        let source=(4,Default::default(),None);
+        let camera=(crate::viewport_controls::ViewKind::Top,view());
+        let targets=Target::group(&before,GizmoMode::Move,None,source,camera,0).unwrap();
+        assert_eq!(targets.len(),2);
+        let gizmos=project_group(&targets,&before,view(),GizmoMode::Move,40.,false,[1.;3]);
+        assert_eq!(gizmos.len(),2);
+        let handle=GizmoHandle::Axis(GizmoAxis::X);
+        let start=p(380.,170.);
+        assert_eq!(group_hit(&gizmos,start,3.),Some((b,handle)));
+        let mut drag=Drag::new(targets[1],view(),handle,start).unwrap().unwrap().with_group(targets);
+        drag.update(&before,p(380.,130.)).unwrap();
+        let ops=drag.root_operations().unwrap();
+        for ((id,op),(expected,direction)) in ops.iter().zip([(a,Vec3::X),(b,Vec3::Y)]) {
+            assert_eq!(*id,expected);
+            let RootTransform::Move {displacement}=op else {panic!("move");};
+            assert!(displacement.distance(direction).unwrap()<1e-8);
+        }
+        let preview=drag.preview().unwrap().0.clone();
+        assert_eq!(scene.state(),&before);
+        assert!(drag.candidate().is_none() && drag.selection_displacement().is_none());
+        let display=drag.group_targets(&preview,GizmoMode::Move);
+        assert!(display[0].frame.pivot().distance(v(-1.,0.,0.)).unwrap()<1e-8);
+        assert!(display[1].frame.pivot().distance(v(2.,1.,0.)).unwrap()<1e-8);
+        let revision=scene.revision();
+        assert!(scene.transform_selection_roots(ops).unwrap());
+        assert_eq!(scene.revision(),revision+1);
+        assert_eq!(scene.state(),&preview);
+        scene.undo();
+        assert_eq!(scene.state(),&before);
+        scene.redo();
+        assert_eq!(scene.state(),&preview);
+        drag.invalidate();
+        assert!(drag.root_operations().is_none());
+    }
+
+    #[test]
+    fn heterogeneous_local_rotate_freezes_each_axis_and_pivot() {
+        let mut scene=SceneAdapter::initial();
+        let q=Quaternion::from_axis_angle(Vec3::X,std::f64::consts::FRAC_PI_2).unwrap();
+        let a=create(&mut scene,"A",Transform::new(v(-2.,0.,0.),Quaternion::IDENTITY,Vec3::ONE));
+        let b=create(&mut scene,"B",Transform::new(v(2.,0.,0.),q,Vec3::ONE));
+        select(&mut scene,&[a,b]);
+        let before=scene.state().clone();
+        let targets=Target::group(&before,GizmoMode::Rotate,None,(4,Default::default(),None),
+            (crate::viewport_controls::ViewKind::Top,view()),2).unwrap();
+        assert_eq!(targets.len(),2);
+        assert!(targets.iter().all(|t|t.individual_pivots));
+        let gizmos=project_group(&targets,&before,view(),GizmoMode::Rotate,40.,false,[1.;3]);
+        let mut drag=Drag::new_rotation(targets[0],view(),GizmoHandle::Ring(GizmoAxis::Z),p(260.,200.),&gizmos[0].1,40.).unwrap().unwrap().with_group(targets.clone());
+        drag.update(&before,p(220.,160.)).unwrap();
+        let ops=drag.root_operations().unwrap();
+        let preview=drag.preview().unwrap().0;
+        for (i,(id,op)) in ops.iter().enumerate() {
+            let RootTransform::Rotate {axis,radians,center}=op else {panic!("rotate");};
+            assert_eq!(*center,None);
+            assert!(axis.distance(targets[i].frame.axis(GizmoAxis::Z)).unwrap()<1e-8);
+            assert!((radians.abs()-std::f64::consts::FRAC_PI_2).abs()<1e-8);
+            let old=before.node(*id).unwrap().local_transform();
+            let next=preview.node(*id).unwrap().local_transform();
+            assert_eq!(old.translation(),next.translation());
+            assert_eq!(old.scale(),next.scale());
+        }
+        assert!(targets[1].frame.axis(GizmoAxis::Z).distance(v(0.,-1.,0.)).unwrap()<1e-8);
+        assert_eq!(drag.group_targets(preview,GizmoMode::Rotate),targets);
+        assert!(drag.selection_rotation().is_none() && drag.candidate().is_none());
+        assert_eq!(scene.state().node(a),before.node(a));
+        assert_eq!(scene.state().node(b),before.node(b));
+    }
+
+    #[test]
+    fn heterogeneous_local_scale_and_squash_preserve_root_centers() {
+        let mut scene=SceneAdapter::initial();
+        let q=Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap();
+        let a=create(&mut scene,"A",Transform::new(v(-2.,0.,0.),Quaternion::IDENTITY,Vec3::ONE));
+        let b=create(&mut scene,"B",Transform::new(v(2.,0.,0.),q,Vec3::ONE));
+        select(&mut scene,&[a,b]);
+        let before=scene.state().clone();
+        let targets=Target::group(&before,GizmoMode::Scale,None,(4,Default::default(),None),
+            (crate::viewport_controls::ViewKind::Top,view()),1).unwrap();
+        let handle=GizmoHandle::Axis(GizmoAxis::X);
+        for squash in [false,true] {
+            let gizmos=project_group(&targets,&before,view(),GizmoMode::Scale,40.,squash,[1.;3]);
+            assert_eq!(gizmos.len(),2);
+            assert!(gizmos.iter().all(|(_,g)|crate::viewport_constraints::available(g,handle)));
+            let mut drag=Drag::new_scale(targets[0],view(),handle,p(250.,200.),&gizmos[0].1,40.,squash).unwrap().unwrap().with_group(targets.clone());
+            drag.update(&before,p(280.,200.)).unwrap();
+            let factors=drag.scale_factors().unwrap();
+            assert!((factors[0]-2.).abs()<1e-8);
+            if squash {assert!((factors.iter().product::<f64>()-1.).abs()<1e-8);}
+            let preview=drag.preview().unwrap().0;
+            for id in [a,b] {
+                let old=before.node(id).unwrap().local_transform();
+                let next=preview.node(id).unwrap().local_transform();
+                assert_eq!(old.translation(),next.translation());
+                assert_eq!(old.rotation(),next.rotation());
+                assert!(next.scale().distance(Vec3::from_array(factors).unwrap()).unwrap()<1e-8);
+            }
+            assert!(drag.root_operations().is_some() && drag.selection_scale().is_none());
+            drag.update(&before,p(250.,200.)).unwrap();
+            assert!(drag.root_operations().is_none());
+        }
+    }
+
+    #[test]
+    fn heterogeneous_parent_coordinate_origins_and_descendant_routing() {
+        let mut scene=SceneAdapter::initial();
+        let p1=create(&mut scene,"Parent A",Transform::new(v(-2.,0.,0.),Quaternion::IDENTITY,Vec3::ONE));
+        let p2=create(&mut scene,"Parent B",Transform::new(v(2.,0.,0.),Quaternion::IDENTITY,Vec3::ONE));
+        let a=create(&mut scene,"A",Transform::IDENTITY);
+        let b=create(&mut scene,"B",Transform::IDENTITY);
+        let child=create(&mut scene,"Child",Transform::IDENTITY);
+        scene.execute(SceneCommand::SetParent {id:a,parent:Some(p1)}).unwrap();
+        scene.execute(SceneCommand::SetParent {id:b,parent:Some(p2)}).unwrap();
+        scene.execute(SceneCommand::SetParent {id:child,parent:Some(a)}).unwrap();
+        select(&mut scene,&[a,b,child]);
+        let state=scene.state();
+        let targets=Target::group(state,GizmoMode::Scale,None,(3,Default::default(),None),
+            (crate::viewport_controls::ViewKind::Top,view()),2).unwrap();
+        assert_eq!(targets.len(),2);
+        assert_eq!(targets[0].id,a);
+        assert_eq!(targets[1].id,b);
+        assert_eq!(targets[0].frame.pivot(),v(-2.,0.,0.));
+        assert_eq!(targets[1].frame.pivot(),v(2.,0.,0.));
+        assert!(!targets[0].individual_pivots && !targets[1].individual_pivots);
+        let gizmos=project_group(&targets,state,view(),GizmoMode::Scale,40.,false,[1.;3]);
+        let handle=GizmoHandle::Axis(GizmoAxis::X);
+        assert_eq!(group_surface(&gizmos,state,child,handle),Some((a,handle)));
+        assert_eq!(group_surface(&gizmos,state,p1,handle),None);
+        let mut drag=Drag::new_scale(targets[0],view(),GizmoHandle::Uniform,p(220.,200.),&gizmos[0].1,40.,false).unwrap().unwrap().with_group(targets);
+        drag.update(state,p(220.,160.)).unwrap();
+        let ops=drag.root_operations().unwrap();
+        for ((id,op),(expected,center)) in ops.iter().zip([(a,v(-2.,0.,0.)),(b,v(2.,0.,0.))]) {
+            assert_eq!(*id,expected);
+            let RootTransform::Scale {center:actual,..}=op else {panic!("scale");};
+            assert_eq!(*actual,Some(center));
+        }
+        assert_eq!(drag.preview().unwrap().0.node(child),state.node(child));
+    }
+
+    #[test]
+    fn heterogeneous_gimbal_axes_and_scale_handle_intersection() {
+        let mut scene=SceneAdapter::initial();
+        let parent=create(&mut scene,"P",Transform::new(Vec3::ZERO,
+            Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap(),Vec3::ONE));
+        let a=create(&mut scene,"A",Transform::new(v(-2.,0.,0.),Quaternion::IDENTITY,Vec3::ONE));
+        let b=create(&mut scene,"B",Transform::new(v(2.,0.,0.),Quaternion::from_axis_angle(Vec3::Y,std::f64::consts::FRAC_PI_4).unwrap(),Vec3::ONE));
+        scene.execute(SceneCommand::SetParent {id:b,parent:Some(parent)}).unwrap();
+        select(&mut scene,&[a,b]);
+        let camera=(crate::viewport_controls::ViewKind::Top,view());
+        let targets=Target::group(scene.state(),GizmoMode::Rotate,None,(5,Default::default(),None),camera,1).unwrap();
+        assert_eq!(targets.len(),2);
+        assert!(targets.iter().all(|t|t.individual_pivots));
+        assert!((targets[1].frame.axis(GizmoAxis::X).dot(targets[1].frame.axis(GizmoAxis::Z)).unwrap().abs()-0.5_f64.sqrt()).abs()<1e-8);
+        let targets=Target::group(scene.state(),GizmoMode::Scale,None,(5,Default::default(),None),camera,0).unwrap();
+        let gizmos=project_group(&targets,scene.state(),view(),GizmoMode::Scale,40.,false,[1.;3]);
+        assert!(!gizmos.is_empty());
+        for (_,g) in gizmos {
+            assert!(g.uniform_center().is_some());
+            assert!(!crate::viewport_constraints::available(&g,GizmoHandle::Axis(GizmoAxis::X)));
+        }
+        let settings=crate::viewport_reference::Settings::decode("0,0,1,0,50,50,0,10,50,50,0,10,50,50,0").unwrap();
+        assert_eq!(Target::group(scene.state(),GizmoMode::Move,None,(4,settings,None),camera,0).unwrap().len(),1);
+        assert!(Target::group(scene.state(),GizmoMode::Move,Some(PivotEdit::PivotOnly),(4,Default::default(),None),camera,0).unwrap().is_empty());
+    }
+
+    #[test]
     fn multi_reference_local_equal_axes_and_individual_centers() {
         let mut scene=SceneAdapter::initial();
         let q=Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap();
@@ -1160,7 +1503,7 @@ mod tests {
     }
 
     #[test]
-    fn multi_reference_mixed_axes_rejected_and_working_override_preserved() {
+    fn multi_reference_shared_resolver_rejects_mixed_axes_and_working_override_preserved() {
         let mut scene=SceneAdapter::initial();
         let q=Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap();
         let p=create(&mut scene,"Parent",Transform::new(Vec3::ZERO,q,Vec3::ONE));
@@ -1173,6 +1516,7 @@ mod tests {
             let target=Target::for_mode(scene.state(),mode).unwrap().unwrap();
             for index in [3,4,5] {
                 assert!(target.with_reference(scene.state(),mode,(index,Default::default(),None),camera).unwrap().is_none());
+                assert_eq!(Target::group(scene.state(),mode,None,(index,Default::default(),None),camera,0).unwrap().len(),2);
             }
             assert!(target.with_reference(scene.state(),mode,(2,Default::default(),None),camera).unwrap().is_some());
             let settings=crate::viewport_reference::Settings::decode("0,0,1,0,50,50,0,10,50,50,0,10,50,50,0").unwrap();

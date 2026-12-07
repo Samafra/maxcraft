@@ -1878,29 +1878,21 @@ impl Workspace {
         let move_camera = if move_enabled {
             crate::real_viewport::viewport_size(rect).and_then(|size| crate::real_viewport::camera_for(self.views[index],size)).ok()
         } else { None };
-        let move_target = if move_enabled {
-            move_camera.zip(gizmo_mode).and_then(|(camera,mode)| {
-                let scene=self.scene_adapter.state();
-                crate::viewport_move::Target::for_mode(scene,mode).ok().flatten()
-                    .map(|target|target.with_edit(pivot_edit))
-                    .and_then(|target|target.with_reference(scene,mode,reference_source,(self.views[index].kind,camera)).ok().flatten())
-                    .and_then(|target|target.with_center(scene,mode,tools.center,reference_source).ok().flatten())
+        let move_targets = if move_enabled {
+            move_camera.zip(gizmo_mode).map_or_else(Vec::new,|(camera,mode)| {
+                crate::viewport_move::Target::group(self.scene_adapter.state(),mode,pivot_edit,reference_source,
+                    (self.views[index].kind,camera),tools.center).unwrap_or_default()
             })
-        } else { None };
+        } else {Vec::new()};
         let squash = tools.scale == 2;
         let pixels = crate::viewport_move::pixels(gizmo_size);
-        let move_gizmo = move_target.zip(move_camera).and_then(|(target,camera)| {
-            let mode = gizmo_mode?;
-            if mode == maxcraft_viewport::GizmoMode::Scale {
-                target.project_scale_for_scene(self.scene_adapter.state(),camera,pixels,squash,[1.0;3]).ok().flatten()
-            } else {
-                target.project(camera,mode,pixels).ok().flatten()
-            }
+        let move_gizmos = move_camera.zip(gizmo_mode).map_or_else(Vec::new,|(camera,mode)| {
+            crate::viewport_move::project_group(&move_targets,self.scene_adapter.state(),camera,mode,pixels,squash,[1.;3])
         });
         let handle_at = |point: Pos2| {
             if !plain || !self.viewport_pick_allowed(index,rect,point,modifiers) { return None; }
             let local = crate::viewport_move::local(rect,point).ok()?;
-            move_gizmo.as_ref()?.hit_test(local,f64::from(theme::GIZMO_PREVIEW_HIT)).ok().flatten().map(|hit|hit.handle)
+            crate::viewport_move::group_hit(&move_gizmos,local,f64::from(theme::GIZMO_PREVIEW_HIT))
         };
         let hover_handle = if response.hovered() {
             ui.input(|input| input.pointer.hover_pos()).and_then(handle_at)
@@ -1920,13 +1912,10 @@ impl Workspace {
         {
             press.and_then(|point| {
                 if !self.viewport_pick_allowed(index,rect,point,modifiers) {return None;}
-                let target=move_target?;
                 let handle=crate::viewport_constraints::handle(constraint,gizmo_mode?)?;
-                let gizmo=move_gizmo.as_ref()?;
-                if !crate::viewport_constraints::available(gizmo,handle) {return None;}
                 let hit=crate::real_viewport::pick_transform_surface(self.scene_adapter.state(),self.views[index],rect,point).ok()?;
                 match hit {
-                    crate::real_viewport::PointPick::Hit(id) if target.accepts_hit(self.scene_adapter.state(),id) => Some(handle),
+                    crate::real_viewport::PointPick::Hit(id) => crate::viewport_move::group_surface(&move_gizmos,self.scene_adapter.state(),id,handle),
                     _ => None,
                 }
             })
@@ -1960,13 +1949,15 @@ impl Workspace {
         if move_enabled && quiet && plain && !pointer_lost && self.real_move.is_none()
             && response.drag_started_by(egui::PointerButton::Primary)
         {
-            if let (Some(target),Some(camera),Some(point),Some(handle)) = (move_target,move_camera,press,press_handle) {
+            let captured=press_handle.and_then(|(id,handle)|move_gizmos.iter().find(|(target,_)|target.id==id)
+                .map(|(target,gizmo)|(*target,gizmo,handle)));
+            if let (Some(camera),Some(point),Some((target,gizmo,handle))) = (move_camera,press,captured) {
                 if let Ok(Some(drag)) = crate::viewport_move::local(rect,point)
                     .and_then(|start| {
-                        match (gizmo_mode,move_gizmo.as_ref()) {
-                            (Some(maxcraft_viewport::GizmoMode::Rotate),Some(gizmo)) =>
+                        match gizmo_mode {
+                            Some(maxcraft_viewport::GizmoMode::Rotate) =>
                                 crate::viewport_move::Drag::new_rotation(target,camera,handle,start,gizmo,pixels),
-                            (Some(maxcraft_viewport::GizmoMode::Scale),Some(gizmo)) =>
+                            Some(maxcraft_viewport::GizmoMode::Scale) =>
                                 crate::viewport_move::Drag::new_scale(target,camera,handle,start,gizmo,pixels,squash),
                             _ => crate::viewport_move::Drag::new(target,camera,handle,start),
                         }
@@ -1987,12 +1978,12 @@ impl Workspace {
                     for cache in &mut self.shaded_cache { cache.clear(); }
                     self.real_move = Some(RealMove {
                         index,rect,view:self.views[index],revision:self.scene_adapter.revision(),tools,size:gizmo_size,
-                        reference:reference_settings,picked:self.picked_reference,drag,
+                        reference:reference_settings,picked:self.picked_reference,drag:drag.with_group(move_targets),
                     });
                 }
             }
         }
-        if let Some(handle)=gizmo_press.filter(|_|quiet && plain && self.real_move.is_none()
+        if let Some((_,handle))=gizmo_press.filter(|_|quiet && plain && self.real_move.is_none()
             && response.clicked_by(egui::PointerButton::Primary))
         {
             self.active_view=index;
@@ -2043,7 +2034,9 @@ impl Workspace {
             && self.real_move.as_ref().is_some_and(|active|active.index == index)
         {
             if let Some(active) = self.real_move.take().filter(|_|release.is_some()) {
-                if let Some(displacement) = active.drag.selection_displacement() {
+                if let Some(operations)=active.drag.root_operations() {
+                    self.real_edit.commit_viewport_root_transforms(&mut self.scene_adapter,operations);
+                } else if let Some(displacement) = active.drag.selection_displacement() {
                     self.real_edit.commit_viewport_selection_move(&mut self.scene_adapter,displacement);
                 } else if let Some((axis,radians,center)) = active.drag.selection_rotation() {
                     self.real_edit.commit_viewport_selection_rotate(&mut self.scene_adapter,axis,radians,center);
@@ -2255,33 +2248,26 @@ impl Workspace {
                 // All real views use the same detached candidate; the
                 // initiating slot alone highlights the captured handle.
                 let visible = preview.map_or(self.scene_adapter.state(),|(scene,_)|scene);
-                if let Some(gizmo) = crate::viewport_move::Target::for_mode(visible,mode).ok().flatten()
-                    .map(|target|target.with_edit(pivot_edit))
-                    .and_then(|target| {
-                        // A captured frame must not rotate with the object
-                        // during a Local/Gimbal gesture. Re-resolve on release.
-                        if let Some(active)=self.real_move.as_ref() {
-                            Some(target.with_frozen_frame(active.drag.frame(),mode))
-                        } else {
-                            target.with_reference(visible,mode,reference_source,(kind,camera)).ok().flatten()
-                                .and_then(|target|target.with_center(visible,mode,tools.center,reference_source).ok().flatten())
-                        }
-                    })
-                    .and_then(|target| {
-                        if mode == maxcraft_viewport::GizmoMode::Scale {
-                            let factors=self.real_move.as_ref().and_then(|active|active.drag.scale_factors()).unwrap_or([1.0;3]);
-                            target.project_scale_for_scene(self.scene_adapter.state(),camera,pixels,squash,factors).ok().flatten()
-                                .or_else(||target.project_scale_for_scene(self.scene_adapter.state(),camera,pixels,squash,[1.0;3]).ok().flatten())
-                        } else {
-                            target.project(camera,mode,pixels).ok().flatten()
-                        }
-                    })
-                {
-                    let active = self.real_move.as_ref().filter(|active|active.index == index);
-                    let handle = active.map(|active|active.drag.handle).or(hover_handle)
+                let targets=if let Some(active)=self.real_move.as_ref() {
+                    let group=active.drag.group_targets(visible,mode);
+                    if group.is_empty() {
+                        crate::viewport_move::Target::for_mode(visible,mode).ok().flatten()
+                            .map(|target|target.with_edit(pivot_edit).with_frozen_frame(active.drag.frame(),mode))
+                            .into_iter().collect()
+                    } else {group}
+                } else {
+                    crate::viewport_move::Target::group(visible,mode,pivot_edit,reference_source,(kind,camera),tools.center)
+                        .unwrap_or_default()
+                };
+                let factors=self.real_move.as_ref().and_then(|active|active.drag.scale_factors()).unwrap_or([1.;3]);
+                let gizmos=crate::viewport_move::project_group(&targets,self.scene_adapter.state(),camera,mode,pixels,squash,factors);
+                for (target,gizmo) in gizmos {
+                    let active=self.real_move.as_ref().filter(|active|active.index==index && active.drag.target_id()==target.id);
+                    let hover=hover_handle.filter(|(id,_)|*id==target.id).map(|(_,handle)|handle);
+                    let handle=active.map(|active|active.drag.handle).or(hover)
                         .or_else(||crate::viewport_constraints::handle(self.views[index].selection.axis,mode));
-                    let angle = active.and_then(|active|active.drag.angle());
-                    let scale = active.and_then(|active|active.drag.scale_factors());
+                    let angle=active.and_then(|active|active.drag.angle());
+                    let scale=active.and_then(|active|active.drag.scale_factors());
                     crate::viewport_move::paint(&painter,rect,&gizmo,handle,angle,scale,mode);
                 }
             }
@@ -2909,7 +2895,7 @@ impl Workspace {
                     pivot_editing: self.active_pivot_edit().is_some(),
                 };
                 let action = ui.add_enabled_ui(!self.operations.is_open() && self.object_dialog.is_none() && !self.real_edit.is_open(), |ui|
-                    self.toolbar.show(ui, locale, self.scene, self.ribbon, &mut real_filter, |key| availability.enabled(key))).inner;
+                    self.toolbar.show(ui, locale, (self.scene,self.ribbon), &mut real_filter, |key| availability.enabled(key), real && !self.dialogs.reference_settings().use_pivot)).inner;
                 if let Some((filter, _)) = real_filter {
                     self.real_selection.set_filter(&mut self.scene_adapter, filter);
                 }
@@ -3616,6 +3602,61 @@ mod tests {
         assert_eq!(workspace.scene_adapter.state(),&baseline);
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),transform);
+    }
+
+    #[test]
+    fn viewport_heterogeneous_local_move_commits_one_transaction() {
+        use maxcraft_core::{Quaternion,Transform,Vec3 as WorldVec3};
+        use maxcraft_scene::{SceneCommand,SceneCommandOutcome,SelectionMode};
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        workspace.toolbar.select_mode("Move");
+        let mut tools=workspace.toolbar.selection_tools();
+        tools.coordinates=4;
+        workspace.toolbar.restore_selection_tools(tools);
+        let q=Quaternion::from_axis_angle(WorldVec3::Z,std::f64::consts::FRAC_PI_2).unwrap();
+        let mut ids=Vec::new();
+        for (x,rotation) in [(-2.,Quaternion::IDENTITY),(2.,q)] {
+            let SceneCommandOutcome::NodeCreated(id)=workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+                name:"Box",transform:Transform::new(WorldVec3::new(x,0.,0.).unwrap(),rotation,WorldVec3::ONE),
+                params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+            }).unwrap() else {panic!("box");};
+            ids.push(id);
+        }
+        workspace.scene_adapter_mut().execute(SceneCommand::SelectNodes {mode:SelectionMode::Replace,ids:&ids}).unwrap();
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button=|pos,pressed|egui::Event::PointerButton {
+            pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE,
+        };
+        render(&mut workspace,vec![]);
+        let before=workspace.scene_adapter.state().clone();
+        let camera=crate::real_viewport::camera_for(workspace.views[0],crate::real_viewport::viewport_size(rect).unwrap()).unwrap();
+        let pivot=before.world_matrix(ids[1]).unwrap().transform_point(WorldVec3::ZERO).unwrap();
+        let projected=camera.project(pivot).unwrap().unwrap().position();
+        let start=rect.min+Vec2::new(projected.x() as f32,projected.y() as f32-34.);
+        let end=start-Vec2::new(0.,40.);
+        let revision=workspace.scene_adapter.revision();
+        render(&mut workspace,vec![egui::Event::PointerMoved(start),button(start,true)]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(end)]);
+        let drag=&workspace.real_move.as_ref().unwrap().drag;
+        assert_eq!(drag.target_id(),ids[1]);
+        assert_eq!(drag.root_operations().unwrap().len(),2);
+        let preview=drag.preview().unwrap().0.clone();
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        render(&mut workspace,vec![button(end,false)]);
+        assert_eq!(workspace.scene_adapter.revision(),revision+1);
+        assert_eq!(workspace.scene_adapter.state(),&preview);
+        workspace.scene_adapter.undo();
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        workspace.scene_adapter.redo();
+        assert_eq!(workspace.scene_adapter.state(),&preview);
     }
 
     #[test]

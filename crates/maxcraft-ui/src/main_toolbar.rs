@@ -153,7 +153,14 @@ impl Toolbar {
         self.mode = key;
     }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, scene: bool, ribbon: bool, real_filter: &mut Option<(maxcraft_scene::SelectionFilter, bool)>, enabled:impl Fn(&str)->bool) -> Option<&'static str> {
+    /// Real Local and Gimbal Rotate fix individual pivots. Do not mutate
+    /// the remembered center preference when temporarily disabling it.
+    fn center_locked(&self,real_reference:bool) -> bool {
+        real_reference && (self.coordinates=="Local" || (self.coordinates=="Gimbal" && self.mode=="Rotate"))
+    }
+
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, panels:(bool,bool), real_filter: &mut Option<(maxcraft_scene::SelectionFilter, bool)>, enabled:impl Fn(&str)->bool, real_reference:bool) -> Option<&'static str> {
+        let (scene,ribbon)=panels;
         let mut action = None;
         egui::ScrollArea::horizontal()
             .id_salt("main_toolbar_scroll")
@@ -169,8 +176,9 @@ impl Toolbar {
                         || (key == "Scene Explorer" && scene)
                         || (key == "Ribbon" && ribbon);
                     let flyout = FLYOUTS.iter().position(|(item, _)| *item == key);
-                    let label = flyout.map_or(key, |index| FLYOUTS[index].1[self.choices[index]]);
-                    let response = ui.add_enabled_ui(enabled(label), |ui|
+                    let center_locked=key=="Use Center" && self.center_locked(real_reference);
+                    let label = if center_locked {FLYOUTS[3].1[0]} else {flyout.map_or(key, |index| FLYOUTS[index].1[self.choices[index]])};
+                    let response = ui.add_enabled_ui(enabled(label) && !center_locked, |ui|
                         icons::button(ui, key, locale.text(label), active, Vec2::splat(theme::TOOL_BUTTON_SIZE))).inner;
                     if response.clicked() {
                         if mode {
@@ -187,7 +195,7 @@ impl Toolbar {
                         action = Some("Grid and Snap Settings");
                     }
                     if let Some(index) = flyout {
-                        ui.push_id(key, |ui| {
+                        ui.add_enabled_ui(!center_locked, |ui| ui.push_id(key, |ui| {
                             let response = ui.menu_button(" ", |ui| {
                                 for (choice, &option) in FLYOUTS[index].1.iter().enumerate() {
                                     if ui.selectable_value(&mut self.choices[index], choice, locale.text(option)).clicked() {
@@ -210,9 +218,9 @@ impl Toolbar {
                                 theme::icon_state_color_for(ui.visuals().dark_mode, ui.is_enabled(), false),
                                 egui::Stroke::NONE,
                             ));
-                            response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, locale.text(key)));
+                            response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, !center_locked, locale.text(key)));
                             response.on_hover_text(locale.text(key));
-                        });
+                        }));
                     }
                     match key {
                         "Redo" | "Window/Crossing" | "Use Center" | "Keyboard Shortcut Override Toggle" | "Spinner Snap Toggle" | "Align" | "Ribbon" | "Schematic View" => { ui.separator(); }
@@ -266,6 +274,30 @@ impl Toolbar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heterogeneous_center_selector_lock_preserves_saved_choice() {
+        let mut toolbar=Toolbar::default();
+        let tools=SelectionTools {center:2,coordinates:4,..Default::default()};
+        toolbar.restore_selection_tools(tools);
+        for mode in ["Move","Rotate","Scale"] {
+            toolbar.select_mode(mode);
+            assert!(toolbar.center_locked(true));
+            assert!(!toolbar.center_locked(false));
+            assert_eq!(toolbar.selection_tools().center,2);
+        }
+        let mut tools=toolbar.selection_tools();
+        tools.coordinates=5;
+        toolbar.restore_selection_tools(tools);
+        toolbar.select_mode("Rotate");
+        assert!(toolbar.center_locked(true));
+        toolbar.select_mode("Scale");
+        assert!(!toolbar.center_locked(true));
+        tools.coordinates=2;
+        toolbar.restore_selection_tools(tools);
+        assert!(!toolbar.center_locked(true));
+        assert_eq!(toolbar.selection_tools().center,2);
+    }
 
     #[test]
     fn selection_toolbar_round_trip() {
