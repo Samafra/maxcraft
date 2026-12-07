@@ -909,12 +909,21 @@ mod tests {
         let camera = view(ViewKind::Top);
         let state = ViewState::new(ViewKind::Top);
         let rect = nav_rect();
-        let original = collect(scene.state(),camera,false).objects[0].edges.clone();
+        // The third argument enables geometry rendering. A hidden
+        // geometry pass intentionally returns an empty frame.
+        let before = collect(scene.state(), camera, true);
+        assert_eq!(before.objects.len(), 1);
+        assert_eq!(before.objects[0].id, id);
+        assert!(!before.objects[0].edges.is_empty());
+        let original = before.objects[0].edges.clone();
         let bounds = scene.state().world_bounds(id).unwrap();
         scene.execute(SceneCommand::EditPivot {
             id,transform:translation(3.,0.,0.),edit:maxcraft_scene::PivotEdit::PivotOnly,
         }).unwrap();
-        assert_eq!(collect(scene.state(),camera,false).objects[0].edges,original);
+        let after = collect(scene.state(), camera, true);
+        assert_eq!(after.objects.len(), 1);
+        assert_eq!(after.objects[0].id, id);
+        assert_eq!(after.objects[0].edges, original);
         assert_eq!(scene.state().world_bounds(id).unwrap(),bounds);
         assert_eq!(pick_point(scene.state(),state,rect,rect.center()).unwrap(),PointPick::Hit(id));
         let p = center(camera,Vec3::new(3.,0.,0.).unwrap());
