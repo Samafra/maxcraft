@@ -317,10 +317,22 @@ pub(crate) fn project_group(targets:&[Target],scene:&SceneState,view:ViewProject
             GizmoHandle::Plane(maxcraft_viewport::GizmoPlane::XZ),
             GizmoHandle::Plane(maxcraft_viewport::GizmoPlane::YZ),GizmoHandle::Uniform,
         ];
-        Some(handles.into_iter().filter(|&handle|targets.iter().all(|member| {
-            !member.original.scale().to_array().contains(&0.0)
-                && member.scale_basis().ok().and_then(|basis|ScaleSpec::new(handle,squash,basis).ok().flatten()).is_some()
-        })).collect::<Vec<_>>())
+        let mut compatible=handles.to_vec();
+        for member in targets {
+            if member.original.scale().to_array().contains(&0.0) {
+                compatible.clear();
+                break;
+            }
+            let Ok(basis)=member.scale_basis() else {
+                compatible.clear();
+                break;
+            };
+            // The basis is independent of the handle. Compute it once
+            // per root, then intersect the remaining compatible handles.
+            compatible.retain(|&handle|ScaleSpec::new(handle,squash,basis).ok().flatten().is_some());
+            if compatible.is_empty() {break;}
+        }
+        Some(compatible)
     } else {None};
     let mut result=Vec::new();
     for &target in targets {
@@ -1217,6 +1229,29 @@ mod tests {
         assert_eq!(scene.revision(),revision+1);
         scene.undo();
         assert_eq!(scene.state(),&before);
+    }
+
+    #[test]
+    fn f8_audit_offscreen_incompatible_root_filters_visible_handles() {
+        let mut scene=SceneAdapter::initial();
+        let parent=create(&mut scene,"Parent",Transform::new(v(100.,0.,0.),
+            Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap(),Vec3::ONE));
+        let a=create(&mut scene,"A",Transform::IDENTITY);
+        let b=create(&mut scene,"B",Transform::new(Vec3::ZERO,
+            Quaternion::from_axis_angle(Vec3::Y,std::f64::consts::FRAC_PI_4).unwrap(),Vec3::ONE));
+        scene.execute(SceneCommand::SetParent {id:b,parent:Some(parent)}).unwrap();
+        select(&mut scene,&[a,b]);
+        let targets=Target::group(scene.state(),GizmoMode::Scale,None,(3,Default::default(),None),
+            (crate::viewport_controls::ViewKind::Top,view()),0).unwrap();
+        assert_eq!(targets.len(),2);
+        let gizmos=project_group(&targets,scene.state(),view(),GizmoMode::Scale,40.,false,[1.;3]);
+        assert_eq!(gizmos.len(),1);
+        assert_eq!(gizmos[0].0.id,a);
+        let g=&gizmos[0].1;
+        assert!(g.uniform_center().is_some());
+        assert!(!crate::viewport_constraints::available(g,GizmoHandle::Axis(GizmoAxis::X)));
+        assert!(crate::viewport_constraints::available(g,GizmoHandle::Axis(GizmoAxis::Y)));
+        assert!(!crate::viewport_constraints::available(g,GizmoHandle::Plane(maxcraft_viewport::GizmoPlane::XY)));
     }
 
     #[test]

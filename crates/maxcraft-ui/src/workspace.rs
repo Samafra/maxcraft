@@ -2235,8 +2235,8 @@ impl Workspace {
             }
         }
         if enabled && !self.explorer.is_samples() {
-            let preview = self.real_move.as_ref().filter(|active|active.revision == self.scene_adapter.revision())
-                .and_then(|active|active.drag.preview());
+            let captured=self.real_move.as_ref().filter(|active|active.revision == self.scene_adapter.revision());
+            let preview=captured.and_then(|active|active.drag.preview());
             if let Some((scene,key)) = preview {
                 crate::real_viewport::paint_snapshot(&painter,rect,locale,self.views[index],
                     (scene,self.scene_adapter.revision(),Some(key)),grid_settings,&mut self.shaded_cache[index]);
@@ -2248,7 +2248,7 @@ impl Workspace {
                 // All real views use the same detached candidate; the
                 // initiating slot alone highlights the captured handle.
                 let visible = preview.map_or(self.scene_adapter.state(),|(scene,_)|scene);
-                let targets=if let Some(active)=self.real_move.as_ref() {
+                let targets=if let Some(active)=captured {
                     let group=active.drag.group_targets(visible,mode);
                     if group.is_empty() {
                         crate::viewport_move::Target::for_mode(visible,mode).ok().flatten()
@@ -2259,10 +2259,10 @@ impl Workspace {
                     crate::viewport_move::Target::group(visible,mode,pivot_edit,reference_source,(kind,camera),tools.center)
                         .unwrap_or_default()
                 };
-                let factors=self.real_move.as_ref().and_then(|active|active.drag.scale_factors()).unwrap_or([1.;3]);
+                let factors=captured.and_then(|active|active.drag.scale_factors()).unwrap_or([1.;3]);
                 let gizmos=crate::viewport_move::project_group(&targets,self.scene_adapter.state(),camera,mode,pixels,squash,factors);
                 for (target,gizmo) in gizmos {
-                    let active=self.real_move.as_ref().filter(|active|active.index==index && active.drag.target_id()==target.id);
+                    let active=captured.filter(|active|active.index==index && active.drag.target_id()==target.id);
                     let hover=hover_handle.filter(|(id,_)|*id==target.id).map(|(_,handle)|handle);
                     let handle=active.map(|active|active.drag.handle).or(hover)
                         .or_else(||crate::viewport_constraints::handle(self.views[index].selection.axis,mode));
@@ -3603,6 +3603,63 @@ mod tests {
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),transform);
     }
+
+    #[test]
+    fn f8_audit_stale_heterogeneous_release_does_not_commit() {
+        use maxcraft_core::{Quaternion,Transform,Vec3 as WorldVec3};
+        use maxcraft_scene::{SceneCommand,SceneCommandOutcome,SelectionMode};
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        workspace.toolbar.select_mode("Move");
+        let mut tools=workspace.toolbar.selection_tools();
+        tools.coordinates=4;
+        workspace.toolbar.restore_selection_tools(tools);
+        let q=Quaternion::from_axis_angle(WorldVec3::Z,std::f64::consts::FRAC_PI_2).unwrap();
+        let mut ids=Vec::new();
+        for (x,rotation) in [(-2.,Quaternion::IDENTITY),(2.,q)] {
+            let SceneCommandOutcome::NodeCreated(id)=workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+                name:"Box",transform:Transform::new(WorldVec3::new(x,0.,0.).unwrap(),rotation,WorldVec3::ONE),
+                params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+            }).unwrap() else {panic!("box");};
+            ids.push(id);
+        }
+        workspace.scene_adapter_mut().execute(SceneCommand::SelectNodes {mode:SelectionMode::Replace,ids:&ids}).unwrap();
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button=|pos,pressed|egui::Event::PointerButton {
+            pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE,
+        };
+        render(&mut workspace,vec![]);
+        let before=workspace.scene_adapter.state().clone();
+        let camera=crate::real_viewport::camera_for(workspace.views[0],crate::real_viewport::viewport_size(rect).unwrap()).unwrap();
+        let pivot=before.world_matrix(ids[1]).unwrap().transform_point(WorldVec3::ZERO).unwrap();
+        let projected=camera.project(pivot).unwrap().unwrap().position();
+        let start=rect.min+Vec2::new(projected.x() as f32,projected.y() as f32-34.);
+        let end=start-Vec2::new(0.,40.);
+        render(&mut workspace,vec![egui::Event::PointerMoved(start),button(start,true)]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(end)]);
+        let drag=&workspace.real_move.as_ref().unwrap().drag;
+        assert_eq!(drag.target_id(),ids[1]);
+        assert_eq!(drag.root_operations().unwrap().len(),2);
+        assert!(drag.preview().is_some());
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        // An external edit invalidates the captured revision, even if the
+        // same selection and tool are still active.
+        workspace.scene_adapter_mut().execute(SceneCommand::RenameNode {id:ids[0],name:"Changed during drag"}).unwrap();
+        let changed=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        render(&mut workspace,vec![button(end,false)]);
+        assert!(workspace.real_move.is_none());
+        assert_eq!(workspace.scene_adapter.revision(),revision);
+        assert_eq!(workspace.scene_adapter.state(),&changed);
+    }
+
 
     #[test]
     fn viewport_heterogeneous_local_move_commits_one_transaction() {

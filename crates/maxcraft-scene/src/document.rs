@@ -191,9 +191,48 @@ impl SceneState {
     }
 
     fn validate_transform_branch(&self, id: NodeId) -> SceneResult<()> {
-        for node in std::iter::once(id).chain(self.descendants(id)?) {
-            self.geometry_matrix(node)?;
-            self.world_matrix(node)?.try_mul(self.require_node(node)?.child_offset()).map_err(SceneError::Math)?;
+        self.validate_transform_forest(std::iter::once(id))
+    }
+
+    /// Validate disjoint changed branches with one adjacency index. Reuse
+    /// each parent's effective child frame rather than walking all of its
+    /// ancestors twice for every affected descendant. Multiplication order
+    /// matches world_matrix, including independent pivot compensation.
+    /// No work or allocation is necessary when there are no changed roots.
+    fn validate_transform_forest(&self, roots: impl IntoIterator<Item=NodeId>) -> SceneResult<()> {
+        let mut roots=roots.into_iter().peekable();
+        if roots.peek().is_none() {return Ok(());}
+        let mut adjacency: BTreeMap<NodeId,Vec<NodeId>>=BTreeMap::new();
+        for node in self.nodes() {
+            if let Some(parent)=node.parent() {
+                adjacency.entry(parent).or_default().push(node.id());
+            }
+        }
+        let mut seen=BTreeSet::new();
+        for root in roots {
+            let mut stack:Vec<(NodeId,Option<Matrix4>)>=vec![(root,None)];
+            while let Some((id,parent_frame))=stack.pop() {
+                if !seen.insert(id) {return Err(SceneError::HierarchyCycle(id));}
+                let node=self.require_node(id)?;
+                let world=match parent_frame {
+                    Some(matrix)=>matrix.try_mul(self.local_matrix(id)?).map_err(SceneError::Math)?,
+                    None=>self.world_matrix(id)?,
+                };
+                let geometry=node.geometry_offset();
+                if geometry!=Matrix4::IDENTITY {
+                    world.try_mul(geometry).map_err(SceneError::Math)?;
+                }
+                // Validate child links even for leaves: a subsequent
+                // attachment must not inherit an invalid affine frame.
+                let child_frame=world.try_mul(node.child_offset()).map_err(SceneError::Math)?;
+                if let Some(children)=adjacency.get(&id) {
+                    // Preserve deterministic ascending child traversal.
+                    let matrix=if node.child_offset()==Matrix4::IDENTITY {world} else {child_frame};
+                    for &child in children.iter().rev() {
+                        stack.push((child,Some(matrix)));
+                    }
+                }
+            }
         }
         Ok(())
     }

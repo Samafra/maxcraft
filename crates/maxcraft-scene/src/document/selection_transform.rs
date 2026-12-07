@@ -187,7 +187,7 @@ impl SceneState {
                 changes.push((id,next));
             }
         }
-        for &(id,_) in &changes {preview.validate_transform_branch(id)?;}
+        preview.validate_transform_forest(changes.iter().map(|(id,_)|*id))?;
         Ok((preview,changes))
     }
 
@@ -227,7 +227,7 @@ impl SceneState {
                 changes.push((id,next));
             }
         }
-        for &(id,_) in &changes {preview.validate_transform_branch(id)?;}
+        preview.validate_transform_forest(changes.iter().map(|(id,_)|*id))?;
         Ok((preview,changes))
     }
 
@@ -260,7 +260,7 @@ impl SceneState {
                 changes.push((id,next));
             }
         }
-        for &(id,_) in &changes { preview.validate_transform_branch(id)?; }
+        preview.validate_transform_forest(changes.iter().map(|(id,_)|*id))?;
         Ok((preview,changes))
     }
 
@@ -310,9 +310,7 @@ impl SceneState {
         }
         // Validate the final state, including every affected descendant,
         // before exposing either the snapshot or any local changes.
-        for &(id, _) in &changes {
-            preview.validate_transform_branch(id)?;
-        }
+        preview.validate_transform_forest(changes.iter().map(|(id,_)|*id))?;
         Ok((preview, changes))
     }
 }
