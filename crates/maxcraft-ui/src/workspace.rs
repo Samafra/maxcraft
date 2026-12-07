@@ -337,6 +337,7 @@ impl Workspace {
         self.cube_visibility = preferences.cube;
         self.expert_mode = preferences.expert;
         self.toolbar.restore_selection_tools(preferences.selection_tools);
+        self.dialogs.restore_constant_reference(preferences.selection_tools.constant_reference());
         self.pivot_edit = None;
         self.picking_reference = false;
         self.toolbar.restore_snap_tools(preferences.precision.tools());
@@ -696,10 +697,27 @@ impl Workspace {
     /// available. Do not overwrite restored profile preferences.
     fn working_center_on_enable(&mut self, before: bool) {
         if !self.explorer.is_samples() && !before && self.dialogs.reference_settings().use_pivot {
-            let mut tools = self.toolbar.selection_tools();
-            tools.center = crate::real_center::COORDINATE_CENTER;
-            self.toolbar.restore_selection_tools(tools);
+            self.toolbar.set_center(crate::real_center::COORDINATE_CENTER);
         }
+    }
+
+    /// A recalled Pick can reuse the existing live reference. If it is
+    /// missing, enter the existing picking flow instead of falling back.
+    fn apply_constant_reference(&mut self) {
+        let constant=self.dialogs.constant_reference();
+        if self.toolbar.constant_reference()!=constant {
+            self.toolbar.set_constant_reference(constant);
+            self.real_move=None;
+            self.capture_view_preferences();
+        }
+    }
+
+    fn reference_on_tool_change(&mut self,before:usize) {
+        let current=self.toolbar.selection_tools().coordinates;
+        if before==current {return;}
+        self.picking_reference=!self.explorer.is_samples() && current==crate::real_reference::PICK
+            && !self.dialogs.reference_settings().use_pivot
+            && self.picked_reference.is_none_or(|id|self.scene_adapter.state().node(id).is_none());
     }
 
     fn dispatch(&mut self, label: &'static str) {
@@ -851,7 +869,9 @@ impl Workspace {
                     "Select and Scale" | "Scale" => "Scale",
                     _ => "Select",
                 };
+                let before=self.toolbar.selection_tools().coordinates;
                 self.toolbar.select_mode(mode);
+                self.reference_on_tool_change(before);
                 self.navigation_mode = Mode::None;
                 self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; self.real_move = None;
             }
@@ -2905,8 +2925,12 @@ impl Workspace {
                     self.real_move = None;
                 }
                 if previous.coordinates!=current.coordinates {
-                    self.picking_reference=real && current.coordinates==crate::real_reference::PICK
-                        && !self.dialogs.reference_settings().use_pivot;
+                    if previous.mode!=current.mode {
+                        self.reference_on_tool_change(previous.coordinates);
+                    } else {
+                        self.picking_reference=real && current.coordinates==crate::real_reference::PICK
+                            && !self.dialogs.reference_settings().use_pivot;
+                    }
                     if self.picking_reference {self.navigation_mode=Mode::None;}
                     self.real_move=None;
                     self.real_region_drag=None;
@@ -3213,6 +3237,7 @@ impl Workspace {
         let before_time = self.dialogs.preview_time();
         let before_reference = self.dialogs.reference_settings();
         self.dialogs.show(ctx, locale, self.frame);
+        self.apply_constant_reference();
         if before_reference != self.dialogs.reference_settings() {
             self.working_center_on_enable(before_reference.use_pivot);
             self.real_move = None;
@@ -3271,6 +3296,7 @@ impl Workspace {
             self.cube_visibility = draft.preferences.cube;
             self.expert_mode = draft.preferences.expert;
             self.toolbar.restore_selection_tools(draft.preferences.selection_tools);
+            self.dialogs.restore_constant_reference(draft.preferences.selection_tools.constant_reference());
             self.set_pivot_edit(None);
             self.picking_reference=false;
             self.toolbar.restore_snap_tools(draft.preferences.precision.tools());
@@ -5053,6 +5079,66 @@ mod tests {
         assert!(workspace.switch_profile(1));
         assert!(!workspace.views[3].display.enabled);
         assert!(workspace.views[3].display.safe_frames);
+    }
+
+    #[test]
+    fn f9a_dispatch_restores_references_and_pick_state() {
+        let mut workspace=Workspace::initial();
+        workspace.dispatch("Select and Move");
+        workspace.toolbar.set_reference_index(2);
+        workspace.toolbar.set_center(2);
+        workspace.dispatch("Select and Rotate");
+        workspace.toolbar.set_reference_index(crate::real_reference::PICK);
+        workspace.toolbar.set_center(0);
+        workspace.dispatch("Select and Move");
+        assert_eq!(workspace.toolbar.selection_tools().coordinates,2);
+        assert_eq!(workspace.toolbar.selection_tools().center,2);
+        assert!(!workspace.picking_reference);
+        workspace.dispatch("Select and Rotate");
+        assert_eq!(workspace.toolbar.selection_tools().coordinates,crate::real_reference::PICK);
+        assert!(workspace.picking_reference);
+        assert!(workspace.real_move.is_none());
+        assert_eq!(workspace.toolbar.selection_tools().center,0);
+    }
+
+    #[test]
+    fn f9a_workspace_profiles_and_constant_survive_persistence() {
+        let mut workspace=Workspace::initial();
+        let original=workspace.docking.encode(workspace.visibility());
+        assert!(workspace.profiles.create("Reference test",original));
+        workspace.dispatch("Select and Move");
+        workspace.toolbar.set_reference_index(2);
+        workspace.toolbar.set_center(2);
+        workspace.dispatch("Select and Rotate");
+        workspace.toolbar.set_reference_index(4);
+        workspace.toolbar.set_center(0);
+        workspace.capture_view_preferences();
+        let record=workspace.docking.view_preferences();
+        assert_eq!(Preferences::decode(&record.encode()),Some(record));
+        assert!(workspace.switch_profile(0));
+        assert!(!workspace.toolbar.constant_reference());
+        assert_eq!(workspace.toolbar.selection_tools().coordinates,0);
+        workspace.dialogs.restore_constant_reference(true);
+        workspace.apply_constant_reference();
+        assert!(workspace.toolbar.constant_reference());
+        workspace.dispatch("Select and Scale");
+        workspace.toolbar.set_reference_index(3);
+        workspace.toolbar.set_center(1);
+        assert!(workspace.switch_profile(1));
+        assert!(!workspace.toolbar.constant_reference());
+        assert!(!workspace.dialogs.constant_reference());
+        workspace.dispatch("Select and Move");
+        assert_eq!(workspace.toolbar.selection_tools().coordinates,2);
+        assert_eq!(workspace.toolbar.selection_tools().center,2);
+        workspace.dispatch("Select and Rotate");
+        assert_eq!(workspace.toolbar.selection_tools().coordinates,4);
+        assert_eq!(workspace.toolbar.selection_tools().center,0);
+        assert!(workspace.switch_profile(0));
+        assert!(workspace.toolbar.constant_reference());
+        assert!(workspace.dialogs.constant_reference());
+        workspace.dispatch("Select and Move");
+        assert_eq!(workspace.toolbar.selection_tools().coordinates,3);
+        assert_eq!(workspace.toolbar.selection_tools().center,1);
     }
 
     #[test]

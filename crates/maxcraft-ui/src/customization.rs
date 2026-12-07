@@ -94,6 +94,7 @@ impl CommandSettings {
 pub(crate) struct Customization {
     pub(crate) commands: CommandSettings,
     undo_levels: i32,
+    pub(crate) constant_reference:bool,
     auto_backup: bool,
     backup_interval: i32,
     backup_count: i32,
@@ -111,7 +112,7 @@ impl Default for Customization {
     fn default() -> Self {
         Self {
             commands: CommandSettings::default(),
-            undo_levels: 20, auto_backup: true, backup_interval: 5, backup_count: 10,
+            undo_levels: 20, constant_reference:false, auto_backup: true, backup_interval: 5, backup_count: 10,
             vertex_size: 3, vertex_ticks: false, auto_key_default: true, default_frame: 0,
             gizmo_enabled: true, gizmo_size: 100, preview_color: theme::SELECTION,
             visibility: [true, false, true, true, true],
@@ -213,6 +214,10 @@ impl Customization {
             0 => {
                 ui.strong(locale.text("Scene Undo"));
                 integer(ui, locale, "Levels", &mut self.undo_levels, 1, 1000);
+                ui.separator();
+                ui.strong(locale.text("Reference Coordinate System"));
+                ui.checkbox(&mut self.constant_reference,locale.text("Constant"));
+                ui.weak(locale.text("Reference and center settings are saved per workspace"));
             }
             1 => {
                 ui.strong(locale.text("Auto Backup"));

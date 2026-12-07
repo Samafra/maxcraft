@@ -307,6 +307,13 @@ impl Dialogs {
         self.draft.grid = value;
     }
 
+    pub(crate) fn constant_reference(&self)->bool {self.saved.customization.constant_reference}
+
+    pub(crate) fn restore_constant_reference(&mut self,value:bool) {
+        self.saved.customization.constant_reference=value;
+        self.draft.customization.constant_reference=value;
+    }
+
     pub(crate) fn customization(&self) -> &crate::customization::Customization {
         &self.saved.customization
     }
@@ -538,6 +545,27 @@ mod tests {
             assert!(ids.insert(dialog.window_id(false)));
         }
         assert!(ids.insert(Dialog::Materials.window_id(true)));
+    }
+
+    #[test]
+    fn f9a_constant_preferences_commit_cancel_and_restore() {
+        let mut dialogs=Dialogs::default();
+        assert!(!dialogs.constant_reference());
+        assert!(dialogs.open_action("Preferences..."));
+        dialogs.draft.customization.constant_reference=true;
+        dialogs.finish(false);
+        assert!(!dialogs.constant_reference());
+        assert!(dialogs.open_action("Preferences..."));
+        assert!(!dialogs.draft.customization.constant_reference);
+        dialogs.draft.customization.constant_reference=true;
+        dialogs.finish(true);
+        assert!(dialogs.constant_reference());
+        dialogs.restore_constant_reference(false);
+        assert!(!dialogs.constant_reference());
+        assert!(dialogs.open_action("Preferences..."));
+        assert!(!dialogs.draft.customization.constant_reference);
+        assert!(Locale::Es.has_translation("Constant"));
+        assert!(Locale::Es.has_translation("Reference and center settings are saved per workspace"));
     }
 
     #[test]
