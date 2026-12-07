@@ -15,3 +15,5 @@ Nine new tests: four scale specification tests, three shared transform/scene tes
 References: Autodesk, Using Transform Gizmos (2022), https://help.autodesk.com/cloudhelp/2022/ENU/3DSMax-Basics/files/GUID-D97C423B-1AD4-46EA-892B-3A807823892C.htm ; Select and Squash (2019), https://help.autodesk.com/cloudhelp/2019/ENU/3DSMax-Basics/files/GUID-D51970C6-5F52-4C52-8CA8-55FDBEB7A030.htm .
 
 Next: 2.05.F.5 axis/plane restrictions after acceptance.
+
+Accepted 198/198 at ec08c14743d9 (corrected manual checklist total).

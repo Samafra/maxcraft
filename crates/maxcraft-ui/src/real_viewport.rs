@@ -115,7 +115,15 @@ pub(crate) enum PointPick {
 /// The display filter suppresses the entire operation, not just its hit.
 /// The caller controls gesture policy and commits document selection.
 pub(crate) fn pick_point(state: &SceneState, view: ViewState, rect: Rect, point: Pos2) -> ViewportResult<PointPick> {
-    if state.selection_locked() || !view.display.enabled || !view.visual.visible(0) {
+    if state.selection_locked() { return Ok(PointPick::Blocked); }
+    pick_transform_surface(state,view,rect,point)
+}
+
+/// Transform hit test is read-only and intentionally ignores selection
+/// lock. The caller must match the hit to the already selected target;
+/// no membership changes are permitted. Occlusion and filters remain.
+pub(crate) fn pick_transform_surface(state:&SceneState,view:ViewState,rect:Rect,point:Pos2) -> ViewportResult<PointPick> {
+    if !view.display.enabled || !view.visual.visible(0) {
         return Ok(PointPick::Blocked);
     }
     let camera = camera_for(view, viewport_size(rect)?)?;

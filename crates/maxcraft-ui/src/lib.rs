@@ -31,6 +31,7 @@ mod viewport_lasso;
 mod viewport_move;
 mod viewport_rotate;
 mod viewport_scale;
+mod viewport_constraints;
 mod sample_objects;
 mod sample_layers;
 mod sample_modifiers;

@@ -277,4 +277,8 @@ Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot,
 
 
 ## Phase 2.05.F.4 — Real single-object Scale Gizmo
-2.05.F.3 accepted 156/156. Uniform center, compatible world axis/plane scale and compensated volume-preserving Squash. Positive bounded factors, immutable baseline TRS, unsupported handles filtered from rendering/picking, percentage readout and clipped stretched gizmo feedback. Detached hierarchy preview and one Scale transaction on changed release. See [contracts](viewport-2.05-f-4.md). Local validation pending.
+2.05.F.3 accepted 156/156. Uniform center, compatible world axis/plane scale and compensated volume-preserving Squash. Positive bounded factors, immutable baseline TRS, unsupported handles filtered from rendering/picking, percentage readout and clipped stretched gizmo feedback. Detached hierarchy preview and one Scale transaction on changed release. See [contracts](viewport-2.05-f-4.md). Accepted 198/198 at ec08c14743d9.
+
+
+## Phase 2.05.F.5 — Real transform axis/plane constraints
+2.05.F.4 accepted 198/198. Active real viewport axis controls reuse the existing validated per-viewport settings and configuration dialog. F5–F7 select X/Y/Z; F8 cycles XY/YZ/XZ. Explicit gizmo use updates the restriction; plain direct dragging of the selected visible surface uses a compatible explicit constraint. Planar rotation maps to the normal axis, not compound two-axis rotation. XYZ retains existing off-handle region selection. No selection membership change or history until a changed transform release. See [contracts](viewport-2.05-f-5.md). Local validation pending.

@@ -13,7 +13,7 @@ const MAX_POINTS: usize = 256;
 pub(crate) struct Settings {
     pub(crate) sample: bool,
     pub(crate) gizmo: bool,
-    axis: usize,
+    pub(crate) axis: usize,
 }
 impl Default for Settings {
     fn default() -> Self { Self { sample: false, gizmo: true, axis: 6 } }
@@ -29,10 +29,16 @@ impl Settings {
     pub(crate) fn ui(&mut self, ui: &mut egui::Ui, locale: Locale) {
         ui.checkbox(&mut self.sample, locale.text("Show Selection Sample"));
         ui.checkbox(&mut self.gizmo, locale.text("Show Transform Gizmo"));
-        ui.label(locale.text("Axis Constraint"));
+        self.axis_ui(ui,locale);
+    }
+
+    /// Reuse the same persisted control in viewport configuration and the
+    /// active real viewport's toolbar. No duplicate constraint state.
+    pub(crate) fn axis_ui(&mut self,ui:&mut egui::Ui,locale:Locale) {
         ui.horizontal_wrapped(|ui| {
+            ui.label(locale.text("Axis Constraint"));
             for (i,key) in AXES.iter().enumerate() {
-                ui.selectable_value(&mut self.axis, i, locale.text(key));
+                ui.selectable_value(&mut self.axis,i,locale.text(key));
             }
         });
     }

@@ -1810,7 +1810,25 @@ impl Workspace {
         } else if response.clicked_by(egui::PointerButton::Primary) {
             ui.input(|input| input.pointer.press_origin()).or_else(||response.interact_pointer_pos())
         } else { None };
-        let press_handle = press.and_then(handle_at);
+        let gizmo_press = press.and_then(handle_at);
+        let constraint = self.views[index].selection.axis;
+        // An explicit constraint enables direct dragging of the currently
+        // selected surface. Empty space and other objects keep region
+        // selection; modified gestures keep their existing meaning.
+        let direct_handle = if gizmo_press.is_none() && plain && move_enabled && quiet
+            && self.real_move.is_none() && response.drag_started_by(egui::PointerButton::Primary)
+        {
+            press.and_then(|point| {
+                if !self.viewport_pick_allowed(index,rect,point,modifiers) {return None;}
+                let target=move_target?;
+                let handle=crate::viewport_constraints::handle(constraint,gizmo_mode?)?;
+                let gizmo=move_gizmo.as_ref()?;
+                if !crate::viewport_constraints::available(gizmo,handle) {return None;}
+                let hit=crate::real_viewport::pick_transform_surface(self.scene_adapter.state(),self.views[index],rect,point).ok()?;
+                (hit==crate::real_viewport::PointPick::Hit(target.id)).then_some(handle)
+            })
+        } else {None};
+        let press_handle=gizmo_press.or(direct_handle);
         let move_claimed = self.real_move.is_some() || press_handle.is_some();
         let pointer_lost = ui.input(|input| input.events.iter().any(|event| matches!(event,egui::Event::PointerGone))
             || input.pointer.button_pressed(egui::PointerButton::Secondary));
@@ -1838,6 +1856,11 @@ impl Workspace {
                     })
                 {
                     self.active_view = index;
+                    // Explicit gizmo use overrides the prior constraint.
+                    // A direct planar rotation retains its plane selection.
+                    if gizmo_press.is_some() {
+                        self.views[index].selection.axis=crate::viewport_constraints::from_handle(handle);
+                    }
                     self.viewport_fit_status = None;
                     self.real_edit.clear_message();
                     self.real_selection.clear_error();
@@ -1849,6 +1872,12 @@ impl Workspace {
                     });
                 }
             }
+        }
+        if let Some(handle)=gizmo_press.filter(|_|quiet && plain && self.real_move.is_none()
+            && response.clicked_by(egui::PointerButton::Primary))
+        {
+            self.active_view=index;
+            self.views[index].selection.axis=crate::viewport_constraints::from_handle(handle);
         }
         // Capture the release event's own endpoint, not later hover motion
         // in the same frame. A lost pointer without release cannot commit.
@@ -2111,7 +2140,8 @@ impl Workspace {
                     })
                 {
                     let active = self.real_move.as_ref().filter(|active|active.index == index);
-                    let handle = active.map(|active|active.drag.handle).or(hover_handle);
+                    let handle = active.map(|active|active.drag.handle).or(hover_handle)
+                        .or_else(||crate::viewport_constraints::handle(self.views[index].selection.axis,mode));
                     let angle = active.and_then(|active|active.drag.angle());
                     let scale = active.and_then(|active|active.drag.scale_factors());
                     crate::viewport_move::paint(&painter,rect,&gizmo,handle,angle,scale,mode);
@@ -2600,6 +2630,27 @@ impl Workspace {
                 Some(action) if self.sample_operation_enabled(action) => self.dispatch(action),
                 _ => {}
             }
+            // Native default constraint shortcuts. Do not steal function
+            // keys from text entry, dialogs, popups or the sample tools.
+            if !self.explorer.is_samples() && !self.real_selection.is_open() {
+                let current=self.views[self.active_view].selection.axis;
+                let next=ctx.input(|input| {
+                    if input.modifiers != egui::Modifiers::NONE {return None;}
+                    if input.key_pressed(egui::Key::F5) {Some(0)}
+                    else if input.key_pressed(egui::Key::F6) {Some(1)}
+                    else if input.key_pressed(egui::Key::F7) {Some(2)}
+                    else if input.key_pressed(egui::Key::F8) {Some(crate::viewport_constraints::cycle_plane(current))}
+                    else {None}
+                });
+                if let Some(axis)=next {
+                    self.views[self.active_view].selection.axis=axis;
+                    self.real_move=None;
+                    self.real_region_drag=None;
+                    self.real_fence=None;
+                    self.real_lasso=None;
+                    ctx.request_repaint();
+                }
+            }
         }
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
@@ -2705,6 +2756,18 @@ impl Workspace {
                     self.navigation_mode = Mode::None;
                     self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; self.real_move = None;
                     for sample in &mut self.selection_samples { sample.cancel(); }
+                }
+                if real {
+                    let before=self.views[index].selection.axis;
+                    ui.add_enabled_ui(!menu_open && !self.real_selection.is_open(),|ui| {
+                        self.views[index].selection.axis_ui(ui,locale);
+                    });
+                    if self.views[index].selection.axis!=before {
+                        self.real_move=None;
+                        self.real_region_drag=None;
+                        self.real_fence=None;
+                        self.real_lasso=None;
+                    }
                 }
             }
             let bar = self.profiles.project_bar();
@@ -3117,6 +3180,82 @@ mod tests {
     }
 
     #[test]
+    fn viewport_constraint_direct_move_respects_lock_and_one_transaction() {
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        workspace.toolbar.select_mode("Move");
+        workspace.views[0].selection.axis=0;
+        let maxcraft_scene::SceneCommandOutcome::NodeCreated(id)=workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+            name:"Constraint box",transform:maxcraft_core::Transform::IDENTITY,
+            params:maxcraft_geometry::BoxParams {width:6.,length:6.,..Default::default()}.into(),
+        }).unwrap() else {panic!("box");};
+        workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::SelectNodes {
+            mode:maxcraft_scene::SelectionMode::Replace,ids:&[id],
+        }).unwrap();
+        workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::SetSelectionLocked {locked:true}).unwrap();
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let start=rect.center()+Vec2::new(80.,-70.);
+        let end=start+Vec2::new(40.,-30.);
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button=|pos,pressed|egui::Event::PointerButton {
+            pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE,
+        };
+        render(&mut workspace,vec![]);
+        assert_eq!(crate::real_viewport::pick_point(workspace.scene_adapter.state(),workspace.views[0],rect,start).unwrap(),crate::real_viewport::PointPick::Blocked);
+        assert_eq!(crate::real_viewport::pick_transform_surface(workspace.scene_adapter.state(),workspace.views[0],rect,start).unwrap(),crate::real_viewport::PointPick::Hit(id));
+        let before=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        render(&mut workspace,vec![egui::Event::PointerMoved(start),button(start,true)]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(end)]);
+        let drag=&workspace.real_move.as_ref().unwrap().drag;
+        assert_eq!(drag.handle,maxcraft_viewport::GizmoHandle::Axis(maxcraft_viewport::GizmoAxis::X));
+        let next=drag.candidate().unwrap().1;
+        assert!(next.translation().distance(maxcraft_core::Vec3::X).unwrap()<1e-8);
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        render(&mut workspace,vec![button(end,false)]);
+        assert_eq!(workspace.scene_adapter.revision(),revision+1);
+        assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),next);
+        assert!(workspace.scene_adapter.state().selection_locked());
+        workspace.scene_adapter.undo();
+        assert_eq!(workspace.scene_adapter.state(),&before);
+    }
+
+    #[test]
+    fn viewport_constraint_shortcuts_and_persisted_view_settings() {
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        let initial=workspace.views[1].selection.axis;
+        for (key,expected) in [(egui::Key::F5,0),(egui::Key::F6,1),(egui::Key::F7,2),
+            (egui::Key::F8,3),(egui::Key::F8,5),(egui::Key::F8,4),(egui::Key::F8,3)]
+        {
+            for pressed in [true,false] {
+                let input=egui::RawInput {
+                    screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1280.,900.))),
+                    events:vec![egui::Event::Key {key,physical_key:Some(key),pressed,repeat:false,modifiers:egui::Modifiers::NONE}],
+                    ..Default::default()
+                };
+                let _=ctx.run(input,|ctx| {workspace.render(ctx);});
+            }
+            assert_eq!(workspace.views[0].selection.axis,expected);
+            assert_eq!(workspace.views[1].selection.axis,initial);
+        }
+        workspace.capture_view_preferences();
+        let preferences=workspace.docking.view_preferences();
+        assert_eq!(Preferences::decode(&preferences.encode()),Some(preferences));
+        assert_eq!(preferences.views[0].selection.axis,3);
+        workspace.views[0].selection.axis=crate::viewport_constraints::FREE;
+        workspace.restore_view_preferences();
+        assert_eq!(workspace.views[0].selection.axis,3);
+    }
+
+    #[test]
     fn viewport_scale_gizmo_center_commits_once_and_undoes() {
         let ctx=egui::Context::default();
         let mut workspace=Workspace::initial();
@@ -3148,6 +3287,7 @@ mod tests {
         render(&mut workspace,vec![egui::Event::PointerMoved(end)]);
         let drag=&workspace.real_move.as_ref().unwrap().drag;
         assert_eq!(drag.handle,maxcraft_viewport::GizmoHandle::Uniform);
+        assert_eq!(workspace.views[0].selection.axis,crate::viewport_constraints::FREE);
         assert_eq!(drag.scale_factors(),Some([2.;3]));
         let transform=drag.candidate().unwrap().1;
         assert_eq!(transform.scale().to_array(),[2.;3]);
@@ -3199,6 +3339,7 @@ mod tests {
         render(&mut workspace,vec![egui::Event::PointerMoved(points[0]),button(points[0],true)]);
         render(&mut workspace,vec![egui::Event::PointerMoved(points[1])]);
         assert_eq!(workspace.real_move.as_ref().unwrap().drag.handle,maxcraft_viewport::GizmoHandle::Ring(maxcraft_viewport::GizmoAxis::Z));
+        assert_eq!(workspace.views[0].selection.axis,2);
         render(&mut workspace,[points[2],points[3],points[0],points[1]].into_iter().map(egui::Event::PointerMoved).collect());
         let drag=&workspace.real_move.as_ref().unwrap().drag;
         assert!((drag.angle().unwrap().to_degrees()-450.).abs()<1e-5);
@@ -3253,6 +3394,7 @@ mod tests {
         render(&mut workspace,vec![egui::Event::PointerMoved(start),button(start,true)]);
         render(&mut workspace,vec![egui::Event::PointerMoved(end)]);
         let active = workspace.real_move.as_ref().unwrap();
+        assert_eq!(workspace.views[0].selection.axis,0);
         let (_,transform) = active.drag.candidate().unwrap();
         assert!((transform.translation().x()-1.0).abs()<1e-8);
         assert!(workspace.real_region_drag.is_none());
