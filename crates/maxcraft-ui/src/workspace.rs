@@ -755,7 +755,7 @@ impl Workspace {
         let changed=self.picked_reference!=picked;
         self.picked_reference=picked;
         if before==current && !changed && current!=crate::real_reference::PICK {return;}
-        self.picking_reference=!self.explorer.is_samples() && current==crate::real_reference::PICK
+        self.picking_reference = !self.explorer.is_samples() && current==crate::real_reference::PICK
             && !self.dialogs.reference_settings().use_pivot
             && self.picked_reference.is_none();
         // An explicitly deleted reference remains unresolved, rather
@@ -787,7 +787,7 @@ impl Workspace {
         match request {
             crate::real_reference::PickRequest::New=>{
                 self.toolbar.set_reference_index(crate::real_reference::PICK);
-                self.picking_reference=!self.dialogs.reference_settings().use_pivot;
+                self.picking_reference = !self.dialogs.reference_settings().use_pivot;
                 self.real_move=None;
                 self.real_region_drag=None;
                 self.real_fence=None;
@@ -1886,7 +1886,7 @@ impl Workspace {
             _ => None,
         };
         let reference_settings=self.dialogs.reference_settings();
-        let pick_mode=!samples && self.picking_reference && tools.coordinates==crate::real_reference::PICK
+        let pick_mode = !samples && self.picking_reference && tools.coordinates==crate::real_reference::PICK
             && !reference_settings.use_pivot;
         let reference_source=(tools.coordinates,reference_settings,self.picked_reference);
         let move_enabled = !pick_mode && !samples && interactive && mode == Mode::None && !screen_mode
@@ -3045,7 +3045,7 @@ impl Workspace {
                             let name=self.picked_reference.and_then(|id|self.scene_adapter.state().node(id))
                                 .map_or_else(||locale.text("None").to_owned(),|node|node.name().to_owned());
                             ui.label(name);
-                            let enabled=!menu_open && !self.real_selection.is_open() && !self.dialogs.reference_settings().use_pivot;
+                            let enabled = !menu_open && !self.real_selection.is_open() && !self.dialogs.reference_settings().use_pivot;
                             if ui.add_enabled(enabled,egui::Button::new(locale.text(if self.picking_reference {"Cancel"} else {"Pick"}))).clicked() {
                                 self.picking_reference = !self.picking_reference;
                                 self.real_move=None;
