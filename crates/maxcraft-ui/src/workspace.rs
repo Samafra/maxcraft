@@ -53,6 +53,34 @@ impl CommandAvailability<'_> {
     }
 }
 
+/// Supported real primary-drag tools. Unsupported sample-only regions
+/// cannot start a real document selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RealRegionKind { Rectangle, Circle }
+
+impl RealRegionKind {
+    fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "Rectangular Selection Region" => Some(Self::Rectangle),
+            "Circular Selection Region" => Some(Self::Circle),
+            _ => None,
+        }
+    }
+
+    // The disk keeps its press origin and radial distance. Clamp the
+    // endpoint to the initiating viewport, not the disk to a rectangle.
+    fn area(self, start: Pos2, end: Pos2, rect: Rect) -> crate::real_viewport::RegionArea {
+        use crate::real_viewport::RegionArea;
+        match self {
+            Self::Rectangle => RegionArea::Rectangle(Rect::from_two_pos(start, end).intersect(rect)),
+            Self::Circle => {
+                let end = Pos2::new(end.x.clamp(rect.left(), rect.right()), end.y.clamp(rect.top(), rect.bottom()));
+                RegionArea::Circle { center: start, radius: start.distance(end) }
+            }
+        }
+    }
+}
+
 /// One captured real region gesture. The start, camera, document revision
 /// and viewport rectangle must still agree at release; no live selection.
 #[derive(Clone, Copy)]
@@ -60,6 +88,7 @@ struct RealRegionDrag {
     index: usize,
     start: Pos2,
     rect: Rect,
+    kind: RealRegionKind,
     view: ViewState,
     crossing: bool,
     revision: u64,
@@ -1532,7 +1561,7 @@ impl Workspace {
         }
     }
 
-    fn pick_viewport_region(&mut self, index: usize, rect: Rect, region: Rect, crossing: bool, mode: maxcraft_scene::SelectionMode) {
+    fn pick_viewport_region(&mut self, index: usize, rect: Rect, region: crate::real_viewport::RegionArea, crossing: bool, mode: maxcraft_scene::SelectionMode) {
         self.viewport_fit_status = None;
         self.real_edit.clear_message();
         self.real_selection.clear_error();
@@ -1558,13 +1587,14 @@ impl Workspace {
             && !self.profile_manager_open && !self.quad.is_open() && !self.search.open
             && !ui.ctx().memory(|memory| memory.any_popup_open());
         let tools = self.toolbar.selection_tools();
-        let rectangular = !samples && interactive && mode == Mode::None
-            && tools.region_key() == "Rectangular Selection Region"
+        let region_kind = RealRegionKind::from_key(tools.region_key());
+        let region_enabled = !samples && interactive && mode == Mode::None
+            && region_kind.is_some()
             && matches!(tools.mode_key(), "Select" | "Move" | "Rotate" | "Scale")
             && !self.real_selection.is_open() && !self.wheel_open && !self.docking.dragging()
             && !self.scene_adapter.state().selection_locked() && self.views[index].visual.visible(0);
         let response = ui.interact(rect, ui.id().with(("viewport", index)),
-            if interactive && (mode != Mode::None || rectangular) { egui::Sense::click_and_drag() } else { egui::Sense::click() });
+            if interactive && (mode != Mode::None || region_enabled) { egui::Sense::click_and_drag() } else { egui::Sense::click() });
         let extent = rect.width().min(rect.height()).max(1.0);
         if interactive && response.hovered() {
             let (scroll, pinch) = ui.input(|input| (input.raw_scroll_delta.y, input.zoom_delta()));
@@ -1649,19 +1679,19 @@ impl Workspace {
             && !input.key_pressed(egui::Key::Escape));
         let selection_mode = crate::scene_selection::viewport_click_mode(modifiers);
         if self.real_region_drag.is_some_and(|drag| drag.index == index
-            && (!rectangular || !quiet || selection_mode.is_none() || drag.rect != rect
-                || drag.view != self.views[index] || drag.crossing != tools.crossing
+            && (!region_enabled || !quiet || selection_mode.is_none() || drag.rect != rect
+                || Some(drag.kind) != region_kind || drag.view != self.views[index] || drag.crossing != tools.crossing
                 || drag.revision != self.scene_adapter.revision()))
         {
             self.real_region_drag = None;
         }
-        if rectangular && quiet && selection_mode.is_some() && response.drag_started_by(egui::PointerButton::Primary) {
-            if let Some(start) = ui.input(|input| input.pointer.press_origin()).filter(|&p| {
+        if region_enabled && quiet && selection_mode.is_some() && response.drag_started_by(egui::PointerButton::Primary) {
+            if let (Some(kind), Some(start)) = (region_kind, ui.input(|input| input.pointer.press_origin()).filter(|&p| {
                 self.viewport_pick_allowed(index, rect, p, modifiers)
-            }) {
+            })) {
                 self.active_view = index;
                 self.real_region_drag = Some(RealRegionDrag {
-                    index, start, rect, view: self.views[index], crossing: tools.crossing,
+                    index, start, rect, kind, view: self.views[index], crossing: tools.crossing,
                     revision: self.scene_adapter.revision(),
                 });
             }
@@ -1672,8 +1702,12 @@ impl Workspace {
             if let (Some(drag), Some(end), Some(selection_mode)) = (
                 self.real_region_drag.take(), ui.input(|input| input.pointer.latest_pos()), selection_mode,
             ) {
-                let region = Rect::from_two_pos(drag.start, end).intersect(rect);
-                if region.width() > theme::VIEW_REGION_MIN && region.height() > theme::VIEW_REGION_MIN {
+                let region = drag.kind.area(drag.start, end, rect);
+                let large_enough = match region {
+                    crate::real_viewport::RegionArea::Rectangle(region) => region.width() > theme::VIEW_REGION_MIN && region.height() > theme::VIEW_REGION_MIN,
+                    crate::real_viewport::RegionArea::Circle { radius, .. } => radius.is_finite() && radius > theme::VIEW_REGION_MIN,
+                };
+                if large_enough {
                     self.pick_viewport_region(index, rect, region, drag.crossing, selection_mode);
                     ui.ctx().request_repaint();
                 }
@@ -1838,8 +1872,17 @@ impl Workspace {
         }
         if let Some(drag) = self.real_region_drag.filter(|drag| drag.index == index) {
             if let Some(end) = ui.input(|input| input.pointer.latest_pos()) {
-                painter.rect_stroke(Rect::from_two_pos(drag.start, end).intersect(rect), 0.0,
-                    Stroke::new(theme::VIEW_BORDER, theme::ACTIVE_BORDER), egui::StrokeKind::Inside);
+                let stroke = Stroke::new(theme::VIEW_BORDER, theme::ACTIVE_BORDER);
+                match drag.kind.area(drag.start, end, rect) {
+                    crate::real_viewport::RegionArea::Rectangle(region) => {
+                        painter.rect_stroke(region, 0.0, stroke, egui::StrokeKind::Inside);
+                    }
+                    crate::real_viewport::RegionArea::Circle { center, radius } => {
+                        // Same radial geometry as the query; clip only the
+                        // paint to the initiating viewport.
+                        if radius.is_finite() { painter.circle_stroke(center, radius, stroke); }
+                    }
+                }
             }
         }
         if enabled && mode == Mode::ZoomRegion && self.active_view == index {
@@ -2661,6 +2704,64 @@ mod tests {
         assert!(workspace.scene_adapter.state().is_selected(id));
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().selection_count(), 0);
+    }
+
+    #[test]
+    fn viewport_circular_region_preserves_origin_and_clamps_endpoint() {
+        use crate::real_viewport::RegionArea;
+        let rect = Rect::from_min_size(Pos2::new(20.0, 30.0), Vec2::new(600.0, 400.0));
+        let start = rect.center();
+        assert_eq!(RealRegionKind::Circle.area(start, start + Vec2::new(30.0, 40.0), rect),
+            RegionArea::Circle { center: start, radius: 50.0 });
+        assert_eq!(RealRegionKind::Circle.area(start, Pos2::new(rect.right() + 100.0, start.y), rect),
+            RegionArea::Circle { center: start, radius: 300.0 });
+        assert_eq!(RealRegionKind::from_key("Circular Selection Region"), Some(RealRegionKind::Circle));
+        assert_eq!(RealRegionKind::from_key("Lasso Selection Region"), None);
+    }
+
+    #[test]
+    fn viewport_circular_region_commits_on_release_and_undoes_once() {
+        let ctx = egui::Context::default();
+        let mut workspace = Workspace::initial();
+        workspace.active_view = 0;
+        workspace.cube_visibility = CubeVisibility::Hidden;
+        let mut tools = workspace.toolbar.selection_tools();
+        tools.region = 1;
+        workspace.toolbar.restore_selection_tools(tools);
+        let maxcraft_scene::SceneCommandOutcome::NodeCreated(id) = workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+            name: "Circular region box", transform: maxcraft_core::Transform::IDENTITY,
+            params: maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap() else { panic!("box"); };
+        let rect = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::new(600.0, 400.0));
+        let start = rect.center();
+        // Pure horizontal drag must be valid for a circle (unlike a rectangle).
+        let end = start + Vec2::new(100.0, 0.0);
+        let render = |workspace: &mut Workspace, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+                events, ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| workspace.draw_view(ui, rect, 0));
+            });
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+        };
+        render(&mut workspace, vec![]);
+        let before = workspace.scene_adapter.summary();
+        render(&mut workspace, vec![egui::Event::PointerMoved(start), button(start, true)]);
+        render(&mut workspace, vec![egui::Event::PointerMoved(end)]);
+        assert_eq!(workspace.scene_adapter.summary(), before);
+        assert!(workspace.real_region_drag.is_some_and(|drag| drag.kind == RealRegionKind::Circle));
+        render(&mut workspace, vec![button(end, false)]);
+        assert!(workspace.scene_adapter.state().is_selected(id));
+        assert!(workspace.real_region_drag.is_none());
+        assert!(!workspace.maximized);
+        workspace.scene_adapter.undo();
+        assert_eq!(workspace.scene_adapter.state().selection_count(), 0);
+        workspace.scene_adapter.redo();
+        assert!(workspace.scene_adapter.state().is_selected(id));
     }
 
     #[test]

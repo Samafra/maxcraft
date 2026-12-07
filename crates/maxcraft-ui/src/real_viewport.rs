@@ -141,21 +141,37 @@ pub(crate) fn pick_point(state: &SceneState, view: ViewState, rect: Rect, point:
     }
 }
 
+/// Absolute UI coordinates, converted once into viewport-local logical
+/// pixels before invoking the independent region engine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum RegionArea {
+    Rectangle(Rect),
+    Circle { center: Pos2, radius: f32 },
+}
+
 /// A blocked region is distinct from an empty eligible result. Query only
 /// selectable real geometry; unlike point picking, occlusion is irrelevant.
 /// The aggregate budget is shared by all eligible objects in this query.
-pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, region: Rect, crossing: bool) -> ViewportResult<Option<Vec<NodeId>>> {
+pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, region: RegionArea, crossing: bool) -> ViewportResult<Option<Vec<NodeId>>> {
     if state.selection_locked() || !view.display.enabled || !view.visual.visible(0) {
         return Ok(None);
     }
     let camera = camera_for(view, viewport_size(rect)?)?;
-    let region = region.intersect(rect);
-    let local_min = region.min - rect.min;
-    let local_max = region.max - rect.min;
-    let bounds = maxcraft_viewport::SelectionRect::new(
-        WorldVec2::new(f64::from(local_min.x), f64::from(local_min.y))?,
-        WorldVec2::new(f64::from(local_max.x), f64::from(local_max.y))?,
-    )?;
+    use maxcraft_viewport::{SelectionCircle, SelectionRect, SelectionRegion};
+    let local = |point: Pos2| {
+        let point = point - rect.min;
+        WorldVec2::new(f64::from(point.x), f64::from(point.y))
+    };
+    let bounds = match region {
+        RegionArea::Rectangle(region) => {
+            let clipped = region.intersect(rect);
+            SelectionRegion::Rectangle(SelectionRect::new(local(clipped.min)?, local(clipped.max)?)?)
+        }
+        RegionArea::Circle { center, radius } => {
+            if !rect.contains(center) { return Err(ViewportError::CoordinateRange); }
+            SelectionRegion::Circle(SelectionCircle::new(local(center)?, f64::from(radius))?)
+        }
+    };
     let mut ids = Vec::new();
     let (mut objects, mut vertices, mut corners, mut work) = (0_usize, 0_usize, 0_usize, 0_usize);
     for node in state.nodes() {
@@ -178,7 +194,7 @@ pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, regio
             }
         }
         let model = state.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
-        if maxcraft_viewport::region_matches(mesh, model, camera, bounds, crossing)? {
+        if maxcraft_viewport::selection_region_matches(mesh, model, camera, bounds, crossing)? {
             ids.try_reserve(1).map_err(|_| ViewportError::AllocationFailed)?;
             ids.push(id);
         }
@@ -829,6 +845,39 @@ mod tests {
     fn near(a: f64, b: f64) { assert!((a-b).abs() < 1e-7, "{a} != {b}"); }
 
     #[test]
+    fn circular_region_pick_uses_true_disk_and_viewport_origin() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let state = ViewState::new(ViewKind::Top);
+        let rect = nav_rect();
+        let small = RegionArea::Circle { center: rect.center(), radius: 2.0 };
+        let large = RegionArea::Circle { center: rect.center(), radius: 150.0 };
+        let outside = RegionArea::Circle { center: rect.min + Vec2::splat(30.0), radius: 2.0 };
+        let before = scene.state().clone();
+        assert_eq!(pick_region(scene.state(), state, rect, small, false).unwrap(), Some(vec![]));
+        assert_eq!(pick_region(scene.state(), state, rect, small, true).unwrap(), Some(vec![id]));
+        assert_eq!(pick_region(scene.state(), state, rect, large, false).unwrap(), Some(vec![id]));
+        assert_eq!(pick_region(scene.state(), state, rect, outside, true).unwrap(), Some(vec![]));
+        assert_eq!(scene.state(), &before);
+    }
+
+    #[test]
+    fn circular_region_pick_respects_shared_eligibility_and_lock() {
+        let mut scene = SceneAdapter::initial();
+        let a = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
+        let b = create(&mut scene, PrimitiveKind::Sphere, translation(0.0, 0.0, 3.0));
+        let state = ViewState::new(ViewKind::Top);
+        let rect = nav_rect();
+        let area = RegionArea::Circle { center: rect.center(), radius: 100.0 };
+        let ids = pick_region(scene.state(), state, rect, area, true).unwrap().unwrap();
+        assert!(ids.contains(&a) && ids.contains(&b));
+        scene.execute(SceneCommand::SetNodeProperties { id: b, properties: NodeProperties { frozen: true, ..Default::default() } }).unwrap();
+        assert_eq!(pick_region(scene.state(), state, rect, area, true).unwrap(), Some(vec![a]));
+        scene.execute(SceneCommand::SetSelectionLocked { locked: true }).unwrap();
+        assert_eq!(pick_region(scene.state(), state, rect, area, true).unwrap(), None);
+    }
+
+    #[test]
     fn region_pick_distinguishes_window_crossing_and_empty_background() {
         let mut scene = SceneAdapter::initial();
         let id = create(&mut scene, PrimitiveKind::Box, Transform::IDENTITY);
@@ -837,10 +886,10 @@ mod tests {
         let rect = nav_rect();
         let small = Rect::from_center_size(rect.center(), Vec2::splat(2.0));
         let before = scene.state().clone();
-        assert_eq!(pick_region(scene.state(), state, rect, small, false).unwrap(), Some(vec![]));
-        assert_eq!(pick_region(scene.state(), state, rect, small, true).unwrap(), Some(vec![id]));
-        assert_eq!(pick_region(scene.state(), state, rect, rect, false).unwrap(), Some(vec![id]));
-        assert_eq!(pick_region(scene.state(), state, rect, rect, true).unwrap(), Some(vec![id]));
+        assert_eq!(pick_region(scene.state(), state, rect, RegionArea::Rectangle(small), false).unwrap(), Some(vec![]));
+        assert_eq!(pick_region(scene.state(), state, rect, RegionArea::Rectangle(small), true).unwrap(), Some(vec![id]));
+        assert_eq!(pick_region(scene.state(), state, rect, RegionArea::Rectangle(rect), false).unwrap(), Some(vec![id]));
+        assert_eq!(pick_region(scene.state(), state, rect, RegionArea::Rectangle(rect), true).unwrap(), Some(vec![id]));
         assert!(!scene.state().is_selected(far));
         assert_eq!(scene.state(), &before);
     }
@@ -852,12 +901,12 @@ mod tests {
         let b = create(&mut scene, PrimitiveKind::Sphere, translation(0.0, 0.0, 3.0));
         let state = ViewState::new(ViewKind::Top);
         let rect = nav_rect();
-        let ids = pick_region(scene.state(), state, rect, rect, true).unwrap().unwrap();
+        let ids = pick_region(scene.state(), state, rect, RegionArea::Rectangle(rect), true).unwrap().unwrap();
         assert!(ids.contains(&a) && ids.contains(&b));
         scene.execute(SceneCommand::SetNodeProperties { id: b, properties: maxcraft_scene::NodeProperties { frozen: true, ..Default::default() } }).unwrap();
-        assert_eq!(pick_region(scene.state(), state, rect, rect, true).unwrap(), Some(vec![a]));
+        assert_eq!(pick_region(scene.state(), state, rect, RegionArea::Rectangle(rect), true).unwrap(), Some(vec![a]));
         scene.execute(SceneCommand::SetSelectionLocked { locked: true }).unwrap();
-        assert_eq!(pick_region(scene.state(), state, rect, rect, true).unwrap(), None);
+        assert_eq!(pick_region(scene.state(), state, rect, RegionArea::Rectangle(rect), true).unwrap(), None);
     }
 
     #[test]

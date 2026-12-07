@@ -7,3 +7,5 @@ Real drag starts only in rectangular region mode with Select/Move/Rotate/Scale, 
 Six new tests: two engine region tests, two real adapter tests, one batch-history test and one egui release test. Run cargo test -p maxcraft-viewport --locked rectangular_region; cargo test -p maxcraft-ui --locked region_pick; cargo test -p maxcraft-ui --locked viewport_region_batch; cargo test -p maxcraft-ui --locked viewport_rectangular_region; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. No local Rust execution or platform certification claimed. Test native trackpad drag, modifiers, cancellations and layout/overlay interactions.
 
 Next: additional region shapes. No lasso/fence/circle/paint real selection, subobject picking, viewport transform manipulator or GPU acceleration in this phase.
+
+Accepted 106/106 at ae020dc3552b.

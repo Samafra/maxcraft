@@ -1,4 +1,4 @@
-//! Read-only rectangular object-region queries. Independent of GUI and scene history.
+//! Read-only rectangular and circular object-region queries. Independent of GUI and scene history.
 use crate::{project_surface, project_wireframe, ViewProjection, ViewportError, ViewportResult, MAX_SURFACE_VERTICES};
 use maxcraft_core::{Matrix4, Vec2};
 use maxcraft_geometry::Mesh;
@@ -24,6 +24,114 @@ impl SelectionRect {
     }
 }
 
+/// Inclusive disk in viewport-local logical pixels, with an isotropic
+/// radius (a circle even in a wide or tall viewport).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SelectionCircle {
+    center: Vec2,
+    radius: f64,
+}
+
+impl SelectionCircle {
+    pub fn new(center: Vec2, radius: f64) -> ViewportResult<Self> {
+        if center.x() < 0.0 || center.y() < 0.0 || !radius.is_finite() || radius <= 0.0 {
+            return Err(ViewportError::CoordinateRange);
+        }
+        Ok(Self { center, radius })
+    }
+
+    fn contains(self, point: Vec2) -> bool {
+        (point.x() - self.center.x()).hypot(point.y() - self.center.y()) <= self.radius
+    }
+}
+
+/// Real selection regions use the same clipped-surface and original-vertex
+/// contract. Rectangles and disks are convex, so all source vertices inside
+/// the region imply all source faces inside it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SelectionRegion {
+    Rectangle(SelectionRect),
+    Circle(SelectionCircle),
+}
+
+impl SelectionRegion {
+    fn contains(self, point: Vec2) -> bool {
+        match self {
+            Self::Rectangle(rect) => rect.contains(point),
+            Self::Circle(circle) => circle.contains(point),
+        }
+    }
+
+    fn validate(self, view: ViewProjection) -> ViewportResult<()> {
+        let size = view.size();
+        let valid = match self {
+            Self::Rectangle(rect) => rect.max.x() <= size.width() && rect.max.y() <= size.height(),
+            Self::Circle(circle) => circle.center.x() <= size.width() && circle.center.y() <= size.height(),
+        };
+        if !valid { return Err(ViewportError::CoordinateRange); }
+        Ok(())
+    }
+
+    fn intersects(self, points: &[Vec2], view: ViewProjection) -> bool {
+        let size = view.size();
+        match self {
+            Self::Rectangle(rect) => {
+                let normalize = |p: Vec2| [p.x() / size.width(), p.y() / size.height()];
+                let [x0, y0] = normalize(rect.min);
+                let [x1, y1] = normalize(rect.max);
+                let mut normalized = [[0.0; 2]; 3];
+                for (target, &point) in normalized.iter_mut().zip(points) {
+                    *target = normalize(point);
+                }
+                intersects(&normalized[..points.len()], [x0, y0, x1, y1])
+            }
+            Self::Circle(circle) => {
+                // A common scale preserves Euclidean distances. Including
+                // the radius also bounds products for very large disks.
+                let scale = size.width().max(size.height()).max(circle.radius);
+                let normalize = |p: Vec2| [(p.x() - circle.center.x()) / scale, (p.y() - circle.center.y()) / scale];
+                let mut normalized = [[0.0; 2]; 3];
+                for (target, &point) in normalized.iter_mut().zip(points) {
+                    *target = normalize(point);
+                }
+                disk_intersects(&normalized[..points.len()], circle.radius / scale)
+            }
+        }
+    }
+}
+
+// Points are translated so the disk is centered at the origin and scaled
+// isotropically. Check distance to every edge, or whether the center lies
+// inside a nondegenerate triangle. This detects disk-in-face intersections,
+// tangencies and edge-only geometry without a bounding-box approximation.
+fn disk_intersects(points: &[[f64; 2]], radius: f64) -> bool {
+    let edge_pairs = || points.iter().zip(points.iter().cycle().skip(1));
+    if edge_pairs().any(|(a, b)| {
+        let dx = b[0] - a[0];
+        let dy = b[1] - a[1];
+        let length = dx.hypot(dy);
+        if length == 0.0 {
+            return a[0].hypot(a[1]) <= radius;
+        }
+        let ux = dx / length;
+        let uy = dy / length;
+        let distance = (-a[0] * ux - a[1] * uy).clamp(0.0, length);
+        (a[0] + distance * ux).hypot(a[1] + distance * uy) <= radius
+    }) {
+        return true;
+    }
+    if let [a, b, c] = points {
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if area != 0.0 {
+            return edge_pairs().all(|(p, q)| {
+                let side = p[0] * q[1] - p[1] * q[0];
+                if area > 0.0 { side >= 0.0 } else { side <= 0.0 }
+            });
+        }
+    }
+    false
+}
+
 // Convex polygon/segment versus rectangle via separating axes. Normalize
 // viewport coordinates before products; inclusive contact counts as crossing.
 fn intersects(points: &[[f64; 2]], bounds: [f64; 4]) -> bool {
@@ -44,15 +152,17 @@ fn intersects(points: &[[f64; 2]], bounds: [f64; 4]) -> bool {
         })
 }
 
+/// Backward-compatible rectangular query entry point.
+pub fn region_matches(mesh: &Mesh, model: Matrix4, view: ViewProjection, region: SelectionRect, crossing: bool) -> ViewportResult<bool> {
+    selection_region_matches(mesh, model, view, SelectionRegion::Rectangle(region), crossing)
+}
+
 /// Window requires every original mesh vertex inside both the frustum and
-/// the rectangle (no selection of partially offscreen objects). Crossing
+/// the region (no selection of partially offscreen objects). Crossing
 /// tests clipped polygon interiors and original edges, including edge-on
 /// geometry. Neither mode performs depth/occlusion filtering or uses AABBs.
-pub fn region_matches(mesh: &Mesh, model: Matrix4, view: ViewProjection, region: SelectionRect, crossing: bool) -> ViewportResult<bool> {
-    let size = view.size();
-    if region.max.x() > size.width() || region.max.y() > size.height() {
-        return Err(ViewportError::CoordinateRange);
-    }
+pub fn selection_region_matches(mesh: &Mesh, model: Matrix4, view: ViewProjection, region: SelectionRegion, crossing: bool) -> ViewportResult<bool> {
+    region.validate(view)?;
     if !model.is_affine() { return Err(ViewportError::NonAffineModel); }
     if mesh.vertex_count() > MAX_SURFACE_VERTICES { return Err(ViewportError::WorkLimitExceeded); }
     if mesh.face_count() == 0 { return Ok(false); }
@@ -64,28 +174,50 @@ pub fn region_matches(mesh: &Mesh, model: Matrix4, view: ViewProjection, region:
         }
         return Ok(inside);
     }
-    let normalize = |p: Vec2| [p.x() / size.width(), p.y() / size.height()];
-    let [x0, y0] = normalize(region.min);
-    let [x1, y1] = normalize(region.max);
-    let bounds = [x0, y0, x1, y1];
     let triangles = project_surface(mesh, model, view)?;
     if triangles.iter().any(|surface| {
-        let points = surface.triangle.vertices().map(|vertex| normalize(vertex.point().position()));
-        intersects(&points, bounds)
+        let points = surface.triangle.vertices().map(|vertex| vertex.point().position());
+        region.intersects(&points, view)
     }) {
         return Ok(true);
     }
     // Surface projection intentionally discards zero-area triangles. Use
     // clipped real edges as well so an edge-on plane can still be selected.
     let edges = project_wireframe(mesh, model, view)?;
-    Ok(edges.iter().any(|edge| intersects(&[
-        normalize(edge.segment.start.position()), normalize(edge.segment.end.position()),
-    ], bounds)))
+    Ok(edges.iter().any(|edge| region.intersects(&[
+        edge.segment.start.position(), edge.segment.end.position(),
+    ], view)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn circular_region_intersection_handles_faces_edges_and_tangency() {
+        assert!(disk_intersects(&[[-3.0, -2.0], [3.0, -2.0], [0.0, 3.0]], 0.5));
+        assert!(disk_intersects(&[[0.0, 3.0], [3.0, -2.0], [-3.0, -2.0]], 0.5));
+        assert!(disk_intersects(&[[-2.0, 1.0], [2.0, 1.0]], 1.0));
+        assert!(!disk_intersects(&[[-2.0, 1.1], [2.0, 1.1]], 1.0));
+        assert!(!disk_intersects(&[[0.9, 0.9], [1.1, 0.9], [0.9, 1.1]], 1.0));
+        assert!(disk_intersects(&[[0.5, 0.5], [0.5, 0.5]], 1.0));
+        assert!(!disk_intersects(&[[2.0, 2.0], [2.0, 2.0]], 1.0));
+        assert!(!disk_intersects(&[[2.0, 0.0], [3.0, 0.0], [4.0, 0.0]], 1.0));
+        assert!(disk_intersects(&[[-2.0, 0.0], [2.0, 0.0], [3.0, 0.0]], 1.0));
+    }
+
+    #[test]
+    fn circular_region_validates_radius_and_inclusive_containment() {
+        let center = Vec2::new(10.0, 20.0).unwrap();
+        let circle = SelectionCircle::new(center, 5.0).unwrap();
+        assert!(circle.contains(center));
+        assert!(circle.contains(Vec2::new(13.0, 24.0).unwrap()));
+        assert!(!circle.contains(Vec2::new(15.0, 25.0).unwrap()));
+        for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(SelectionCircle::new(center, invalid).is_err());
+        }
+        assert!(SelectionCircle::new(Vec2::new(-1.0, 0.0).unwrap(), 1.0).is_err());
+    }
 
     #[test]
     fn rectangular_region_intersection_includes_interior_and_boundary() {

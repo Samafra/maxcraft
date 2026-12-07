@@ -245,4 +245,8 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 
 
 ## Phase 2.05.E.4 — Rectangular Window/Crossing selection
-2.05.E.3 accepted 67/67 at f583d4c30e0c. Independent exact projected rectangle intersection for clipped surfaces and original edges; Window requires all original vertices within viewport and rectangle. Occluded eligible objects included. Real primary drag uses the existing rectangular and Window/Crossing controls; one atomic replace/add/remove batch at release. Other region types, transform gestures and exact reference behavior pending. See [contracts](viewport-2.05-e-4.md). Local validation pending.
+2.05.E.3 accepted 67/67 at f583d4c30e0c. Independent exact projected rectangle intersection for clipped surfaces and original edges; Window requires all original vertices within viewport and rectangle. Occluded eligible objects included. Real primary drag uses the existing rectangular and Window/Crossing controls; one atomic replace/add/remove batch at release. Other region types, transform gestures and exact reference behavior pending. See [contracts](viewport-2.05-e-4.md). Accepted 106/106 at ae020dc3552b.
+
+
+## Phase 2.05.E.5 — Circular Window/Crossing selection
+2.05.E.4 accepted 106/106. Exact screen-space disk containment and clipped triangle/edge intersection, shared eligibility and atomic region batch. Center at press origin, radial drag, endpoint clamped to initiating viewport, clipped paint. Rectangular region entry point retained. See [contracts](viewport-2.05-e-5.md). Local validation pending.
