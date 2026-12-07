@@ -294,6 +294,15 @@ impl EditUi {
         self.error = scene.move_selection_world(displacement).err().map(EditError::History);
     }
 
+    pub(crate) fn commit_viewport_selection_rotate(&mut self, scene: &mut SceneAdapter, axis: Vec3, radians: f64, center: Option<Vec3>) {
+        self.error = None;
+        if scene.state().selection_count() < 2 {
+            self.error = Some(EditError::Stale);
+            return;
+        }
+        self.error = scene.rotate_selection_world(axis,radians,center).err().map(EditError::History);
+    }
+
     pub(crate) fn center_pivot(&mut self, scene: &mut SceneAdapter) {
         self.error = None;
         let Some((id, transform)) = centered_pivot(scene.state()) else {

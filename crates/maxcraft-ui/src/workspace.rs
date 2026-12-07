@@ -2044,6 +2044,8 @@ impl Workspace {
             if let Some(active) = self.real_move.take().filter(|_|release.is_some()) {
                 if let Some(displacement) = active.drag.selection_displacement() {
                     self.real_edit.commit_viewport_selection_move(&mut self.scene_adapter,displacement);
+                } else if let Some((axis,radians,center)) = active.drag.selection_rotation() {
+                    self.real_edit.commit_viewport_selection_rotate(&mut self.scene_adapter,axis,radians,center);
                 } else if let Some((id,transform)) = active.drag.candidate() {
                     let mode = match gizmo_mode {
                         Some(maxcraft_viewport::GizmoMode::Rotate) => crate::viewport_precision::TransformMode::Rotate,
@@ -3611,6 +3613,58 @@ mod tests {
         assert_eq!(workspace.scene_adapter.state(),&baseline);
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),transform);
+    }
+
+    #[test]
+    fn viewport_multi_rotate_gizmo_commits_once() {
+        use maxcraft_core::{Quaternion,Transform,Vec3 as WorldVec3};
+        use maxcraft_scene::{SceneCommand,SceneCommandOutcome,SelectionMode};
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        workspace.toolbar.select_mode("Rotate");
+        let mut tools=workspace.toolbar.selection_tools();
+        tools.coordinates=2;
+        tools.center=1;
+        workspace.toolbar.restore_selection_tools(tools);
+        let mut ids=Vec::new();
+        for x in [-2.,2.] {
+            let SceneCommandOutcome::NodeCreated(id)=workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+                name:"Box",transform:Transform::new(WorldVec3::new(x,0.,0.).unwrap(),Quaternion::IDENTITY,WorldVec3::ONE),
+                params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+            }).unwrap() else {panic!("box");};
+            ids.push(id);
+        }
+        workspace.scene_adapter_mut().execute(SceneCommand::SelectNodes {mode:SelectionMode::Replace,ids:&ids}).unwrap();
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let c=rect.center();
+        let start=c+Vec2::new(30.,-30.);
+        let end=c+Vec2::new(-30.,-30.);
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button=|pos,pressed|egui::Event::PointerButton {
+            pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE,
+        };
+        render(&mut workspace,vec![]);
+        let before=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        render(&mut workspace,vec![egui::Event::PointerMoved(start),button(start,true)]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(end)]);
+        let drag=&workspace.real_move.as_ref().unwrap().drag;
+        assert!(drag.selection_rotation().is_some());
+        let preview=drag.preview().unwrap().0.clone();
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        render(&mut workspace,vec![button(end,false)]);
+        assert_eq!(workspace.scene_adapter.revision(),revision+1);
+        assert_eq!(workspace.scene_adapter.state(),&preview);
+        workspace.scene_adapter.undo();
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        workspace.scene_adapter.redo();
+        assert_eq!(workspace.scene_adapter.state(),&preview);
     }
 
     #[test]

@@ -157,6 +157,12 @@ impl SceneAdapter {
         result
     }
 
+    pub(crate) fn rotate_selection_world(&mut self, axis: Vec3, radians: f64, center: Option<Vec3>) -> Result<bool, HistoryError<SceneError>> {
+        let result = self.history.rotate_selection_world(axis,radians,center);
+        if matches!(result, Ok(true)) { self.revision = self.revision.wrapping_add(1); }
+        result
+    }
+
     pub fn undo(&mut self) -> Option<CommandKey> {
         let result = self.history.undo();
         if result.is_some() { self.revision = self.revision.wrapping_add(1); }
@@ -235,6 +241,7 @@ pub fn scene_error_text(locale: Locale, error: SceneError) -> &'static str {
         SceneError::GeometryRequiresNodeKind(_) => "Primitive requires a geometry node",
         SceneError::NodeAlreadyHasGeometry(_) => "Scene node already has geometry",
         SceneError::NodeHasNoGeometry(_) => "Scene node has no geometry",
+        SceneError::IncompatibleRotationParent(_) => "Incompatible rotation parent frame",
     };
     locale.text(key)
 }

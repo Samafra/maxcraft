@@ -1596,3 +1596,4 @@ Real scene supports surface and edge modes	La escena real admite modos de superf
 Surface preview unavailable; showing wireframe	Representación de superficies no disponible; se muestra la estructura alámbrica
 Real scene supports surface, edge and bounds modes	La escena real admite modos de superficies, aristas y cajas delimitadoras
 Viewport selection unavailable	Selección desde el visor no disponible
+Incompatible rotation parent frame	Sistema de referencia padre incompatible con la rotación

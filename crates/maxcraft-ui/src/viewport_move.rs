@@ -17,6 +17,7 @@ pub(crate) struct Target {
     frame: GizmoFrame,
     edit: Option<PivotEdit>,
     multiple: bool,
+    individual_pivots: bool,
 }
 
 impl Target {
@@ -31,7 +32,7 @@ impl Target {
         }
         let parent_inverse = scene.parent_matrix(id).map_err(|_| ViewportError::CoordinateRange)?.inverse()?;
         let pivot = scene.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?.transform_point(Vec3::ZERO)?;
-        Ok(Some(Self { id, original: node.local_transform(), parent_inverse, object_origin: pivot, frame: GizmoFrame::world(pivot), edit: None, multiple: false }))
+        Ok(Some(Self { id, original: node.local_transform(), parent_inverse, object_origin: pivot, frame: GizmoFrame::world(pivot), edit: None, multiple: false, individual_pivots: false }))
     }
 
     /// Multi-selection Move has one common frame at the world bounds
@@ -41,7 +42,10 @@ impl Target {
         if scene.selection_count() <= 1 {
             return Self::from_scene(scene);
         }
-        if mode != GizmoMode::Move {
+        if mode == GizmoMode::Scale {
+            return Ok(None);
+        }
+        if mode == GizmoMode::Rotate && !scene.selection_rotation_supported().map_err(|_| ViewportError::CoordinateRange)? {
             return Ok(None);
         }
         let roots = scene.selected_transform_roots().map_err(|_| ViewportError::CoordinateRange)?;
@@ -59,7 +63,7 @@ impl Target {
         let pivot = bounds.ok_or(ViewportError::CoordinateRange)?.center()?;
         Ok(Some(Self {
             id, original: Transform::IDENTITY, parent_inverse: Matrix4::IDENTITY,
-            object_origin: pivot, frame: GizmoFrame::world(pivot), edit: None, multiple: true,
+            object_origin: pivot, frame: GizmoFrame::world(pivot), edit: None, multiple: true, individual_pivots: false,
         }))
     }
 
@@ -85,7 +89,7 @@ impl Target {
         // A shared Move cannot honestly use different object-local or
         // parent-local axes. Leave those multi-selection modes unavailable.
         let reference = if source.1.use_pivot { 7 } else { source.0 };
-        if self.multiple && (self.edit.is_some() || mode != GizmoMode::Move || matches!(reference, 3..=5)) {
+        if self.multiple && (self.edit.is_some() || mode == GizmoMode::Scale || matches!(reference, 3..=5)) {
             return Ok(None);
         }
         Ok(crate::real_reference::resolve(scene,self.id,self.frame.pivot(),mode,source,camera)?
@@ -97,6 +101,20 @@ impl Target {
         self, scene: &SceneState, mode: GizmoMode, center: usize,
         source: (usize, crate::viewport_reference::Settings, Option<NodeId>),
     ) -> ViewportResult<Option<Self>> {
+        if self.multiple && mode == GizmoMode::Rotate {
+            // The ring is shared; individual pivot mode rotates each
+            // independent root in place instead of orbiting this ring.
+            let (pivot,individual_pivots) = match center {
+                0 => (self.object_origin,true),
+                1 => (self.object_origin,false),
+                crate::real_center::COORDINATE_CENTER => {
+                    let Some(pivot) = crate::real_center::resolve(scene,self.id,mode,center,source)? else {return Ok(None);};
+                    (pivot,false)
+                }
+                _ => return Ok(None),
+            };
+            return Ok(Some(Self {frame:self.frame.with_pivot(pivot),individual_pivots,..self}));
+        }
         if self.multiple || self.edit.is_some() {
             return Ok(Some(Self { frame: self.frame.with_pivot(self.object_origin), ..self }));
         }
@@ -129,7 +147,7 @@ impl Target {
     }
 
     pub(crate) fn project(self, view: ViewProjection, mode: GizmoMode, pixels: f64) -> ViewportResult<Option<ProjectedGizmo>> {
-        if (self.multiple && (mode != GizmoMode::Move || self.edit.is_some()))
+        if (self.multiple && (mode == GizmoMode::Scale || self.edit.is_some()))
             || (mode == GizmoMode::Rotate && !self.rotation_supported()?)
             || (mode == GizmoMode::Move && self.edit == Some(PivotEdit::HierarchyOnly))
             || (mode == GizmoMode::Scale && self.edit == Some(PivotEdit::PivotOnly))
@@ -263,7 +281,7 @@ impl Drag {
     pub(crate) fn new_rotation(target: Target,view: ViewProjection,handle: GizmoHandle,start: WorldVec2,
         gizmo: &ProjectedGizmo,pixels: f64) -> ViewportResult<Option<Self>> {
         let GizmoHandle::Ring(axis) = handle else { return Ok(None); };
-        if target.multiple || !target.rotation_supported()? { return Ok(None); }
+        if (target.multiple && target.edit.is_some()) || !target.rotation_supported()? { return Ok(None); }
         let Some(rotation) = Rotation::new(view,target.frame,axis,start,gizmo,pixels)? else { return Ok(None); };
         Ok(Some(Self {target,view,start,handle,preview:None,valid:true,rotation:Some(rotation),scale:None}))
     }
@@ -301,6 +319,25 @@ impl Drag {
     pub(crate) fn update(&mut self, scene: &SceneState, end: WorldVec2) -> ViewportResult<()> {
         self.valid = false;
         if self.target.multiple {
+            if let Some(rotation) = &mut self.rotation {
+                let Some(angle) = rotation.sample(end)? else {self.preview=None;return Ok(());};
+                let angle = reduced_angle(angle);
+                let GizmoHandle::Ring(axis) = self.handle else {return Err(ViewportError::CoordinateRange);};
+                if angle == 0.0 {self.preview=None;self.valid=true;return Ok(());}
+                let axis = self.target.frame.axis(axis);
+                let center = (!self.target.individual_pivots).then_some(self.target.frame.pivot());
+                // Encode the rotation and center policy, not one member's
+                // local TRS. Individual pivots differ from common zero.
+                let key = Transform::new(center.unwrap_or(Vec3::ZERO),Quaternion::from_axis_angle(axis,angle)?,
+                    if center.is_some() {Vec3::ONE} else {Vec3::ZERO});
+                if self.preview.as_ref().is_none_or(|(previous,_)| *previous != key) {
+                    let (state,changes) = scene.preview_selection_rotate(axis,angle,center)
+                        .map_err(|_| ViewportError::CoordinateRange)?;
+                    self.preview = if changes.is_empty() {None} else {Some((key,state))};
+                }
+                self.valid=true;
+                return Ok(());
+            }
             let Some(displacement) = delta(self.view, self.target, self.handle, self.start, end)? else {
                 self.preview = None;
                 return Ok(());
@@ -367,8 +404,17 @@ impl Drag {
 
     /// Separate release payload: never interpret a world delta as local TRS.
     pub(crate) fn selection_displacement(&self) -> Option<Vec3> {
-        if !self.target.multiple { return None; }
+        if !self.target.multiple || self.rotation.is_some() { return None; }
         self.preview().map(|(_, (_, key))| key.translation())
+    }
+
+    /// Typed rotation release payload, distinct from the cache token.
+    pub(crate) fn selection_rotation(&self) -> Option<(Vec3,f64,Option<Vec3>)> {
+        if !self.target.multiple {return None;}
+        self.preview()?;
+        let GizmoHandle::Ring(axis) = self.handle else {return None;};
+        Some((self.target.frame.axis(axis),reduced_angle(self.rotation.as_ref()?.angle()?),
+            (!self.target.individual_pivots).then_some(self.target.frame.pivot())))
     }
 
     pub(crate) fn invalidate(&mut self) {
@@ -813,6 +859,42 @@ mod tests {
     }
 
     #[test]
+    fn multi_rotate_centers_and_detached_release() {
+        let mut scene=SceneAdapter::initial();
+        let a=create(&mut scene,"A",Transform::new(v(-2.,0.,0.),Quaternion::IDENTITY,Vec3::ONE));
+        let b=create(&mut scene,"B",Transform::new(v(2.,0.,0.),Quaternion::IDENTITY,Vec3::ONE));
+        select(&mut scene,&[a,b]);
+        let before=scene.state().clone();
+        let settings=crate::viewport_reference::Settings::default();
+        for center in [0,1,2] {
+            let target=Target::for_mode(&before,GizmoMode::Rotate).unwrap().unwrap()
+                .with_reference(&before,GizmoMode::Rotate,(2,settings,None),(crate::viewport_controls::ViewKind::Top,view())).unwrap().unwrap()
+                .with_center(&before,GizmoMode::Rotate,center,(2,settings,None)).unwrap().unwrap();
+            let gizmo=target.project(view(),GizmoMode::Rotate,40.).unwrap().unwrap();
+            let mut drag=Drag::new_rotation(target,view(),GizmoHandle::Ring(GizmoAxis::Z),p(340.,200.),&gizmo,40.).unwrap().unwrap();
+            drag.update(&before,p(300.,160.)).unwrap();
+            let (axis,angle,pivot)=drag.selection_rotation().unwrap();
+            assert!(drag.selection_displacement().is_none());
+            assert!(drag.candidate().is_none());
+            assert_eq!(axis,Vec3::Z);
+            assert!((angle-std::f64::consts::FRAC_PI_2).abs()<1e-8);
+            // Default Box bounds need not be centered on its Z pivot.
+            // Compare the actual frozen center and expected world orbit.
+            if center==0 { assert!(pivot.is_none()); }
+            else if center==2 { assert_eq!(pivot,Some(Vec3::ZERO)); }
+            else { assert_eq!(pivot,Some(target.frame.pivot())); }
+            let (preview,_)=drag.preview().unwrap();
+            let expected=if let Some(c)=pivot {
+                c.try_add(Quaternion::from_axis_angle(axis,angle).unwrap().rotate(v(2.,0.,0.).try_sub(c).unwrap()).unwrap()).unwrap()
+            } else {v(2.,0.,0.)};
+            assert!(preview.node(b).unwrap().local_transform().translation().distance(expected).unwrap()<1e-8);
+            assert_eq!(scene.state(),&before);
+            drag.invalidate();
+            assert!(drag.selection_rotation().is_none());
+        }
+    }
+
+    #[test]
     fn multi_move_frame_and_detached_delta_preserve_selection() {
         let mut scene = SceneAdapter::initial();
         let a = create(&mut scene,"A",Transform::new(v(-2.,0.,0.),Quaternion::IDENTITY,Vec3::ONE));
@@ -821,7 +903,7 @@ mod tests {
         scene.execute(SceneCommand::SetSelectionLocked {locked:true}).unwrap();
         let before = scene.state().clone();
         let revision = scene.revision();
-        assert!(Target::for_mode(&before,GizmoMode::Rotate).unwrap().is_none());
+        assert!(Target::for_mode(&before,GizmoMode::Rotate).unwrap().is_some());
         assert!(Target::for_mode(&before,GizmoMode::Scale).unwrap().is_none());
         let target = Target::for_mode(&before,GizmoMode::Move).unwrap().unwrap();
         assert!(target.accepts_hit(&before,a) && target.accepts_hit(&before,b));

@@ -27,6 +27,7 @@ pub enum SceneError {
     GeometryRequiresNodeKind(NodeId),
     NodeAlreadyHasGeometry(NodeId),
     NodeHasNoGeometry(NodeId),
+    IncompatibleRotationParent(NodeId),
 }
 
 pub type SceneResult<T> = Result<T, SceneError>;
@@ -54,6 +55,7 @@ impl SceneError {
             Self::GeometryRequiresNodeKind(_) => "scene.geometry_requires_node_kind",
             Self::NodeAlreadyHasGeometry(_) => "scene.node_already_has_geometry",
             Self::NodeHasNoGeometry(_) => "scene.node_has_no_geometry",
+            Self::IncompatibleRotationParent(_) => "scene.incompatible_rotation_parent",
         }
     }
 }
@@ -67,7 +69,7 @@ impl From<CoreError> for SceneError {
 impl fmt::Display for SceneError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NodeNotFound(id) | Self::DuplicateNode(id) | Self::HierarchyCycle(id) | Self::NodeHasChildren(id) | Self::NodeNotSelectable(id) | Self::GeometryRequiresNodeKind(id) | Self::NodeAlreadyHasGeometry(id) | Self::NodeHasNoGeometry(id) => {
+            Self::NodeNotFound(id) | Self::DuplicateNode(id) | Self::HierarchyCycle(id) | Self::NodeHasChildren(id) | Self::NodeNotSelectable(id) | Self::GeometryRequiresNodeKind(id) | Self::NodeAlreadyHasGeometry(id) | Self::NodeHasNoGeometry(id) | Self::IncompatibleRotationParent(id) => {
                 write!(formatter, "{}: {}", self.code(), id.get())
             }
             Self::LayerNotFound(id) | Self::DuplicateLayer(id) | Self::LayerNotEmpty(id) => {

@@ -303,4 +303,7 @@ Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot,
 F.7.B.2 accepted 157/157. Detached world translation of eligible selected geometry roots, with hierarchy deduplication, compensated parent conversion and atomic Move history. Viewport integration and multi-selection Rotate/Scale remain pending. See [contracts](viewport-2.05-f-8-a.md). Accepted 5/5 specific tests, full workspace validation and 34/34 manual checks at 4e36b116156c.
 
 ## Phase 2.05.F.8.B — Multi-selection viewport Move
-Common reference frame, world bounds midpoint, gizmo axes/planes and constrained direct selected-surface dragging. One detached scene preview shared by all real viewports and one grouped release. Multi-selection Local/Parent/Gimbal and Rotate/Scale are intentionally unavailable. See [contracts](viewport-2.05-f-8-b.md). Local validation pending.
+Common reference frame, world bounds midpoint, gizmo axes/planes and constrained direct selected-surface dragging. One detached scene preview shared by all real viewports and one grouped release. Multi-selection Local/Parent/Gimbal and Rotate/Scale are intentionally unavailable. See [contracts](viewport-2.05-f-8-b.md). Accepted 3/3 new tests, 5/5 regression tests, full workspace validation and 115/115 manual checks at 8f8c8d064fcf.
+
+## Phase 2.05.F.8.C — Multi-selection Rotate
+Common reference rings and three center policies; selected forest rotates exactly once, with proper similarity effective parents, detached previews and grouped history. Local/Parent/Gimbal and Scale remain pending. See [contracts](viewport-2.05-f-8-c.md). Local validation pending.

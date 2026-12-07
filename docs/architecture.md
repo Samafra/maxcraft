@@ -67,3 +67,6 @@ See [world-space framing](viewport-2.05-c-1.md): independent Framing math in vie
 
 ### Multi-selection viewport Move (2.05.F.8.B)
 The existing real viewport drag owns a common frame and exact world displacement, delegating candidate construction and grouped history to the F.8.A scene engine. The representative root ID is a cache token only; selected descendant roots are deduplicated by the scene engine. The adapter increments revision only on effective commits. All viewports render the same candidate; the preview cache distinguishes world deltas at a fixed scene revision. Selection bounds center is used for Move regardless of the center selector. Ambiguous per-object Local/Parent/Gimbal axes are not approximated. Individual and sample tools remain separate.
+
+### Multi-selection Rotate (2.05.F.8.C)
+Scene rotation accepts a world axis, radians and optional common center; None rotates independent selected roots at their own pivots. Proper-similarity effective parents permit exact world rotation with preserved local scale. The UI freezes the press reference and center, uses the existing accumulated ring solver, and submits a typed release distinct from the preview cache token. All descendant branches are validated before commit.
