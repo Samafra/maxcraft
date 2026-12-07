@@ -56,6 +56,9 @@ pub struct SceneSummary {
 pub struct SceneAdapter {
     history: SceneHistory,
     revision: u64,
+    // Unique for this adapter's lifetime, even if a replacement document
+    // uses the same scene ID and node allocation sequence.
+    session:std::sync::Arc<()>,
 }
 
 impl SceneAdapter {
@@ -64,6 +67,7 @@ impl SceneAdapter {
         Self {
             history: scene.into_history(history_capacity),
             revision: 0,
+            session:std::sync::Arc::new(()),
         }
     }
 
@@ -80,6 +84,8 @@ impl SceneAdapter {
     }
 
     pub(crate) fn revision(&self) -> u64 { self.revision }
+
+    pub(crate) fn session(&self)->&std::sync::Arc<()> {&self.session}
 
     pub fn summary(&self) -> SceneSummary {
         let state = self.state();

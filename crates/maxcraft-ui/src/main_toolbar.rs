@@ -195,6 +195,8 @@ impl Toolbar {
 
     pub(crate) fn constant_reference(&self)->bool {self.reference_memory.constant}
 
+    pub(crate) fn reference_slot(&self)->usize {self.reference_memory.last_tool}
+
     /// Synchronize before consuming a transform tool; no scene commands.
     pub(crate) fn sync_selection_count(&mut self,count:usize)->bool {
         let mut memory=self.remembered();
@@ -317,7 +319,8 @@ impl Toolbar {
         real_reference && (self.coordinates=="Local" || (self.coordinates=="Gimbal" && self.mode=="Rotate"))
     }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, panels:(bool,bool), real_filter: &mut Option<(maxcraft_scene::SelectionFilter, bool)>, enabled:impl Fn(&str)->bool, real_reference:bool) -> Option<&'static str> {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, panels:(bool,bool), real_filter: &mut Option<(maxcraft_scene::SelectionFilter, bool)>, enabled:impl Fn(&str)->bool, reference:(bool,Option<&mut crate::real_reference::PickMenu>)) -> Option<&'static str> {
+        let (real_reference,mut pick)=reference;
         let (scene,ribbon)=panels;
         let mut action = None;
         egui::ScrollArea::horizontal()
@@ -402,11 +405,27 @@ impl Toolbar {
                         "Select and Place" => {
                             egui::ComboBox::from_id_salt("reference_coordinates")
                                 .width(theme::COORDINATE_WIDTH)
-                                .selected_text(locale.text(self.coordinates))
+                                .selected_text(if self.coordinates=="Pick" {
+                                    pick.as_ref().and_then(|menu|menu.active.as_ref()).map_or(locale.text("Pick"),|(_,name)|name.as_str())
+                                } else {locale.text(self.coordinates)})
                                 .show_ui(ui, |ui| {
                                     for (index,&system) in menus::COORDINATE_SYSTEMS.iter().enumerate() {
-                                        if ui.selectable_label(self.coordinates==system,locale.text(system)).clicked() {
+                                        let selected=self.coordinates==system && (system!="Pick" || pick.as_ref().is_none_or(|menu|menu.active.is_none()));
+                                        if ui.selectable_label(selected,locale.text(system)).clicked() {
                                             self.set_reference_index(index);
+                                            if system=="Pick" {
+                                                if let Some(menu)=pick.as_mut() {menu.request=Some(crate::real_reference::PickRequest::New);}
+                                            }
+                                        }
+                                    }
+                                    if let Some(menu)=pick.as_mut() {
+                                        if !menu.recent.is_empty() {ui.separator();}
+                                        for (id,name) in &menu.recent {
+                                            let selected=self.coordinates=="Pick" && menu.active.as_ref().is_some_and(|(active,_)|active==id);
+                                            if ui.selectable_label(selected,name).clicked() {
+                                                self.set_reference_index(crate::real_reference::PICK);
+                                                menu.request=Some(crate::real_reference::PickRequest::Recent(*id));
+                                            }
                                         }
                                     }
                                 }).response.on_hover_text(locale.text("Reference Coordinate System"));

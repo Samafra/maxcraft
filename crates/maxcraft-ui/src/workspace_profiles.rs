@@ -73,6 +73,9 @@ struct Profile {
     layout: String,
     project_bar: ProjectBar,
     saved_project_bar: ProjectBar,
+    // These identities belong to the live document session only. They
+    // are intentionally omitted from the workspace serialization.
+    pick_slots:[Option<maxcraft_core::NodeId>;3],
 }
 
 pub(crate) struct Profiles {
@@ -91,7 +94,7 @@ impl Default for Profiles {
 
 impl Profiles {
     fn from_legacy(layout: String) -> Self {
-        Self { entries: vec![Profile { name: DEFAULT_NAME.to_owned(), layout, project_bar: ProjectBar::default(), saved_project_bar: ProjectBar::default() }], active: 0, theme: ThemeChoice::default(), locale: Locale::default(), commands: Default::default() }
+        Self { entries: vec![Profile { name: DEFAULT_NAME.to_owned(), layout, project_bar: ProjectBar::default(), saved_project_bar: ProjectBar::default(),pick_slots:[None;3] }], active: 0, theme: ThemeChoice::default(), locale: Locale::default(), commands: Default::default() }
     }
 
     pub(crate) fn decode(value: &str) -> Option<Self> {
@@ -128,7 +131,7 @@ impl Profiles {
                 return None;
             }
             let (docking, visible) = Docking::decode(layout)?;
-            profiles.entries.push(Profile { name: name.to_owned(), layout: docking.encode(visible), project_bar, saved_project_bar });
+            profiles.entries.push(Profile { name: name.to_owned(), layout: docking.encode(visible), project_bar, saved_project_bar,pick_slots:[None;3] });
         }
         if active >= profiles.entries.len() {
             return None;
@@ -143,6 +146,16 @@ impl Profiles {
             let _ = writeln!(result, "{}\t{}\t{}\t{}", entry.name, entry.layout, entry.project_bar.encode(), entry.saved_project_bar.encode());
         }
         result
+    }
+
+    pub(crate) fn pick_slots(&self)->[Option<maxcraft_core::NodeId>;3] {self.entries[self.active].pick_slots}
+
+    pub(crate) fn set_pick_slots(&mut self,slots:[Option<maxcraft_core::NodeId>;3]) {
+        self.entries[self.active].pick_slots=slots;
+    }
+
+    pub(crate) fn clear_pick_slots(&mut self) {
+        for entry in &mut self.entries {entry.pick_slots.fill(None);}
     }
 
     pub(crate) fn project_bar(&self) -> ProjectBar { self.entries[self.active].project_bar }
@@ -218,7 +231,8 @@ impl Profiles {
         self.capture(current.clone());
         let project_bar = self.project_bar();
         let saved_project_bar = self.entries[self.active].saved_project_bar;
-        self.entries.push(Profile { name: name.trim().to_owned(), layout: current, project_bar, saved_project_bar });
+        let pick_slots=self.pick_slots();
+        self.entries.push(Profile { name: name.trim().to_owned(), layout: current, project_bar, saved_project_bar,pick_slots });
         self.active = self.entries.len() - 1;
         true
     }

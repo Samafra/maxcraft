@@ -179,6 +179,7 @@ pub struct Workspace {
     real_move: Option<RealMove>,
     pivot_edit: Option<(maxcraft_core::NodeId,maxcraft_scene::PivotEdit)>,
     picked_reference: Option<maxcraft_core::NodeId>,
+    pick_history:crate::real_reference::PickHistory,
     picking_reference: bool,
     selection_samples: [crate::viewport_selection::Sample; 4],
     type_in: crate::viewport_precision::TypeIn,
@@ -313,7 +314,17 @@ impl Workspace {
         } else {false}
     }
 
+    fn sync_pick_session(&mut self) {
+        if self.pick_history.sync_session(self.scene_adapter.session()) {
+            self.profiles.clear_pick_slots();
+            self.picked_reference=None;
+            self.picking_reference=false;
+            self.real_move=None;
+        }
+    }
+
     fn capture_view_preferences(&mut self) {
+        self.sync_pick_session();
         self.sync_camera_source();
         self.sync_selection_center();
         let mut views = self.views;
@@ -351,6 +362,11 @@ impl Workspace {
         self.expert_mode = preferences.expert;
         self.toolbar.restore_selection_tools(preferences.selection_tools);
         self.dialogs.restore_constant_reference(preferences.selection_tools.constant_reference());
+        self.sync_pick_session();
+        self.pick_history.restore_slots(self.profiles.pick_slots());
+        if self.toolbar.constant_reference() {self.pick_history.synchronize(self.toolbar.reference_slot());}
+        self.profiles.set_pick_slots(self.pick_history.slots());
+        self.picked_reference=self.pick_history.reference(self.toolbar.reference_slot());
         self.pivot_edit = None;
         self.picking_reference = false;
         self.toolbar.restore_snap_tools(preferences.precision.tools());
@@ -415,6 +431,7 @@ impl Workspace {
             real_move: None,
             pivot_edit: None,
             picked_reference: None,
+            pick_history:Default::default(),
             picking_reference: false,
             selection_samples: Default::default(),
             type_in: Default::default(),
@@ -721,20 +738,71 @@ impl Workspace {
         let constant=self.dialogs.constant_reference();
         if self.toolbar.constant_reference()!=constant {
             self.toolbar.set_constant_reference(constant);
+            self.pick_history.synchronize(self.toolbar.reference_slot());
+            self.profiles.set_pick_slots(self.pick_history.slots());
+            self.picked_reference=self.pick_history.reference(self.toolbar.reference_slot());
             self.real_move=None;
             self.capture_view_preferences();
         }
     }
 
+    /// Restore the actual picked identity, not merely the Pick index.
+    /// Switching between two tools whose index is Pick must still recall
+    /// their independent references.
     fn reference_on_tool_change(&mut self,before:usize) {
         let current=self.toolbar.selection_tools().coordinates;
-        if before==current {return;}
+        let picked=self.pick_history.reference(self.toolbar.reference_slot());
+        let changed=self.picked_reference!=picked;
+        self.picked_reference=picked;
+        if before==current && !changed && current!=crate::real_reference::PICK {return;}
         self.picking_reference=!self.explorer.is_samples() && current==crate::real_reference::PICK
             && !self.dialogs.reference_settings().use_pivot
-            && self.picked_reference.is_none_or(|id|self.scene_adapter.state().node(id).is_none());
+            && self.picked_reference.is_none();
+        // An explicitly deleted reference remains unresolved, rather
+        // than hijacking ordinary selection clicks after a tool switch.
+        // Undo restores its identity automatically; Pick can replace it.
+    }
+
+    fn choose_pick_reference(&mut self,id:maxcraft_core::NodeId)->bool {
+        self.sync_pick_session();
+        if self.explorer.is_samples() || !self.pick_history.choose(self.scene_adapter.state(),id,self.toolbar.reference_slot(),self.toolbar.constant_reference()) {
+            return false;
+        }
+        self.profiles.set_pick_slots(self.pick_history.slots());
+        self.toolbar.set_reference_index(crate::real_reference::PICK);
+        self.picked_reference=Some(id);
+        self.picking_reference=false;
+        self.real_move=None;
+        self.real_region_drag=None;
+        self.real_fence=None;
+        self.real_lasso=None;
+        self.region_start=None;
+        self.navigation_mode=Mode::None;
+        true
+    }
+
+    fn request_pick(&mut self,request:crate::real_reference::PickRequest) {
+        self.sync_pick_session();
+        if self.explorer.is_samples() {return;}
+        match request {
+            crate::real_reference::PickRequest::New=>{
+                self.toolbar.set_reference_index(crate::real_reference::PICK);
+                self.picking_reference=!self.dialogs.reference_settings().use_pivot;
+                self.real_move=None;
+                self.real_region_drag=None;
+                self.real_fence=None;
+                self.real_lasso=None;
+                self.region_start=None;
+                self.navigation_mode=Mode::None;
+            }
+            crate::real_reference::PickRequest::Recent(id)=>{
+                if self.pick_history.contains_recent(id) {self.choose_pick_reference(id);}
+            }
+        }
     }
 
     fn dispatch(&mut self, label: &'static str) {
+        self.sync_pick_session();
         self.sync_camera_source();
         self.sync_selection_center();
         if self.operations.is_open() || self.object_dialog.is_some() || self.real_edit.is_open() { return; }
@@ -886,9 +954,11 @@ impl Workspace {
                     "Select and Scale" | "Scale" => "Scale",
                     _ => "Select",
                 };
-                let before=self.toolbar.selection_tools().coordinates;
+                let before=self.toolbar.selection_tools();
                 self.toolbar.select_mode(mode);
-                self.reference_on_tool_change(before);
+                if before.mode!=self.toolbar.selection_tools().mode {
+                    self.reference_on_tool_change(before.coordinates);
+                }
                 self.navigation_mode = Mode::None;
                 self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; self.real_move = None;
             }
@@ -1779,6 +1849,7 @@ impl Workspace {
     }
 
     fn draw_view(&mut self, ui: &mut egui::Ui, rect: Rect, index: usize) {
+        self.sync_pick_session();
         if self.sync_selection_center() {ui.ctx().request_repaint();}
         let locale = self.locale;
         let samples = self.explorer.is_samples();
@@ -1965,10 +2036,10 @@ impl Workspace {
                 if let Ok(crate::real_viewport::PointPick::Hit(id))=crate::real_viewport::pick_transform_surface(
                     self.scene_adapter.state(),self.views[index],rect,point)
                 {
-                    self.picked_reference=Some(id);
-                    self.picking_reference=false;
-                    self.active_view=index;
-                    ui.ctx().request_repaint();
+                    if self.choose_pick_reference(id) {
+                        self.active_view=index;
+                        ui.ctx().request_repaint();
+                    }
                 }
             }
         }
@@ -2798,6 +2869,7 @@ impl Workspace {
     }
 
     fn render(&mut self, ctx: &egui::Context) -> Rect {
+        self.sync_pick_session();
         self.sync_camera_source();
         self.sync_selection_center();
         let locale = self.locale;
@@ -2928,6 +3000,7 @@ impl Workspace {
                 // Real filtering is a document command, independent of profiles.
                 let real = !self.explorer.is_samples();
                 let mut real_filter = real.then(|| (self.scene_adapter.state().selection_filter(), self.scene_adapter.state().selection_locked()));
+                let mut pick_menu=self.pick_history.menu(self.scene_adapter.state(),self.picked_reference);
                 let availability = CommandAvailability {
                     scene: &self.scene_adapter,
                     explorer: &self.explorer,
@@ -2937,7 +3010,7 @@ impl Workspace {
                     pivot_editing: self.active_pivot_edit().is_some(),
                 };
                 let action = ui.add_enabled_ui(!self.operations.is_open() && self.object_dialog.is_none() && !self.real_edit.is_open(), |ui|
-                    self.toolbar.show(ui, locale, (self.scene,self.ribbon), &mut real_filter, |key| availability.enabled(key), real && !self.dialogs.reference_settings().use_pivot)).inner;
+                    self.toolbar.show(ui, locale, (self.scene,self.ribbon), &mut real_filter, |key| availability.enabled(key), (real && !self.dialogs.reference_settings().use_pivot,real.then_some(&mut pick_menu)))).inner;
                 if let Some((filter, _)) = real_filter {
                     self.real_selection.set_filter(&mut self.scene_adapter, filter);
                 }
@@ -2946,10 +3019,11 @@ impl Workspace {
                 if previous.center != current.center {
                     self.real_move = None;
                 }
+                if previous.mode!=current.mode {
+                    self.reference_on_tool_change(previous.coordinates);
+                }
                 if previous.coordinates!=current.coordinates {
-                    if previous.mode!=current.mode {
-                        self.reference_on_tool_change(previous.coordinates);
-                    } else {
+                    if previous.mode==current.mode {
                         self.picking_reference=real && current.coordinates==crate::real_reference::PICK
                             && !self.dialogs.reference_settings().use_pivot;
                     }
@@ -2964,6 +3038,7 @@ impl Workspace {
                     self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; self.real_move = None;
                     for sample in &mut self.selection_samples { sample.cancel(); }
                 }
+                if let Some(request)=pick_menu.request {self.request_pick(request);}
                 if real {
                     if current.coordinates==crate::real_reference::PICK {
                         ui.horizontal_wrapped(|ui| {
@@ -3320,6 +3395,9 @@ impl Workspace {
             self.expert_mode = draft.preferences.expert;
             self.toolbar.restore_selection_tools(draft.preferences.selection_tools);
             self.dialogs.restore_constant_reference(draft.preferences.selection_tools.constant_reference());
+            if self.toolbar.constant_reference() {self.pick_history.synchronize(self.toolbar.reference_slot());}
+            self.profiles.set_pick_slots(self.pick_history.slots());
+            self.picked_reference=self.pick_history.reference(self.toolbar.reference_slot());
             self.set_pivot_edit(None);
             self.picking_reference=false;
             self.toolbar.restore_snap_tools(draft.preferences.precision.tools());
@@ -3520,6 +3598,7 @@ mod tests {
         render(&mut workspace,vec![egui::Event::PointerMoved(point),button(true)]);
         render(&mut workspace,vec![button(false)]);
         assert_eq!(workspace.picked_reference,Some(reference));
+        assert_eq!(workspace.pick_history.menu(workspace.scene_adapter.state(),Some(reference)).recent,vec![(reference,"Reference".to_owned())]);
         assert!(!workspace.picking_reference);
         assert!(workspace.real_move.is_none());
         assert_eq!(workspace.scene_adapter.state(),&before);
@@ -5106,6 +5185,149 @@ mod tests {
         assert!(workspace.switch_profile(1));
         assert!(!workspace.views[3].display.enabled);
         assert!(workspace.views[3].display.safe_frames);
+    }
+
+    fn f9c_create(workspace:&mut Workspace,name:&str)->maxcraft_core::NodeId {
+        let maxcraft_scene::SceneCommandOutcome::NodeCreated(id)=workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+            name,transform:maxcraft_core::Transform::IDENTITY,params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap() else {panic!("box");};
+        id
+    }
+
+    #[test]
+    fn f9c_tool_switch_recall_and_constant_without_scene_edits() {
+        use crate::real_reference::{PICK,PickRequest};
+        let mut workspace=Workspace::initial();
+        let a=f9c_create(&mut workspace,"A");
+        let b=f9c_create(&mut workspace,"B");
+        let target=f9c_create(&mut workspace,"Target");
+        workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::SelectNodes {
+            mode:maxcraft_scene::SelectionMode::Replace,ids:&[target],
+        }).unwrap();
+        let before=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        workspace.dispatch("Select and Move");
+        assert!(workspace.choose_pick_reference(a));
+        workspace.dispatch("Select and Rotate");
+        assert!(workspace.choose_pick_reference(b));
+        workspace.dispatch("Select and Move");
+        assert_eq!(workspace.toolbar.selection_tools().coordinates,PICK);
+        assert_eq!(workspace.picked_reference,Some(a));
+        workspace.dispatch("Select and Rotate");
+        assert_eq!(workspace.picked_reference,Some(b));
+        workspace.request_pick(PickRequest::Recent(a));
+        assert_eq!(workspace.picked_reference,Some(a));
+        assert!(!workspace.picking_reference);
+        workspace.dialogs.restore_constant_reference(true);
+        workspace.apply_constant_reference();
+        workspace.dispatch("Select and Scale");
+        assert_eq!(workspace.toolbar.selection_tools().coordinates,PICK);
+        assert_eq!(workspace.picked_reference,Some(a));
+        workspace.request_pick(PickRequest::Recent(b));
+        workspace.dispatch("Select and Move");
+        assert_eq!(workspace.picked_reference,Some(b));
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        assert_eq!(workspace.scene_adapter.revision(),revision);
+    }
+
+    #[test]
+    fn f9c_missing_reference_never_falls_back_and_undo_restores_identity() {
+        use crate::real_reference::PickRequest;
+        let mut workspace=Workspace::initial();
+        let a=f9c_create(&mut workspace,"A");
+        let b=f9c_create(&mut workspace,"B");
+        workspace.dispatch("Select and Move");
+        assert!(workspace.choose_pick_reference(b));
+        assert!(workspace.choose_pick_reference(a));
+        workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::RemoveNode {id:a}).unwrap();
+        let revision=workspace.scene_adapter.revision();
+        workspace.request_pick(PickRequest::Recent(a));
+        assert_eq!(workspace.picked_reference,Some(a));
+        assert_eq!(workspace.scene_adapter.revision(),revision);
+        let menu=workspace.pick_history.menu(workspace.scene_adapter.state(),workspace.picked_reference);
+        assert!(menu.active.is_none());
+        assert_eq!(menu.recent,vec![(b,"B".to_owned())]);
+        workspace.dispatch("Select and Rotate");
+        workspace.dispatch("Select and Move");
+        assert!(!workspace.picking_reference);
+        workspace.scene_adapter.undo();
+        let menu=workspace.pick_history.menu(workspace.scene_adapter.state(),workspace.picked_reference);
+        assert_eq!(menu.active,Some((a,"A".to_owned())));
+        workspace.request_pick(PickRequest::Recent(a));
+        assert!(!workspace.picking_reference);
+        workspace.scene_adapter.redo();
+        assert!(workspace.pick_history.menu(workspace.scene_adapter.state(),workspace.picked_reference).active.is_none());
+    }
+
+    #[test]
+    fn f9c_workspace_slots_are_independent_but_recent_list_is_shared() {
+        let mut workspace=Workspace::initial();
+        let a=f9c_create(&mut workspace,"A");
+        let b=f9c_create(&mut workspace,"B");
+        workspace.dispatch("Select and Move");
+        assert!(workspace.choose_pick_reference(a));
+        workspace.capture_view_preferences();
+        let layout=workspace.docking.encode(workspace.visibility());
+        assert!(workspace.profiles.create("Pick profile",layout));
+        assert!(workspace.choose_pick_reference(b));
+        workspace.dialogs.restore_constant_reference(true);
+        workspace.apply_constant_reference();
+        assert!(workspace.switch_profile(0));
+        assert!(!workspace.toolbar.constant_reference());
+        assert_eq!(workspace.picked_reference,Some(a));
+        assert!(workspace.switch_profile(1));
+        assert!(workspace.toolbar.constant_reference());
+        assert_eq!(workspace.picked_reference,Some(b));
+        assert_eq!(workspace.pick_history.menu(workspace.scene_adapter.state(),Some(b)).recent.len(),2);
+        // Persisted profiles deliberately omit document-specific identities.
+        let restored=crate::workspace_profiles::Profiles::decode(&workspace.profiles.encode()).unwrap();
+        assert_eq!(restored.pick_slots(),[None;3]);
+    }
+
+    #[test]
+    fn f9c_replaced_scene_clears_all_document_reference_ids() {
+        let mut workspace=Workspace::initial();
+        let a=f9c_create(&mut workspace,"Original");
+        workspace.dispatch("Select and Move");
+        assert!(workspace.choose_pick_reference(a));
+        workspace.capture_view_preferences();
+        let layout=workspace.docking.encode(workspace.visibility());
+        assert!(workspace.profiles.create("Other Pick profile",layout));
+        *workspace.scene_adapter_mut()=crate::SceneAdapter::initial();
+        let b=f9c_create(&mut workspace,"Replacement");
+        assert_eq!(a,b);
+        workspace.sync_pick_session();
+        assert_eq!(workspace.picked_reference,None);
+        assert!(workspace.pick_history.menu(workspace.scene_adapter.state(),None).recent.is_empty());
+        assert_eq!(workspace.profiles.pick_slots(),[None;3]);
+        // A stale menu request must not select the same numeric ID in
+        // the replacement scene, even after the session is synchronized.
+        workspace.request_pick(crate::real_reference::PickRequest::Recent(a));
+        assert_eq!(workspace.picked_reference,None);
+        assert!(workspace.switch_profile(0));
+        assert_eq!(workspace.picked_reference,None);
+        assert_eq!(workspace.profiles.pick_slots(),[None;3]);
+    }
+
+    #[test]
+    fn f9c_reselect_pick_starts_new_pick_without_erasing_history() {
+        use crate::real_reference::PickRequest;
+        let mut workspace=Workspace::initial();
+        let a=f9c_create(&mut workspace,"A");
+        workspace.dispatch("Select and Move");
+        assert!(workspace.choose_pick_reference(a));
+        let revision=workspace.scene_adapter.revision();
+        workspace.request_pick(PickRequest::New);
+        assert!(workspace.picking_reference);
+        assert_eq!(workspace.picked_reference,Some(a));
+        assert_eq!(workspace.pick_history.menu(workspace.scene_adapter.state(),Some(a)).recent.len(),1);
+        // Escape cancellation retains the prior reference and list.
+        let ctx=egui::Context::default();
+        let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events:vec![egui::Event::Key {key:egui::Key::Escape,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::NONE}],..Default::default()};
+        let _=ctx.run(input,|ctx| {workspace.render(ctx);});
+        assert!(!workspace.picking_reference);
+        assert_eq!(workspace.picked_reference,Some(a));
+        assert_eq!(workspace.scene_adapter.revision(),revision);
     }
 
     #[test]
