@@ -57,9 +57,9 @@ pub(crate) fn resolve(
                 Some(reference) => Ok(Some(origin(scene, reference)?)),
                 None => Ok(None),
             },
+            6 => Ok(Some(settings.real_coordinate_frame(6).ok_or(ViewportError::CoordinateRange)?.origin()?)),
             // View/Screen change orientation, not the global origin.
-            // The currently rendered real grids pass through world zero.
-            0 | 1 | 2 | 6 => Ok(Some(Vec3::ZERO)),
+            0 | 1 | 2 => Ok(Some(Vec3::ZERO)),
             _ => Ok(None),
         },
         _ => Ok(None),

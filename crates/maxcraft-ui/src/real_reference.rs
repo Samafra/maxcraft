@@ -132,8 +132,8 @@ pub(crate) fn resolve(scene:&SceneState,id:NodeId,pivot:Vec3,mode:GizmoMode,
             ])?
         }
         6|7 => {
-            let frame=settings.coordinate_frame(index).ok_or(ViewportError::CoordinateRange)?;
-            quaternion_frame(pivot,Quaternion::from_axis_angle(Vec3::Z,frame.radians_f64())?)?
+            let frame=settings.real_coordinate_frame(index).ok_or(ViewportError::CoordinateRange)?;
+            quaternion_frame(pivot,frame.orientation()?)?
         }
         PICK => {
             let Some(reference)=picked.filter(|&id|scene.node(id).is_some()) else {return Ok(None);};

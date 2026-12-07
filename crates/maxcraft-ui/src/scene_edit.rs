@@ -86,7 +86,7 @@ fn transform_key(mode: TransformMode) -> CommandKey {
 
 /// Euler input convention: apply X, then Y, then Z, in parent coordinates.
 /// The engine stores only a unit quaternion, never a lossy Euler cache.
-fn rotation_from_degrees(values: [f64; 3]) -> CoreResult<Quaternion> {
+pub(crate) fn rotation_from_degrees(values: [f64; 3]) -> CoreResult<Quaternion> {
     let values = Vec3::from_array(values)?.to_array();
     let x = Quaternion::from_axis_angle(Vec3::X, values[0].to_radians())?;
     let y = Quaternion::from_axis_angle(Vec3::Y, values[1].to_radians())?;

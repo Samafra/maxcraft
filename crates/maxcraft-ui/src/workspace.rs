@@ -35,6 +35,10 @@ impl CommandAvailability<'_> {
                 return crate::scene_selection::enabled(self.scene, key);
             }
             match key {
+                "Set Working Pivot from Selection" => {
+                    let mut reference=crate::viewport_reference::Settings::default();
+                    return reference.align_real_pivot(self.scene.state());
+                }
                 "Manage Layers" => return true,
                 "Object Properties" => return self.explorer.can_inspect_real(self.scene),
                 _ => {}
@@ -971,9 +975,13 @@ impl Workspace {
                     "Show Working Pivot" => reference.show_pivot = !reference.show_pivot,
                     "Reset Working Pivot" => reference.reset_pivot(),
                     "Set Working Pivot from Selection" => {
-                        let index = self.active_view;
-                        let selected = self.selection_samples[index].selected_frame().filter(|_| self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled);
-                        if let Some(frame) = selected { reference.set_pivot(frame); }
+                        if self.explorer.is_samples() {
+                            let index = self.active_view;
+                            let selected = self.selection_samples[index].selected_frame().filter(|_| self.views[index].selection.sample && self.views[index].display.enabled);
+                            if let Some(frame) = selected { reference.set_pivot(frame); }
+                        } else {
+                            reference.align_real_pivot(self.scene_adapter.state());
+                        }
                     }
                     _ => { reference.activate(label); }
                 }
@@ -1469,9 +1477,13 @@ impl Workspace {
                     let before_working = reference.use_pivot;
                     ui.add_enabled_ui(editable, |ui| {
                         reference.pivot_ui(ui, locale);
-                        if ui.add_enabled(self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled && self.selection_samples[index].has_selection(),
+                        if ui.add_enabled(self.sample_operation_enabled("Set Working Pivot from Selection"),
                             egui::Button::new(locale.text("Set Working Pivot from Selection"))).clicked() {
-                            if let Some(frame) = self.selection_samples[index].selected_frame() { reference.set_pivot(frame); }
+                            if self.explorer.is_samples() {
+                                if let Some(frame) = self.selection_samples[index].selected_frame() { reference.set_pivot(frame); }
+                            } else {
+                                reference.align_real_pivot(self.scene_adapter.state());
+                            }
                         }
                     });
                     if reference != self.dialogs.reference_settings() {
@@ -2350,10 +2362,10 @@ impl Workspace {
             let preview=captured.and_then(|active|active.drag.preview());
             if let Some((scene,key)) = preview {
                 crate::real_viewport::paint_snapshot(&painter,rect,locale,self.views[index],
-                    (scene,self.scene_adapter.revision(),Some(key)),grid_settings,&mut self.shaded_cache[index]);
+                    (scene,self.scene_adapter.revision(),Some(key)),(grid_settings,reference),&mut self.shaded_cache[index]);
             } else {
                 crate::real_viewport::paint(&painter, rect, locale, self.views[index],
-                    &self.scene_adapter, grid_settings, &mut self.shaded_cache[index]);
+                    &self.scene_adapter, (grid_settings,reference), &mut self.shaded_cache[index]);
             }
             if let (Some(camera),Some(mode)) = (move_camera,gizmo_mode) {
                 // All real views use the same detached candidate; the
@@ -3541,6 +3553,35 @@ mod tests {
         assert_eq!(workspace.scene_adapter.state(),&baseline);
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),next);
+    }
+
+    #[test]
+    fn f9d1_workspace_alignment_is_preference_only_and_persists() {
+        use maxcraft_core::{Quaternion,Transform,Vec3 as WorldVec3};
+        use maxcraft_scene::{SceneCommand,SceneCommandOutcome,SelectionMode};
+        let mut workspace=Workspace::initial();
+        let rotation=Quaternion::from_axis_angle(WorldVec3::X,std::f64::consts::FRAC_PI_2).unwrap();
+        let transform=Transform::new(WorldVec3::new(1.,2.,3.).unwrap(),rotation,WorldVec3::ONE);
+        let SceneCommandOutcome::NodeCreated(id)=workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+            name:"Reference",transform,params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap() else {panic!("box");};
+        workspace.scene_adapter_mut().execute(SceneCommand::SelectNodes {mode:SelectionMode::Replace,ids:&[id]}).unwrap();
+        let before=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        assert!(workspace.sample_operation_enabled("Set Working Pivot from Selection"));
+        workspace.dispatch("Set Working Pivot from Selection");
+        let settings=workspace.dialogs.reference_settings();
+        assert!(settings.show_pivot);
+        assert_eq!(settings.real_pivot_position().unwrap(),transform.translation());
+        assert!(settings.real_coordinate_frame(7).unwrap().orientation().unwrap().rotate(WorldVec3::Y).unwrap().distance(WorldVec3::Z).unwrap()<1e-8);
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        assert_eq!(workspace.scene_adapter.revision(),revision);
+        workspace.capture_view_preferences();
+        let record=workspace.docking.view_preferences();
+        assert_eq!(Preferences::decode(&record.encode()),Some(record));
+        workspace.dispatch("Reset Working Pivot");
+        assert_eq!(workspace.dialogs.reference_settings().real_pivot_position().unwrap(),WorldVec3::ZERO);
+        assert_eq!(workspace.scene_adapter.revision(),revision);
     }
 
     #[test]

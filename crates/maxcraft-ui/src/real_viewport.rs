@@ -502,22 +502,30 @@ fn wire_stroke(object: &DrawObject, background: Color32) -> Stroke {
 /// World grid uses exactly the same projection as the meshes. For canonical
 /// side views show the corresponding plane through world origin; oblique
 /// views use XY. Reference-frame editing remains in the sample mode.
-fn grid_segments(view: ViewProjection, kind: ViewKind, grid: GridSettings) -> ViewportResult<Vec<(ScreenSegment, i32, bool)>> {
-    if !grid.spacing.is_finite() || grid.spacing <= 0.0 {
+fn grid_segments(view: ViewProjection, kind: ViewKind, grid: GridSettings, reference:crate::viewport_reference::Settings) -> ViewportResult<Vec<(ScreenSegment, i32, bool)>> {
+    let active=reference.active_grid_frame();
+    let spacing=active.map_or(grid.spacing,|(_,spacing)|spacing);
+    if !spacing.is_finite() || spacing <= 0.0 {
         return Err(ViewportError::CoordinateRange);
     }
     let n = grid.extent.clamp(1, 1000);
     let stride = ((n as u32).div_ceil(GRID_MAX_HALF_LINES as u32) as i32).max(1);
-    let edge = f64::from(n) * grid.spacing;
-    let point = |a, b| match kind {
-        ViewKind::Front | ViewKind::Back => Vec3::new(a, 0.0, b),
-        ViewKind::Left | ViewKind::Right => Vec3::new(0.0, a, b),
-        _ => Vec3::new(a, b, 0.0),
+    let edge = f64::from(n) * spacing;
+    // User grids always project their own XY plane, regardless of
+    // camera. Home Grid retains its existing view-dependent planes.
+    let pose=if let Some((frame,_))=active {Some((frame.origin()?,frame.orientation()?))} else {None};
+    let point = |a,b| {
+        if let Some((origin,rotation))=pose {return origin.try_add(rotation.rotate(Vec3::new(a,b,0.0)?)?);}
+        match kind {
+            ViewKind::Front | ViewKind::Back => Vec3::new(a, 0.0, b),
+            ViewKind::Left | ViewKind::Right => Vec3::new(0.0, a, b),
+            _ => Vec3::new(a, b, 0.0),
+        }
     };
     let mut lines = Vec::new();
     for i in -n / stride..=n / stride {
         let index = i * stride;
-        let x = f64::from(index) * grid.spacing;
+        let x = f64::from(index) * spacing;
         for (start, end, horizontal) in [
             (point(-edge, x)?, point(edge, x)?, true),
             (point(x, -edge)?, point(x, edge)?, false),
@@ -530,10 +538,12 @@ fn grid_segments(view: ViewProjection, kind: ViewKind, grid: GridSettings) -> Vi
     Ok(lines)
 }
 
-fn paint_grid(painter: &egui::Painter, rect: Rect, view: ViewProjection, state: ViewState, grid: GridSettings) -> ViewportResult<()> {
-    for (segment, index, horizontal) in grid_segments(view, state.kind, grid)? {
-        let side = matches!(state.kind, ViewKind::Left | ViewKind::Right);
-        let vertical_z = matches!(state.kind, ViewKind::Front | ViewKind::Back | ViewKind::Left | ViewKind::Right);
+fn paint_grid(painter: &egui::Painter, rect: Rect, view: ViewProjection, state: ViewState, settings:(GridSettings,crate::viewport_reference::Settings)) -> ViewportResult<()> {
+    let (grid,reference)=settings;
+    let home=reference.active_grid_frame().is_none();
+    for (segment, index, horizontal) in grid_segments(view, state.kind, grid,reference)? {
+        let side = home && matches!(state.kind, ViewKind::Left | ViewKind::Right);
+        let vertical_z = home && matches!(state.kind, ViewKind::Front | ViewKind::Back | ViewKind::Left | ViewKind::Right);
         let stroke = if index == 0 {
             let color = if horizontal {
                 if side { theme::AXIS_YZ } else { theme::AXIS_X }
@@ -801,15 +811,15 @@ impl ShadeCache {
     }
 }
 
-pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: ViewState, scene: &SceneAdapter, grid: GridSettings, cache: &mut ShadeCache) {
-    paint_snapshot(painter, rect, locale, state, (scene.state(), scene.revision(), None), grid, cache);
+pub(crate) fn paint(painter: &egui::Painter, rect: Rect, locale: Locale, state: ViewState, scene: &SceneAdapter, settings:(GridSettings,crate::viewport_reference::Settings), cache: &mut ShadeCache) {
+    paint_snapshot(painter, rect, locale, state, (scene.state(), scene.revision(), None), settings, cache);
 }
 
 /// Render a detached candidate snapshot with the same renderer. Invalidate
 /// cached content when its transform differs, even though the document
 /// revision has not changed. Returning to the live scene also invalidates it.
 pub(crate) fn paint_snapshot(painter: &egui::Painter, rect: Rect, locale: Locale, state: ViewState,
-    source: (&SceneState, u64, Option<(NodeId, maxcraft_core::Transform)>), grid: GridSettings, cache: &mut ShadeCache) {
+    source: (&SceneState, u64, Option<(NodeId, maxcraft_core::Transform)>), settings:(GridSettings,crate::viewport_reference::Settings), cache: &mut ShadeCache) {
     let (scene, revision, preview) = source;
     if cache.preview != preview {
         cache.clear();
@@ -826,7 +836,7 @@ pub(crate) fn paint_snapshot(painter: &egui::Painter, rect: Rect, locale: Locale
         notice(painter, rect, locale.text("Real viewport camera error"));
         return;
     };
-    let grid_failed = state.grid && paint_grid(painter, rect, view, state, grid).is_err();
+    let grid_failed = state.grid && paint_grid(painter, rect, view, state, settings).is_err();
     let mut shaded_failed = false;
     if let Some(style) = SurfaceStyle::from_view(state) {
         let result = shade_size(view, state.preset).and_then(|size| cache.image(painter, ShadeKey {
@@ -1348,10 +1358,26 @@ mod tests {
     }
 
     #[test]
+    fn f9d1_tilted_user_grid_projects_its_own_plane_and_spacing() {
+        let view=view(ViewKind::Front);
+        let grid=GridSettings {spacing:10.0,extent:2,..Default::default()};
+        let settings=crate::viewport_reference::Settings::decode(
+            "1,0,0,0,50,50,0,1,50,50,0,2,50,50,0,0,0,0,1000,0,1000,90000,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
+        ).unwrap();
+        let lines=grid_segments(view,ViewKind::Front,grid,settings).unwrap();
+        let (axis,_,_)=lines.iter().find(|(_,i,horizontal)|*i==0 && *horizontal).unwrap();
+        assert!(axis.start.position().distance(center(view,v(-1.,0.,1.))).unwrap()<1e-8);
+        assert!(axis.end.position().distance(center(view,v(3.,0.,1.))).unwrap()<1e-8);
+        let (axis,_,_)=lines.iter().find(|(_,i,horizontal)|*i==0 && !*horizontal).unwrap();
+        assert!(axis.start.position().distance(center(view,v(1.,0.,-1.))).unwrap()<1e-8);
+        assert!(axis.end.position().distance(center(view,v(1.,0.,3.))).unwrap()<1e-8);
+    }
+
+    #[test]
     fn grid_uses_same_world_projection() {
         let view = view(ViewKind::Top);
         let grid = GridSettings { spacing: 1.0, extent: 4, ..Default::default() };
-        let lines = grid_segments(view, ViewKind::Top, grid).unwrap();
+        let lines = grid_segments(view, ViewKind::Top, grid,Default::default()).unwrap();
         let (axis, _, _) = lines.iter().find(|(_, i, horizontal)| *i == 0 && *horizontal).unwrap();
         assert_eq!(axis.start.position(), center(view, v(-4.0, 0.0, 0.0)));
         assert_eq!(axis.end.position(), center(view, v(4.0, 0.0, 0.0)));
@@ -1361,9 +1387,9 @@ mod tests {
     fn grid_work_is_bounded_and_invalid_spacing_rejected() {
         let view = view(ViewKind::Perspective);
         let grid = GridSettings { spacing: 0.1, extent: 1000, ..Default::default() };
-        assert!(grid_segments(view, ViewKind::Perspective, grid).unwrap().len() <= 4 * GRID_MAX_HALF_LINES as usize + 2);
+        assert!(grid_segments(view, ViewKind::Perspective, grid,Default::default()).unwrap().len() <= 4 * GRID_MAX_HALF_LINES as usize + 2);
         let invalid = GridSettings { spacing: 0.0, ..grid };
-        assert!(grid_segments(view, ViewKind::Top, invalid).is_err());
+        assert!(grid_segments(view, ViewKind::Top, invalid,Default::default()).is_err());
     }
 
     #[test]
@@ -1385,7 +1411,7 @@ mod tests {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let before_rect = ui.available_rect_before_wrap();
                     let rect = Rect::from_min_size(before_rect.min, Vec2::new(300.0, 200.0));
-                    paint(&ui.painter_at(rect), rect, locale, ViewState::new(ViewKind::Perspective), &scene, GridSettings::default(), &mut ShadeCache::default());
+                    paint(&ui.painter_at(rect), rect, locale, ViewState::new(ViewKind::Perspective), &scene, (GridSettings::default(),Default::default()), &mut ShadeCache::default());
                     assert_eq!(ui.available_rect_before_wrap(), before_rect);
                 });
             });
@@ -2042,7 +2068,7 @@ mod tests {
                 for &style in REAL_STYLES {
                     let mut state = ViewState::new(ViewKind::Perspective);
                     state.shading = style;
-                    paint(ui.painter(), rect, Locale::En, state, &scene, GridSettings::default(), &mut cache);
+                    paint(ui.painter(), rect, Locale::En, state, &scene, (GridSettings::default(),Default::default()), &mut cache);
                     if surface_mode(style).is_some() {
                         assert!(matches!(cache.entry.as_ref().map(|entry| &entry.result), Some(Ok(Some(_)))));
                         assert!(cache.lines.is_none());
@@ -2054,7 +2080,7 @@ mod tests {
                 }
                 let mut disabled = ViewState::new(ViewKind::Perspective);
                 disabled.display.enabled = false;
-                paint(ui.painter(), rect, Locale::Es, disabled, &scene, GridSettings::default(), &mut cache);
+                paint(ui.painter(), rect, Locale::Es, disabled, &scene, (GridSettings::default(),Default::default()), &mut cache);
                 assert!(!cache.has_resources());
             });
         });

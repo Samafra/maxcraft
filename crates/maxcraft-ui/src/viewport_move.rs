@@ -845,6 +845,42 @@ mod tests {
     }
 
     #[test]
+    fn f9d1_grid_and_working_frames_resolve_3d_axes_and_centers() {
+        let mut scene=SceneAdapter::initial();
+        let a=create(&mut scene,"A",Transform::new(v(2.,2.,3.),Quaternion::IDENTITY,Vec3::ONE));
+        let b=create(&mut scene,"B",Transform::new(v(3.,2.,3.),Quaternion::IDENTITY,Vec3::ONE));
+        select(&mut scene,&[a,b]);
+        let settings=crate::viewport_reference::Settings::decode(
+            "1,0,0,0,50,50,0,1,50,50,0,2,50,50,0,7000,8000,9000,1000,2000,3000,90000,0,0,4000,5000,6000,0,90000,0,7000,8000,9000,0,90000,0"
+        ).unwrap();
+        let camera=(crate::viewport_controls::ViewKind::Top,view());
+        for mode in [GizmoMode::Move,GizmoMode::Rotate,GizmoMode::Scale] {
+            let targets=Target::group(scene.state(),mode,None,(6,settings,None),camera,2).unwrap();
+            assert_eq!(targets.len(),1);
+            let frame=targets[0].frame;
+            assert!(frame.axis(GizmoAxis::Y).distance(Vec3::Z).unwrap()<1e-8);
+            if mode!=GizmoMode::Move {assert_eq!(frame.pivot(),v(1.,2.,3.));}
+            let targets=Target::group(scene.state(),mode,None,(7,settings,None),camera,2).unwrap();
+            assert_eq!(targets.len(),1);
+            let frame=targets[0].frame;
+            assert!(frame.axis(GizmoAxis::Z).distance(Vec3::X).unwrap()<1e-8);
+            if mode!=GizmoMode::Move {assert_eq!(frame.pivot(),v(7.,8.,9.));}
+        }
+        let mut override_settings=settings;
+        override_settings.use_pivot=true;
+        let target=Target::group(scene.state(),GizmoMode::Rotate,None,(2,override_settings,None),camera,2).unwrap()[0];
+        assert_eq!(target.frame.pivot(),v(7.,8.,9.));
+        assert!(target.frame.axis(GizmoAxis::Z).distance(Vec3::X).unwrap()<1e-8);
+        let before=scene.state().clone();
+        // The resolved three-dimensional frame is usable by the
+        // existing detached multi-object rotation engine.
+        let (preview,changes)=before.preview_selection_rotate(target.frame.axis(GizmoAxis::Z),0.3,Some(target.frame.pivot())).unwrap();
+        assert_eq!(changes.len(),2);
+        assert_ne!(preview,before);
+        assert_eq!(scene.state(),&before);
+    }
+
+    #[test]
     fn real_center_parent_pick_working_and_local_policy() {
         let mut scene = SceneAdapter::initial();
         let parent = create(&mut scene,"Parent",Transform::new(v(3.,1.,0.),
