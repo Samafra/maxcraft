@@ -138,6 +138,8 @@ struct RealMove {
     revision: u64,
     tools: crate::main_toolbar::SelectionTools,
     size: i32,
+    reference: crate::viewport_reference::Settings,
+    picked: Option<maxcraft_core::NodeId>,
     drag: crate::viewport_move::Drag,
 }
 
@@ -174,6 +176,8 @@ pub struct Workspace {
     real_fence: Option<RealFence>,
     real_lasso: Option<RealLasso>,
     real_move: Option<RealMove>,
+    picked_reference: Option<maxcraft_core::NodeId>,
+    picking_reference: bool,
     selection_samples: [crate::viewport_selection::Sample; 4],
     type_in: crate::viewport_precision::TypeIn,
     operations: crate::viewport_operations::Operations,
@@ -285,6 +289,7 @@ impl Workspace {
         self.inactive_cameras = outgoing;
         std::mem::swap(&mut self.view_history, &mut self.inactive_view_history);
         self.cameras_are_samples = samples;
+        self.picking_reference = false;
         self.shaded_cache = Default::default();
         self.navigation_mode = Mode::None;
         self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; self.real_move = None;
@@ -329,6 +334,7 @@ impl Workspace {
         self.cube_visibility = preferences.cube;
         self.expert_mode = preferences.expert;
         self.toolbar.restore_selection_tools(preferences.selection_tools);
+        self.picking_reference = false;
         self.toolbar.restore_snap_tools(preferences.precision.tools());
         self.dialogs.restore_grid_settings(preferences.precision.grid());
         self.dialogs.restore_reference_settings(preferences.reference);
@@ -388,6 +394,8 @@ impl Workspace {
             real_fence: None,
             real_lasso: None,
             real_move: None,
+            picked_reference: None,
+            picking_reference: false,
             selection_samples: Default::default(),
             type_in: Default::default(),
             operations: Default::default(),
@@ -1689,7 +1697,11 @@ impl Workspace {
             "Scale" => Some(maxcraft_viewport::GizmoMode::Scale),
             _ => None,
         };
-        let move_enabled = !samples && interactive && mode == Mode::None && !screen_mode
+        let reference_settings=self.dialogs.reference_settings();
+        let pick_mode=!samples && self.picking_reference && tools.coordinates==crate::real_reference::PICK
+            && !reference_settings.use_pivot;
+        let reference_source=(tools.coordinates,reference_settings,self.picked_reference);
+        let move_enabled = !pick_mode && !samples && interactive && mode == Mode::None && !screen_mode
             && gizmo_mode.is_some() && gizmo_preference && self.views[index].selection.gizmo
             && !self.real_selection.is_open() && !self.wheel_open && !self.docking.dragging()
             && self.views[index].visual.visible(0);
@@ -1785,7 +1797,11 @@ impl Workspace {
             crate::real_viewport::viewport_size(rect).and_then(|size| crate::real_viewport::camera_for(self.views[index],size)).ok()
         } else { None };
         let move_target = if move_enabled {
-            crate::viewport_move::Target::from_scene(self.scene_adapter.state()).ok().flatten()
+            move_camera.zip(gizmo_mode).and_then(|(camera,mode)| {
+                let scene=self.scene_adapter.state();
+                crate::viewport_move::Target::from_scene(scene).ok().flatten()
+                    .and_then(|target|target.with_reference(scene,mode,reference_source,(self.views[index].kind,camera)).ok().flatten())
+            })
         } else { None };
         let squash = tools.scale == 2;
         let pixels = crate::viewport_move::pixels(gizmo_size);
@@ -1829,13 +1845,26 @@ impl Workspace {
             })
         } else {None};
         let press_handle=gizmo_press.or(direct_handle);
-        let move_claimed = self.real_move.is_some() || press_handle.is_some();
+        let move_claimed = pick_mode || self.real_move.is_some() || press_handle.is_some();
+        if pick_mode && interactive && quiet && plain && response.clicked_by(egui::PointerButton::Primary) {
+            if let Some(point)=response.interact_pointer_pos().filter(|&point|self.viewport_pick_allowed(index,rect,point,modifiers)) {
+                if let Ok(crate::real_viewport::PointPick::Hit(id))=crate::real_viewport::pick_transform_surface(
+                    self.scene_adapter.state(),self.views[index],rect,point)
+                {
+                    self.picked_reference=Some(id);
+                    self.picking_reference=false;
+                    self.active_view=index;
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
         let pointer_lost = ui.input(|input| input.events.iter().any(|event| matches!(event,egui::Event::PointerGone))
             || input.pointer.button_pressed(egui::PointerButton::Secondary));
         if self.real_move.as_ref().is_some_and(|active| active.index == index
             && (!move_enabled || !quiet || !plain || pointer_lost || active.rect != rect
                 || active.view != self.views[index] || active.revision != self.scene_adapter.revision()
-                || active.tools != tools || active.size != gizmo_size))
+                || active.tools != tools || active.size != gizmo_size
+                || active.reference != reference_settings || active.picked != self.picked_reference))
         {
             self.real_move = None;
             ui.ctx().request_repaint();
@@ -1868,7 +1897,8 @@ impl Workspace {
                     self.real_fence = None;
                     self.real_lasso = None;
                     self.real_move = Some(RealMove {
-                        index,rect,view:self.views[index],revision:self.scene_adapter.revision(),tools,size:gizmo_size,drag,
+                        index,rect,view:self.views[index],revision:self.scene_adapter.revision(),tools,size:gizmo_size,
+                        reference:reference_settings,picked:self.picked_reference,drag,
                     });
                 }
             }
@@ -2129,6 +2159,15 @@ impl Workspace {
                 // initiating slot alone highlights the captured handle.
                 let visible = preview.map_or(self.scene_adapter.state(),|(scene,_)|scene);
                 if let Some(gizmo) = crate::viewport_move::Target::from_scene(visible).ok().flatten()
+                    .and_then(|target| {
+                        // A captured frame must not rotate with the object
+                        // during a Local/Gimbal gesture. Re-resolve on release.
+                        if let Some(active)=self.real_move.as_ref() {
+                            Some(target.with_frozen_frame(active.drag.frame()))
+                        } else {
+                            target.with_reference(visible,mode,reference_source,(kind,camera)).ok().flatten()
+                        }
+                    })
                     .and_then(|target| {
                         if mode == maxcraft_viewport::GizmoMode::Scale {
                             let factors=self.real_move.as_ref().and_then(|active|active.drag.scale_factors()).unwrap_or([1.0;3]);
@@ -2618,6 +2657,7 @@ impl Workspace {
         self.sync_camera_source();
         let locale = self.locale;
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.picking_reference=false;
             self.navigation_mode = Mode::None;
             self.wheel_open = false;
             self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; self.real_move = None;
@@ -2752,12 +2792,37 @@ impl Workspace {
                 }
                 if let Some(action) = action { self.dispatch(action); }
                 let current = self.toolbar.selection_tools();
+                if previous.coordinates!=current.coordinates {
+                    self.picking_reference=real && current.coordinates==crate::real_reference::PICK
+                        && !self.dialogs.reference_settings().use_pivot;
+                    if self.picking_reference {self.navigation_mode=Mode::None;}
+                    self.real_move=None;
+                    self.real_region_drag=None;
+                    self.real_fence=None;
+                    self.real_lasso=None;
+                }
                 if previous.mode != current.mode || previous.region != current.region {
                     self.navigation_mode = Mode::None;
                     self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; self.real_move = None;
                     for sample in &mut self.selection_samples { sample.cancel(); }
                 }
                 if real {
+                    if current.coordinates==crate::real_reference::PICK {
+                        ui.horizontal_wrapped(|ui| {
+                            let name=self.picked_reference.and_then(|id|self.scene_adapter.state().node(id))
+                                .map_or_else(||locale.text("None").to_owned(),|node|node.name().to_owned());
+                            ui.label(name);
+                            let enabled=!menu_open && !self.real_selection.is_open() && !self.dialogs.reference_settings().use_pivot;
+                            if ui.add_enabled(enabled,egui::Button::new(locale.text(if self.picking_reference {"Cancel"} else {"Pick"}))).clicked() {
+                                self.picking_reference=!self.picking_reference;
+                                self.real_move=None;
+                                self.real_region_drag=None;
+                                self.real_fence=None;
+                                self.real_lasso=None;
+                                self.navigation_mode=Mode::None;
+                            }
+                        });
+                    }
                     let before=self.views[index].selection.axis;
                     ui.add_enabled_ui(!menu_open && !self.real_selection.is_open(),|ui| {
                         self.views[index].selection.axis_ui(ui,locale);
@@ -3086,6 +3151,7 @@ impl Workspace {
             self.cube_visibility = draft.preferences.cube;
             self.expert_mode = draft.preferences.expert;
             self.toolbar.restore_selection_tools(draft.preferences.selection_tools);
+            self.picking_reference=false;
             self.toolbar.restore_snap_tools(draft.preferences.precision.tools());
             self.dialogs.restore_grid_settings(draft.preferences.precision.grid());
             self.dialogs.restore_reference_settings(draft.preferences.reference);
@@ -3177,6 +3243,53 @@ mod tests {
         assert!(workspace.scene_adapter.state().is_selected(id));
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().selection_count(), 0);
+    }
+
+    #[test]
+    fn viewport_reference_pick_preserves_selection_and_history() {
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        workspace.toolbar.select_mode("Move");
+        let mut tools=workspace.toolbar.selection_tools();
+        tools.coordinates=crate::real_reference::PICK;
+        workspace.toolbar.restore_selection_tools(tools);
+        let create=|workspace:&mut Workspace,name,transform| {
+            let maxcraft_scene::SceneCommandOutcome::NodeCreated(id)=workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+                name,transform,params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+            }).unwrap() else {panic!("box");};
+            id
+        };
+        let id=create(&mut workspace,"Target",maxcraft_core::Transform::IDENTITY);
+        let reference=create(&mut workspace,"Reference",maxcraft_core::Transform::new(
+            maxcraft_core::Vec3::new(3.,0.,0.).unwrap(),maxcraft_core::Quaternion::from_axis_angle(maxcraft_core::Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap(),maxcraft_core::Vec3::ONE));
+        workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::SelectNodes {
+            mode:maxcraft_scene::SelectionMode::Replace,ids:&[id],
+        }).unwrap();
+        workspace.picking_reference=true;
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let point=rect.center()+Vec2::new(120.,0.);
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button=|pressed|egui::Event::PointerButton {
+            pos:point,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE,
+        };
+        render(&mut workspace,vec![]);
+        let before=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        render(&mut workspace,vec![egui::Event::PointerMoved(point),button(true)]);
+        render(&mut workspace,vec![button(false)]);
+        assert_eq!(workspace.picked_reference,Some(reference));
+        assert!(!workspace.picking_reference);
+        assert!(workspace.real_move.is_none());
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        assert_eq!(workspace.scene_adapter.revision(),revision);
+        workspace.capture_view_preferences();
+        assert_eq!(workspace.docking.view_preferences().selection_tools.coordinates,crate::real_reference::PICK);
     }
 
     #[test]

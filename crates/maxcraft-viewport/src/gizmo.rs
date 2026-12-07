@@ -53,11 +53,12 @@ pub enum GizmoHandle {
 pub struct GizmoFrame {
     pivot: Vec3,
     axes: [Vec3; 3],
+    rotation_only: bool,
 }
 
 impl GizmoFrame {
     pub const fn world(pivot: Vec3) -> Self {
-        Self { pivot, axes: [Vec3::X,Vec3::Y,Vec3::Z] }
+        Self { pivot, axes: [Vec3::X,Vec3::Y,Vec3::Z], rotation_only:false }
     }
 
     pub fn new(pivot: Vec3, x: Vec3, y: Vec3, z: Vec3) -> ViewportResult<Self> {
@@ -66,19 +67,34 @@ impl GizmoFrame {
             || y.dot(z)?.abs() > BASIS_EPS || x.cross(y)?.distance(z)? > BASIS_EPS {
             return Err(ViewportError::CoordinateRange);
         }
-        Ok(Self { pivot, axes: [x,y,z] })
+        Ok(Self { pivot, axes: [x,y,z], rotation_only:false })
     }
 
+    /// Euler gimbal axes are independent unit rotation normals, not a
+    /// translation/scale basis. Coincident normals at gimbal lock are
+    /// valid; projection must never use these axes for Move or Scale.
+    pub fn rotation_axes(pivot:Vec3,axes:[Vec3;3]) -> ViewportResult<Self> {
+        let [x,y,z]=axes;
+        Ok(Self {pivot,axes:[x.normalized()?,y.normalized()?,z.normalized()?],rotation_only:true})
+    }
+
+    pub const fn with_pivot(self,pivot:Vec3) -> Self { Self {pivot,..self} }
     pub const fn pivot(self) -> Vec3 { self.pivot }
     pub const fn axis(self, axis: GizmoAxis) -> Vec3 { self.axes[axis.index()] }
 
-    fn ring_basis(self, axis: GizmoAxis) -> [Vec3; 2] {
+    fn ring_basis(self, axis: GizmoAxis) -> ViewportResult<[Vec3;2]> {
         use GizmoAxis::{X,Y,Z};
-        match axis {
+        if self.rotation_only {
+            let normal=self.axis(axis);
+            let seed=if normal.dot(Vec3::X)?.abs()<0.8 {Vec3::X} else {Vec3::Y};
+            let u=seed.try_sub(normal.try_scale(seed.dot(normal)?)?)?.normalized()?;
+            return Ok([u,normal.cross(u)?.normalized()?]);
+        }
+        Ok(match axis {
             X => [self.axis(Y),self.axis(Z)],
             Y => [self.axis(Z),self.axis(X)],
             Z => [self.axis(X),self.axis(Y)],
-        }
+        })
     }
 }
 
@@ -227,6 +243,7 @@ pub fn project_scale_feedback(view:ViewProjection,frame:GizmoFrame,pixels:f64,fa
 }
 
 fn project_gizmo_with_factors(view:ViewProjection,frame:GizmoFrame,mode:GizmoMode,pixels:f64,factors:[f64;3]) -> ViewportResult<Option<ProjectedGizmo>> {
+    if frame.rotation_only && mode!=GizmoMode::Rotate {return Err(ViewportError::CoordinateRange);}
     let Some(world_length) = gizmo_world_length(view,frame.pivot(),pixels)? else { return Ok(None); };
     let Some(pivot) = view.project(frame.pivot())? else { return Ok(None); };
     let mut segments = Vec::new();
@@ -248,7 +265,7 @@ fn project_gizmo_with_factors(view:ViewProjection,frame:GizmoFrame,mode:GizmoMod
     };
     if mode == GizmoMode::Rotate {
         for axis in GizmoAxis::ALL {
-            let [u,v] = frame.ring_basis(axis);
+            let [u,v] = frame.ring_basis(axis)?;
             let point = |index:usize| -> ViewportResult<Vec3> {
                 let angle = std::f64::consts::TAU * (index%GIZMO_RING_SEGMENTS) as f64 / GIZMO_RING_SEGMENTS as f64;
                 let (sin,cos) = angle.sin_cos();
@@ -285,6 +302,7 @@ fn project_gizmo_with_factors(view:ViewProjection,frame:GizmoFrame,mode:GizmoMod
 /// Solve the nearest points on a finite screen ray and an infinite gizmo
 /// axis. A near-parallel ray or a closest point beyond the ray is unusable.
 pub fn axis_parameter(view: ViewProjection, frame: GizmoFrame, axis: GizmoAxis, cursor: Vec2) -> ViewportResult<Option<f64>> {
+    if frame.rotation_only {return Err(ViewportError::CoordinateRange);}
     let ray = view.ray_query(cursor)?;
     let a = frame.axis(axis);
     let d = ray.direction();
@@ -319,6 +337,7 @@ fn plane_point(view: ViewProjection,pivot: Vec3,normal: Vec3,cursor: Vec2) -> Vi
 /// Translation in the selected reference plane, with its normal component
 /// explicitly removed to suppress numerical drift.
 pub fn plane_delta(view: ViewProjection,frame: GizmoFrame,plane: GizmoPlane,start: Vec2,end: Vec2) -> ViewportResult<Option<Vec3>> {
+    if frame.rotation_only {return Err(ViewportError::CoordinateRange);}
     let normal = frame.axis(plane.normal_axis());
     let (Some(a),Some(b)) = (plane_point(view,frame.pivot(),normal,start)?,plane_point(view,frame.pivot(),normal,end)?) else { return Ok(None); };
     let delta = b.try_sub(a)?;

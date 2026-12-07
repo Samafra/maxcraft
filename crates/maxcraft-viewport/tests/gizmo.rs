@@ -230,3 +230,24 @@ fn gizmo_scale_feedback_stretches_and_filters_projected_handles() {
     assert!(project_scale_feedback(ortho(),frame(),60.,[0.,1.,1.]).is_err());
     assert!(project_scale_feedback(ortho(),frame(),60.,[1.,f64::NAN,1.]).is_err());
 }
+
+#[test]
+fn gizmo_gimbal_axes_allow_nonorthogonal_and_coincident_rings_only() {
+    let view=ortho();
+    let pivot=frame().pivot();
+    let gimbal=GizmoFrame::rotation_axes(pivot,[v(1.,0.,1.),Vec3::Y,Vec3::Z]).unwrap();
+    close(gimbal.axis(GizmoAxis::X).dot(gimbal.axis(GizmoAxis::Z)).unwrap(),0.5_f64.sqrt());
+    let projected=project_gizmo(view,gimbal,GizmoMode::Rotate,60.).unwrap().unwrap();
+    for axis in GizmoAxis::ALL {
+        assert!(projected.segments().iter().any(|line|line.handle==GizmoHandle::Ring(axis)));
+    }
+    assert!(project_gizmo(view,gimbal,GizmoMode::Move,60.).is_err());
+    assert!(project_gizmo(view,gimbal,GizmoMode::Scale,60.).is_err());
+    assert!(axis_parameter(view,gimbal,GizmoAxis::X,p(430.,200.)).is_err());
+    assert!(plane_delta(view,gimbal,GizmoPlane::XY,p(400.,200.),p(430.,210.)).is_err());
+    let locked=GizmoFrame::rotation_axes(pivot,[Vec3::Z,Vec3::Y,Vec3::Z]).unwrap();
+    assert!(project_gizmo(view,locked,GizmoMode::Rotate,60.).unwrap().is_some());
+    assert!(GizmoFrame::rotation_axes(pivot,[Vec3::ZERO,Vec3::Y,Vec3::Z]).is_err());
+    assert_eq!(gimbal.with_pivot(Vec3::X).pivot(),Vec3::X);
+    assert_eq!(gimbal.with_pivot(Vec3::X).axis(GizmoAxis::X),gimbal.axis(GizmoAxis::X));
+}

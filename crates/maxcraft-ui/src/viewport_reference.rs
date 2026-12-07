@@ -22,6 +22,8 @@ impl Frame {
     }
     pub(crate) fn origin(self) -> Vec2 { Vec2::new(self.x as f32,self.y as f32)/100.0 }
     pub(crate) fn radians(self) -> f32 { (self.angle as f32).to_radians() }
+    /// Real 3D math uses the stored integer degrees without a lossy f32 round trip.
+    pub(crate) fn radians_f64(self) -> f64 { f64::from(self.angle).to_radians() }
     pub(crate) fn rotate(self, v: Vec2) -> Vec2 {
         let (s,c) = self.radians().sin_cos();
         Vec2::new(c*v.x-s*v.y,s*v.x+c*v.y)

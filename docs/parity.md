@@ -281,4 +281,8 @@ Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot,
 
 
 ## Phase 2.05.F.5 — Real transform axis/plane constraints
-2.05.F.4 accepted 198/198. Active real viewport axis controls reuse the existing validated per-viewport settings and configuration dialog. F5–F7 select X/Y/Z; F8 cycles XY/YZ/XZ. Explicit gizmo use updates the restriction; plain direct dragging of the selected visible surface uses a compatible explicit constraint. Planar rotation maps to the normal axis, not compound two-axis rotation. XYZ retains existing off-handle region selection. No selection membership change or history until a changed transform release. See [contracts](viewport-2.05-f-5.md). Local validation pending.
+2.05.F.4 accepted 198/198. Active real viewport axis controls reuse the existing validated per-viewport settings and configuration dialog. F5–F7 select X/Y/Z; F8 cycles XY/YZ/XZ. Explicit gizmo use updates the restriction; plain direct dragging of the selected visible surface uses a compatible explicit constraint. Planar rotation maps to the normal axis, not compound two-axis rotation. XYZ retains existing off-handle region selection. No selection membership change or history until a changed transform release. See [contracts](viewport-2.05-f-5.md). Accepted 148/148 at 7ef892865752.
+
+
+## Phase 2.05.F.6 — Real reference coordinate systems
+2.05.F.5 accepted 148/148. Toolbar modes resolve real reference orientations, including camera basis, composed hierarchical rotations, independent canonical Euler gimbal normals and planar grid/working angles. Pick uses a single session node identity without changing selection. Reference frame is frozen on press; scale compatibility is checked in the selected orthonormal frame. See [contracts](viewport-2.05-f-6.md). Local validation pending.

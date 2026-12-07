@@ -96,7 +96,7 @@ fn rotation_from_degrees(values: [f64; 3]) -> CoreResult<Quaternion> {
 
 /// One canonical Euler representation. At gimbal lock choose X = 0;
 /// equivalent angle triples may be displayed after a rotation.
-fn rotation_degrees(rotation: Quaternion) -> [f64; 3] {
+pub(crate) fn rotation_degrees(rotation: Quaternion) -> [f64; 3] {
     let [x, y, z, w] = rotation.to_array();
     let sin_y = (2.0 * (w * y - z * x)).clamp(-1.0, 1.0);
     let angles = if sin_y.abs() >= 1.0 - 1e-14 {

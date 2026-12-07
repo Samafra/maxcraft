@@ -34,6 +34,18 @@ impl Target {
         Ok(Some(Self { id, original: node.local_transform(), parent_inverse, frame: GizmoFrame::world(pivot) }))
     }
 
+    pub(crate) fn with_reference(self,scene:&SceneState,mode:GizmoMode,
+        source:(usize,crate::viewport_reference::Settings,Option<NodeId>),
+        camera:(crate::viewport_controls::ViewKind,ViewProjection)) -> ViewportResult<Option<Self>> {
+        Ok(crate::real_reference::resolve(scene,self.id,self.frame.pivot(),mode,source,camera)?
+            .map(|frame|Self {frame,..self}))
+    }
+
+    /// Keep a captured orientation while moving the displayed pivot.
+    pub(crate) fn with_frozen_frame(self,frame:GizmoFrame) -> Self {
+        Self {frame:frame.with_pivot(self.frame.pivot()),..self}
+    }
+
     /// A world rotation remains a local TRS with unchanged scale only
     /// under a proper similarity parent. Reject shear/nonuniform scale
     /// and reflections rather than silently distorting the geometry.
@@ -65,7 +77,13 @@ impl Target {
             parent.transform_direction(self.original.rotation().rotate(axis)?)
         });
         let [x,y,z] = basis;
-        Ok([x?,y?,z?])
+        let reference=GizmoAxis::ALL.map(|axis|self.frame.axis(axis));
+        // Express each unscaled local column in the selected orthonormal
+        // reference frame before the eigenspace compatibility test.
+        let components=|v:Vec3| -> ViewportResult<Vec3> {
+            Ok(Vec3::new(v.dot(reference[0])?,v.dot(reference[1])?,v.dot(reference[2])?)?)
+        };
+        Ok([components(x?)?,components(y?)?,components(z?)?])
     }
 
     pub(crate) fn project_scale(self,view:ViewProjection,pixels:f64,squash:bool) -> ViewportResult<Option<ProjectedGizmo>> {
@@ -160,6 +178,8 @@ impl Drag {
         if !self.valid {return None;}
         self.scale.as_ref().and_then(ScaleDrag::factors)
     }
+
+    pub(crate) fn frame(&self) -> GizmoFrame { self.target.frame }
 
     pub(crate) fn is_rotation(&self) -> bool { self.rotation.is_some() }
 
@@ -318,6 +338,82 @@ mod tests {
     fn view() -> ViewProjection {
         Camera::look_at(v(0.,0.,10.),Vec3::ZERO,Vec3::Y,Projection::Orthographic {height:10.},0.1,100.).unwrap()
             .prepare(ViewportSize::new(600.,400.).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn real_reference_local_move_and_scale_follow_rotated_axes() {
+        use crate::viewport_controls::ViewKind;
+        let mut scene=SceneAdapter::initial();
+        let original=Transform::new(Vec3::ZERO,Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap(),v(2.,3.,4.));
+        let id=create(&mut scene,"Rotated box",original);
+        select(&mut scene,&[id]);
+        let base=Target::from_scene(scene.state()).unwrap().unwrap();
+        let source=(4,Default::default(),None);
+        let camera=(ViewKind::Top,view());
+        let target=base.with_reference(scene.state(),GizmoMode::Move,source,camera).unwrap().unwrap();
+        assert!(target.frame.axis(GizmoAxis::X).distance(Vec3::Y).unwrap()<1e-8);
+        let mut drag=Drag::new(target,view(),GizmoHandle::Axis(GizmoAxis::X),p(300.,170.)).unwrap().unwrap();
+        drag.update(scene.state(),p(320.,130.)).unwrap();
+        let next=drag.candidate().unwrap().1;
+        assert!(next.translation().distance(Vec3::Y).unwrap()<1e-8);
+        assert_eq!(next.rotation(),original.rotation());
+        let target=base.with_reference(scene.state(),GizmoMode::Scale,source,camera).unwrap().unwrap();
+        let gizmo=target.project_scale(view(),40.,false).unwrap().unwrap();
+        let mut drag=Drag::new_scale(target,view(),GizmoHandle::Axis(GizmoAxis::X),p(300.,170.),&gizmo,40.,false).unwrap().unwrap();
+        drag.update(scene.state(),p(300.,140.)).unwrap();
+        assert!(drag.candidate().unwrap().1.scale().distance(v(4.,3.,4.)).unwrap()<1e-8);
+        assert_eq!(scene.state().node(id).unwrap().local_transform(),original);
+    }
+
+    #[test]
+    fn real_reference_parent_pick_and_gimbal_frames() {
+        use crate::viewport_controls::ViewKind;
+        let mut scene=SceneAdapter::initial();
+        let parent=create(&mut scene,"Parent",Transform::new(Vec3::ZERO,
+            Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap(),v(2.,2.,2.)));
+        let original=Transform::new(Vec3::ZERO,Quaternion::from_axis_angle(Vec3::Y,std::f64::consts::FRAC_PI_4).unwrap(),Vec3::ONE);
+        let id=create(&mut scene,"Child",original);
+        scene.execute(SceneCommand::SetParent {id,parent:Some(parent)}).unwrap();
+        select(&mut scene,&[id]);
+        let base=Target::from_scene(scene.state()).unwrap().unwrap();
+        let camera=(ViewKind::Top,view());
+        let parent_target=base.with_reference(scene.state(),GizmoMode::Move,(3,Default::default(),None),camera).unwrap().unwrap();
+        assert!(parent_target.frame.axis(GizmoAxis::X).distance(Vec3::Y).unwrap()<1e-8);
+        let picked=base.with_reference(scene.state(),GizmoMode::Move,(8,Default::default(),Some(parent)),camera).unwrap().unwrap();
+        assert_eq!(picked.frame,parent_target.frame);
+        assert!(base.with_reference(scene.state(),GizmoMode::Move,(8,Default::default(),None),camera).unwrap().is_none());
+        let gimbal_move=base.with_reference(scene.state(),GizmoMode::Move,(5,Default::default(),None),camera).unwrap().unwrap();
+        assert_eq!(gimbal_move.frame,parent_target.frame);
+        let gimbal=base.with_reference(scene.state(),GizmoMode::Rotate,(5,Default::default(),None),camera).unwrap().unwrap();
+        assert!((gimbal.frame.axis(GizmoAxis::X).dot(gimbal.frame.axis(GizmoAxis::Z)).unwrap().abs()-0.5_f64.sqrt()).abs()<1e-8);
+        assert!(gimbal.project(view(),GizmoMode::Rotate,40.).unwrap().is_some());
+        // Rotating the Y gimbal axis changes the canonical Y component.
+        let next=gimbal.rotated(GizmoAxis::Y,0.2).unwrap();
+        let euler=crate::scene_edit::rotation_degrees(next.rotation());
+        assert!(euler[0].abs()<1e-8 && euler[2].abs()<1e-8);
+        assert!((euler[1]-(std::f64::consts::FRAC_PI_4+0.2).to_degrees()).abs()<1e-8);
+    }
+
+    #[test]
+    fn real_reference_view_screen_world_and_planar_settings() {
+        use crate::viewport_controls::ViewKind;
+        let mut scene=SceneAdapter::initial();
+        let id=create(&mut scene,"Box",Transform::IDENTITY);
+        select(&mut scene,&[id]);
+        let base=Target::from_scene(scene.state()).unwrap().unwrap();
+        let front=Camera::look_at(v(0.,-10.,0.),Vec3::ZERO,Vec3::Z,Projection::Orthographic {height:10.},0.1,100.).unwrap()
+            .prepare(ViewportSize::new(600.,400.).unwrap()).unwrap();
+        let f=base.with_reference(scene.state(),GizmoMode::Move,(0,Default::default(),None),(ViewKind::Front,front)).unwrap().unwrap();
+        assert!(f.frame.axis(GizmoAxis::Y).distance(Vec3::Z).unwrap()<1e-8);
+        let perspective=base.with_reference(scene.state(),GizmoMode::Move,(0,Default::default(),None),(ViewKind::Perspective,front)).unwrap().unwrap();
+        assert_eq!(perspective.frame,GizmoFrame::world(Vec3::ZERO));
+        let screen=base.with_reference(scene.state(),GizmoMode::Move,(1,Default::default(),None),(ViewKind::Perspective,front)).unwrap().unwrap();
+        assert_eq!(screen.frame,f.frame);
+        let settings=crate::viewport_reference::Settings::decode("1,0,0,0,50,50,90,10,50,50,0,10,50,50,-90").unwrap();
+        let grid=base.with_reference(scene.state(),GizmoMode::Move,(6,settings,None),(ViewKind::Top,view())).unwrap().unwrap();
+        assert!(grid.frame.axis(GizmoAxis::X).distance(Vec3::Y).unwrap()<1e-8);
+        let working=base.with_reference(scene.state(),GizmoMode::Move,(7,settings,None),(ViewKind::Top,view())).unwrap().unwrap();
+        assert!(working.frame.axis(GizmoAxis::X).distance(v(0.,-1.,0.)).unwrap()<1e-8);
     }
 
     #[test]

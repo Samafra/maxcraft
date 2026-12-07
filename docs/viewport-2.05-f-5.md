@@ -15,3 +15,5 @@ Four new tests: two typed mapping/cycle tests, one direct locked-surface Move tr
 Reference: Autodesk, Using the Axis Constraints, https://help.autodesk.com/cloudhelp/2023/ENU/3DSMax-Basics/files/GUID-E7EF1D0A-A25A-4D64-86F8-31EA920EF8AE.htm ; Axis Constraints Toolbar, https://help.autodesk.com/cloudhelp/2023/ENU/3DSMax-Basics/files/GUID-9974EB8A-AE38-42AE-AC83-75DAA3F7D5E7.htm .
 
 Next: 2.05.F.6 reference coordinate systems after acceptance.
+
+Accepted 148/148 at 7ef892865752.
