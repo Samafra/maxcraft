@@ -1790,7 +1790,7 @@ impl Workspace {
             move_gizmo.as_ref()?.hit_test(local,f64::from(theme::GIZMO_PREVIEW_HIT)).ok().flatten().map(|hit|hit.handle)
         };
         let hover_handle = if response.hovered() {
-            ui.input(|input| input.pointer.hover_pos()).and_then(&handle_at)
+            ui.input(|input| input.pointer.hover_pos()).and_then(handle_at)
         } else { None };
         let press = if response.drag_started_by(egui::PointerButton::Primary) {
             ui.input(|input| input.pointer.press_origin())
