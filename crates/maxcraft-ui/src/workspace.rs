@@ -118,6 +118,17 @@ impl RealFence {
     }
 }
 
+/// A freehand gesture uses the same scene snapshot policy as the other
+/// real regions, but owns a bounded path rather than just two endpoints.
+struct RealLasso {
+    index: usize,
+    rect: Rect,
+    view: ViewState,
+    crossing: bool,
+    revision: u64,
+    trace: crate::viewport_lasso::Trace,
+}
+
 pub struct Workspace {
     panel: usize,
     category: usize,
@@ -149,6 +160,7 @@ pub struct Workspace {
     region_start: Option<Pos2>,
     real_region_drag: Option<RealRegionDrag>,
     real_fence: Option<RealFence>,
+    real_lasso: Option<RealLasso>,
     selection_samples: [crate::viewport_selection::Sample; 4],
     type_in: crate::viewport_precision::TypeIn,
     operations: crate::viewport_operations::Operations,
@@ -262,7 +274,7 @@ impl Workspace {
         self.cameras_are_samples = samples;
         self.shaded_cache = Default::default();
         self.navigation_mode = Mode::None;
-        self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+        self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
         self.wheel_open = false;
         self.viewport_fit_status = None;
         self.viewport_configuration.cancel();
@@ -319,7 +331,7 @@ impl Workspace {
         self.wheel_open = false;
         self.view_history = Default::default();
         self.viewport_fit_status = None;
-        self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+        self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
     }
 
     fn persist_layout(&mut self) {
@@ -361,6 +373,7 @@ impl Workspace {
             region_start: None,
             real_region_drag: None,
             real_fence: None,
+            real_lasso: None,
             selection_samples: Default::default(),
             type_in: Default::default(),
             operations: Default::default(),
@@ -641,7 +654,7 @@ impl Workspace {
                 self.real_edit.dispatch(&mut self.scene_adapter, label, mode);
                 self.pending_action = None;
                 self.navigation_mode = Mode::None;
-                self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+                self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
                 self.wheel_open = false;
             }
             return;
@@ -653,7 +666,7 @@ impl Workspace {
                 self.real_selection.dispatch(&mut self.scene_adapter, label, self.toolbar.selection_name());
                 self.pending_action = None;
                 self.navigation_mode = Mode::None;
-                self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+                self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
             }
             return;
         }
@@ -670,7 +683,7 @@ impl Workspace {
                 }
                 self.pending_action = None;
                 self.navigation_mode = Mode::None;
-                self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+                self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
                 self.wheel_open = false;
             }
             return;
@@ -687,7 +700,7 @@ impl Workspace {
                 } else { self.selection_samples[index].management_action(label,filter); }
                 self.pending_action=None;
                 self.navigation_mode=Mode::None;
-                self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+                self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
                 self.wheel_open=false;
             }
             return;
@@ -703,7 +716,7 @@ impl Workspace {
                 self.operations.open(index,tool,source,frame);
                 self.pending_action = None;
                 self.navigation_mode = Mode::None;
-                self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+                self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
                 self.wheel_open = false;
             }
             return;
@@ -759,7 +772,7 @@ impl Workspace {
             return;
         }
         if self.toolbar.menu_action(label) {
-            if self.toolbar.selection_tools().region_key() == label { self.navigation_mode = Mode::None; self.region_start = None; self.real_region_drag = None; self.real_fence = None; }
+            if self.toolbar.selection_tools().region_key() == label { self.navigation_mode = Mode::None; self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; }
             return;
         }
         match label {
@@ -777,7 +790,7 @@ impl Workspace {
                 };
                 self.toolbar.select_mode(mode);
                 self.navigation_mode = Mode::None;
-                self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+                self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
             }
             "Home Grid" | "User Grid 1" | "User Grid 2" | "AutoGrid" | "Use Working Pivot" | "Show Working Pivot" | "Reset Working Pivot" | "Set Working Pivot from Selection" => {
                 let mut reference = self.dialogs.reference_settings();
@@ -891,7 +904,7 @@ impl Workspace {
                 let view = &mut self.views[self.active_view];
                 if view.display.enabled { view.screen_mode = !view.screen_mode; }
                 self.navigation_mode = Mode::None;
-                self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+                self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
                 self.pending_action = None;
             }
             "Reset 2D Pan Zoom" => {
@@ -919,7 +932,7 @@ impl Workspace {
             key if Mode::for_action(key).is_some() => {
                 let mode = Mode::for_action(key).unwrap_or_default();
                 self.navigation_mode = if self.navigation_mode == mode { Mode::None } else { mode };
-                self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+                self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
                 self.pending_action = None;
             }
             "Show Shaded Material in Viewport" | "Show Realistic Material in Viewport" => {
@@ -937,13 +950,13 @@ impl Workspace {
             "Disable Viewport" | "Enable Viewport" => {
                 self.views[self.active_view].display.enabled = label == "Enable Viewport";
                 self.navigation_mode = Mode::None;
-                self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+                self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
                 self.pending_action = None;
             }
             "Expert Mode" => {
                 self.expert_mode = !self.expert_mode;
                 self.docking.cancel_drag();
-                self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+                self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
                 self.pending_action = None;
             }
             "Auto Key" => self.auto_key = !self.auto_key,
@@ -1064,7 +1077,7 @@ impl Workspace {
             for sample in &mut self.selection_samples { sample.cancel(); }
             self.real_selection.close();
             self.real_edit.close();
-            self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+            self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
             self.navigation_mode = Mode::None;
             self.wheel_open = false;
         }
@@ -1495,7 +1508,7 @@ impl Workspace {
     // any candidate leaves all views and their histories unchanged.
     fn fit_real_views(&mut self, all: bool, selected_only: bool) {
         self.navigation_mode = Mode::None;
-        self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+        self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
         let mut candidates = self.views;
         let mut fitted = false;
         for (index, candidate) in candidates.iter_mut().enumerate() {
@@ -1640,6 +1653,7 @@ impl Workspace {
         let tools = self.toolbar.selection_tools();
         let region_kind = RealRegionKind::from_key(tools.region_key());
         let fence_mode = !samples && mode == Mode::None && tools.region_key() == "Fence Selection Region";
+        let lasso_mode = !samples && mode == Mode::None && tools.region_key() == "Lasso Selection Region";
         let region_enabled = !samples && interactive && mode == Mode::None
             && region_kind.is_some()
             && matches!(tools.mode_key(), "Select" | "Move" | "Rotate" | "Scale")
@@ -1649,8 +1663,12 @@ impl Workspace {
             && matches!(tools.mode_key(), "Select" | "Move" | "Rotate" | "Scale")
             && !self.real_selection.is_open() && !self.wheel_open && !self.docking.dragging()
             && !self.scene_adapter.state().selection_locked() && self.views[index].visual.visible(0);
+        let lasso_enabled = lasso_mode && interactive
+            && matches!(tools.mode_key(), "Select" | "Move" | "Rotate" | "Scale")
+            && !self.real_selection.is_open() && !self.wheel_open && !self.docking.dragging()
+            && !self.scene_adapter.state().selection_locked() && self.views[index].visual.visible(0);
         let response = ui.interact(rect, ui.id().with(("viewport", index)),
-            if interactive && (mode != Mode::None || region_enabled) { egui::Sense::click_and_drag() } else { egui::Sense::click() });
+            if interactive && (mode != Mode::None || region_enabled || lasso_enabled) { egui::Sense::click_and_drag() } else { egui::Sense::click() });
         let extent = rect.width().min(rect.height()).max(1.0);
         if interactive && response.hovered() {
             let (scroll, pinch) = ui.input(|input| (input.raw_scroll_delta.y, input.zoom_delta()));
@@ -1774,6 +1792,69 @@ impl Workspace {
             && !ui.input(|input| input.pointer.primary_down())
         {
             self.real_region_drag = None;
+        }
+        // Lasso samples the originating slot only. The final endpoint is
+        // sampled on release, even if it is outside the viewport.
+        if self.real_lasso.as_ref().is_some_and(|lasso| lasso.index == index
+            && (!lasso_enabled || !quiet || selection_mode.is_none() || lasso.rect != rect
+                || lasso.view != self.views[index] || lasso.crossing != tools.crossing
+                || lasso.revision != self.scene_adapter.revision() || response.secondary_clicked()))
+        {
+            self.real_lasso = None;
+        }
+        if lasso_enabled && quiet && selection_mode.is_some() && response.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(start) = ui.input(|input| input.pointer.press_origin()).filter(|&p| {
+                self.viewport_pick_allowed(index, rect, p, modifiers)
+            }) {
+                self.active_view = index;
+                self.real_lasso = Some(RealLasso {
+                    index, rect, view: self.views[index], crossing: tools.crossing,
+                    revision: self.scene_adapter.revision(), trace: crate::viewport_lasso::Trace::new(rect,start),
+                });
+            }
+        }
+        if let Some(lasso) = self.real_lasso.as_mut().filter(|lasso| lasso.index == index) {
+            let accepted = ui.input(|input| {
+                // Preserve intermediate pointer events in a single frame
+                // instead of sampling only the last position.
+                // Ignore hover events before the initiating press and
+                // events after its release within the same input frame.
+                let first = input.events.iter().rposition(|event| matches!(event,
+                    egui::Event::PointerButton { button: egui::PointerButton::Primary, pressed: true, .. }))
+                    .map_or(0, |i| i + 1);
+                for event in &input.events[first..] {
+                    match event {
+                        egui::Event::PointerMoved(point) => {
+                            if !lasso.trace.push(*point) { return false; }
+                        }
+                        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } => {
+                            return lasso.trace.push(*pos);
+                        }
+                        egui::Event::PointerGone => return false,
+                        _ => {}
+                    }
+                }
+                input.pointer.latest_pos().is_none_or(|point| lasso.trace.push(point))
+            });
+            if !accepted {
+                self.real_lasso = None;
+                self.viewport_fit_status = Some("Viewport selection unavailable");
+            }
+        }
+        if response.drag_stopped_by(egui::PointerButton::Primary)
+            && self.real_lasso.as_ref().is_some_and(|lasso| lasso.index == index)
+        {
+            if let (Some(lasso), Some(selection_mode)) = (self.real_lasso.take(), selection_mode) {
+                if let Some(points) = lasso.trace.finish() {
+                    self.pick_viewport_region(index, rect, crate::real_viewport::RegionArea::Polygon(&points), lasso.crossing, selection_mode);
+                }
+                ui.ctx().request_repaint();
+            }
+        }
+        if self.real_lasso.as_ref().is_some_and(|lasso| lasso.index == index)
+            && !ui.input(|input| input.pointer.primary_down())
+        {
+            self.real_lasso = None;
         }
         // Fence owns primary clicks in its mode, including double-clicks.
         // Cancel on context changes or secondary clicks; another slot starts fresh.
@@ -1958,6 +2039,16 @@ impl Workspace {
                         if radius.is_finite() { painter.circle_stroke(center, radius, stroke); }
                     }
                     crate::real_viewport::RegionArea::Polygon(_) => {}
+                }
+            }
+        }
+        if let Some(lasso) = self.real_lasso.as_ref().filter(|lasso| lasso.index == index) {
+            let points = lasso.trace.points();
+            let stroke = Stroke::new(theme::VIEW_BORDER, theme::ACTIVE_BORDER);
+            if points.len() >= 2 {
+                painter.add(egui::Shape::line(points.to_vec(), stroke));
+                if let (Some(&first), Some(&last)) = (points.first(), points.last()) {
+                    painter.line_segment([last,first], stroke);
                 }
             }
         }
@@ -2280,7 +2371,7 @@ impl Workspace {
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.navigation_mode = Mode::None;
             self.wheel_open = false;
-            self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+            self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
             for sample in &mut self.selection_samples { sample.cancel(); }
         }
         let menu_open = self.real_edit.is_open() || self.viewport_configuration.is_open() || self.profile_manager_open || self.dialogs.is_open() || self.type_in.is_open() || self.operations.is_open() || self.object_dialog.is_some() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
@@ -2393,7 +2484,7 @@ impl Workspace {
                 let current = self.toolbar.selection_tools();
                 if previous.mode != current.mode || previous.region != current.region {
                     self.navigation_mode = Mode::None;
-                    self.region_start = None; self.real_region_drag = None; self.real_fence = None;
+                    self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None;
                     for sample in &mut self.selection_samples { sample.cancel(); }
                 }
             }
@@ -2609,6 +2700,9 @@ impl Workspace {
             if self.real_fence.as_ref().is_some_and(|fence| !drawn[fence.index]) {
                 self.real_fence = None;
             }
+            if self.real_lasso.as_ref().is_some_and(|lasso| !drawn[lasso.index]) {
+                self.real_lasso = None;
+            }
             for (cache, drawn) in self.shaded_cache.iter_mut().zip(drawn) {
                 if !drawn { cache.clear(); }
             }
@@ -2797,6 +2891,52 @@ mod tests {
         assert!(workspace.scene_adapter.state().is_selected(id));
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().selection_count(), 0);
+    }
+
+    #[test]
+    fn viewport_lasso_region_commits_only_on_release_and_undoes_as_batch() {
+        let ctx = egui::Context::default();
+        let mut workspace = Workspace::initial();
+        workspace.active_view = 0;
+        workspace.cube_visibility = CubeVisibility::Hidden;
+        let mut tools = workspace.toolbar.selection_tools();
+        tools.region = 3;
+        tools.crossing = false;
+        workspace.toolbar.restore_selection_tools(tools);
+        let maxcraft_scene::SceneCommandOutcome::NodeCreated(id) = workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+            name: "Lasso box", transform: maxcraft_core::Transform::IDENTITY,
+            params: maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap() else { panic!("box"); };
+        let rect = Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let c = rect.center();
+        let points = [c+Vec2::new(-100.,-100.),c+Vec2::new(100.,-100.),c+Vec2::new(100.,100.),c+Vec2::new(-100.,100.)];
+        let render = |workspace: &mut Workspace, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),
+                events, ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| workspace.draw_view(ui,rect,0));
+            });
+        };
+        let button = |pos,pressed| egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+        };
+        render(&mut workspace,vec![]);
+        let before = workspace.scene_adapter.summary();
+        render(&mut workspace,vec![egui::Event::PointerMoved(points[0]),button(points[0],true)]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(points[1])]);
+        assert!(workspace.real_lasso.is_some());
+        render(&mut workspace,vec![egui::Event::PointerMoved(points[2]),egui::Event::PointerMoved(points[3])]);
+        assert_eq!(workspace.scene_adapter.summary(),before);
+        render(&mut workspace,vec![button(points[3],false)]);
+        assert!(workspace.real_lasso.is_none());
+        assert!(workspace.scene_adapter.state().is_selected(id));
+        assert!(!workspace.maximized);
+        workspace.scene_adapter.undo();
+        assert_eq!(workspace.scene_adapter.state().selection_count(),0);
+        workspace.scene_adapter.redo();
+        assert!(workspace.scene_adapter.state().is_selected(id));
     }
 
     #[test]

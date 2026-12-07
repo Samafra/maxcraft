@@ -7,3 +7,5 @@ Fence uses sequential primary clicks, closes with double-click or click near fir
 Six new tests: three polygon geometry tests, one adapter test, two workspace draft/commit tests. Run cargo test -p maxcraft-viewport --locked fence_polygon; cargo test -p maxcraft-ui --locked fence_region; cargo test -p maxcraft-viewport --locked region; cargo test -p maxcraft-ui --locked viewport_rectangular_region; cargo test -p maxcraft-ui --locked viewport_circular_region; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. No local Rust execution claimed. Validate actual trackpad double-click, cancellation, concave geometry, all styles, and prior regions.
 
 Next: Lasso (2.05.E.7), Paint. No subobject selection or transform manipulators in this phase.
+
+Accepted 135/135 at 2eeed2a38b21, including the E0597 iterator lifetime fix.

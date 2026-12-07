@@ -27,6 +27,7 @@ mod timeline;
 mod viewport_configuration;
 mod viewport_controls;
 mod viewport_selection;
+mod viewport_lasso;
 mod sample_objects;
 mod sample_layers;
 mod sample_modifiers;

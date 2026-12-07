@@ -253,4 +253,8 @@ F.6 accepted by the user (118/118 manual checks). Independent validated polygon 
 
 
 ## Phase 2.05.E.6 — Fence Window/Crossing selection
-2.05.E.5 accepted 113/113. Independent bounded simple polygon validation, inclusive Crossing, concave Window checks original projected vertices and triangle/edge containment. Sequential primary clicks, close with double-click or first vertex, shared atomic batch and cancellation. See [contracts](viewport-2.05-e-6.md). Local validation pending.
+2.05.E.5 accepted 113/113. Independent bounded simple polygon validation, inclusive Crossing, concave Window checks original projected vertices and triangle/edge containment. Sequential primary clicks, close with double-click or first vertex, shared atomic batch and cancellation. See [contracts](viewport-2.05-e-6.md). Accepted 135/135 at 2eeed2a38b21.
+
+
+## Phase 2.05.E.7 — Lasso Window/Crossing selection
+2.05.E.6 accepted 135/135 including the E0597 iterator lifetime fix. Bounded logical-pixel freehand trace, multi-event sampling, implicit closure on primary release, fixed-tolerance simplification and shared simple polygon validation. Selection batch only on release; preserves prior regions, navigation, eligibility and history policy. See [contracts](viewport-2.05-e-7.md). Local validation pending.
