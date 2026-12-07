@@ -4,7 +4,7 @@ use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_core::{Matrix4, NodeId, Quaternion, Transform, Vec2 as WorldVec2, Vec3};
 use crate::viewport_rotate::{Rotation,reduced_angle};
 use crate::viewport_scale::{ScaleDrag,ScaleSpec};
-use maxcraft_scene::SceneState;
+use maxcraft_scene::{PivotEdit,SceneState};
 use maxcraft_viewport::{axis_delta, plane_delta, project_gizmo, project_scale_feedback, GizmoAxis, GizmoFrame, GizmoHandle, GizmoMode, ProjectedGizmo, ViewProjection, ViewportError, ViewportResult};
 use maxcraft_theme as theme;
 
@@ -15,6 +15,7 @@ pub(crate) struct Target {
     parent_inverse: Matrix4,
     object_origin: Vec3,
     frame: GizmoFrame,
+    edit: Option<PivotEdit>,
 }
 
 impl Target {
@@ -29,7 +30,13 @@ impl Target {
         }
         let parent_inverse = scene.parent_matrix(id).map_err(|_| ViewportError::CoordinateRange)?.inverse()?;
         let pivot = scene.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?.transform_point(Vec3::ZERO)?;
-        Ok(Some(Self { id, original: node.local_transform(), parent_inverse, object_origin: pivot, frame: GizmoFrame::world(pivot) }))
+        Ok(Some(Self { id, original: node.local_transform(), parent_inverse, object_origin: pivot, frame: GizmoFrame::world(pivot), edit: None }))
+    }
+
+    /// Special editing modes retain the node's own pivot as their center.
+    /// The normal reference orientation is still selectable.
+    pub(crate) fn with_edit(self, edit: Option<PivotEdit>) -> Self {
+        Self { edit, ..self }
     }
 
     pub(crate) fn with_reference(self,scene:&SceneState,mode:GizmoMode,
@@ -44,6 +51,9 @@ impl Target {
         self, scene: &SceneState, mode: GizmoMode, center: usize,
         source: (usize, crate::viewport_reference::Settings, Option<NodeId>),
     ) -> ViewportResult<Option<Self>> {
+        if self.edit.is_some() {
+            return Ok(Some(Self { frame: self.frame.with_pivot(self.object_origin), ..self }));
+        }
         Ok(crate::real_center::resolve(scene, self.id, mode, center, source)?
             .map(|pivot| Self { frame: self.frame.with_pivot(pivot), ..self }))
     }
@@ -73,7 +83,10 @@ impl Target {
     }
 
     pub(crate) fn project(self, view: ViewProjection, mode: GizmoMode, pixels: f64) -> ViewportResult<Option<ProjectedGizmo>> {
-        if mode == GizmoMode::Rotate && !self.rotation_supported()? { return Ok(None); }
+        if (mode == GizmoMode::Rotate && !self.rotation_supported()?)
+            || (mode == GizmoMode::Move && self.edit == Some(PivotEdit::HierarchyOnly))
+            || (mode == GizmoMode::Scale && self.edit == Some(PivotEdit::PivotOnly))
+        { return Ok(None); }
         project_gizmo(view,self.frame,mode,pixels)
     }
 
@@ -100,7 +113,7 @@ impl Target {
     }
 
     pub(crate) fn project_scale_feedback(self,view:ViewProjection,pixels:f64,squash:bool,factors:[f64;3]) -> ViewportResult<Option<ProjectedGizmo>> {
-        if self.original.scale().to_array().contains(&0.0) {return Ok(None);}
+        if self.edit == Some(PivotEdit::PivotOnly) || self.original.scale().to_array().contains(&0.0) {return Ok(None);}
         let basis=self.scale_basis()?;
         let Some(mut gizmo)=project_scale_feedback(view,self.frame,pixels,factors)? else {return Ok(None);};
         gizmo.retain_handles(|handle|ScaleSpec::new(handle,squash,basis).ok().flatten().is_some());
@@ -196,7 +209,7 @@ pub(crate) struct Drag {
 
 impl Drag {
     pub(crate) fn new(target: Target,view: ViewProjection,handle: GizmoHandle,start: WorldVec2) -> ViewportResult<Option<Self>> {
-        if delta(view,target,handle,start,start)?.is_none() { return Ok(None); }
+        if target.edit == Some(PivotEdit::HierarchyOnly) || delta(view,target,handle,start,start)?.is_none() { return Ok(None); }
         Ok(Some(Self { target,view,start,handle,preview:None,valid:true,rotation:None,scale:None }))
     }
 
@@ -210,7 +223,7 @@ impl Drag {
 
     pub(crate) fn new_scale(target:Target,view:ViewProjection,handle:GizmoHandle,start:WorldVec2,
         gizmo:&ProjectedGizmo,pixels:f64,squash:bool) -> ViewportResult<Option<Self>> {
-        if target.original.scale().to_array().contains(&0.0) {return Ok(None);}
+        if target.edit == Some(PivotEdit::PivotOnly) || target.original.scale().to_array().contains(&0.0) {return Ok(None);}
         let Some(spec)=ScaleSpec::new(handle,squash,target.scale_basis()?)? else {return Ok(None);};
         let Some(scale)=ScaleDrag::new(spec,handle,view,target.frame,start,gizmo,pixels)? else {return Ok(None);};
         Ok(Some(Self {target,view,start,handle,preview:None,valid:true,rotation:None,scale:Some(scale)}))
@@ -222,6 +235,8 @@ impl Drag {
     }
 
     pub(crate) fn frame(&self) -> GizmoFrame { self.target.frame }
+
+    pub(crate) fn edit(&self) -> Option<PivotEdit> { self.target.edit }
 
     pub(crate) fn is_rotation(&self) -> bool { self.rotation.is_some() }
 
@@ -257,8 +272,18 @@ impl Drag {
         if next == self.target.original {
             self.preview = None;
         } else if self.preview.as_ref().is_none_or(|(transform,_)| *transform != next) {
-            let state = scene.preview_node_transform(self.target.id,next).map_err(|_| ViewportError::CoordinateRange)?;
-            self.preview = Some((next,state));
+            let state = match self.target.edit {
+                Some(edit) => scene.preview_pivot_edit(self.target.id, next, edit),
+                None => scene.preview_node_transform(self.target.id, next),
+            }.map_err(|_| ViewportError::CoordinateRange)?;
+            // Only a hierarchy edit can produce an unchanged snapshot
+            // from a changed TRS (e.g. coincident links). Avoid comparing
+            // the entire document during every ordinary pointer update.
+            self.preview = if self.target.edit == Some(PivotEdit::HierarchyOnly) && state == *scene {
+                None
+            } else {
+                Some((next,state))
+            };
         }
         self.valid = true;
         Ok(())
@@ -382,6 +407,34 @@ mod tests {
     fn view() -> ViewProjection {
         Camera::look_at(v(0.,0.,10.),Vec3::ZERO,Vec3::Y,Projection::Orthographic {height:10.},0.1,100.).unwrap()
             .prepare(ViewportSize::new(600.,400.).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn real_pivot_special_drags_use_detached_independent_edits() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene,"Box",Transform::IDENTITY);
+        select(&mut scene,&[id]);
+        let before = scene.state().clone();
+        let target = Target::from_scene(scene.state()).unwrap().unwrap();
+        for edit in [PivotEdit::PivotOnly,PivotEdit::ObjectOnly] {
+            let target = target.with_edit(Some(edit));
+            let mut drag = Drag::new(target,view(),GizmoHandle::Axis(GizmoAxis::X),p(330.,200.)).unwrap().unwrap();
+            drag.update(scene.state(),p(370.,200.)).unwrap();
+            assert_eq!(drag.edit(),Some(edit));
+            let (preview,(_,transform)) = drag.preview().unwrap();
+            assert!(transform.translation().distance(Vec3::X).unwrap()<1e-8);
+            if edit == PivotEdit::PivotOnly {
+                assert_eq!(preview.geometry_matrix(id).unwrap(),before.geometry_matrix(id).unwrap());
+                assert_eq!(preview.node(id).unwrap().local_transform(),transform);
+                assert!(target.project_scale(view(),40.,false).unwrap().is_none());
+            } else {
+                assert_eq!(preview.world_matrix(id).unwrap(),before.world_matrix(id).unwrap());
+                assert!(preview.geometry_matrix(id).unwrap().transform_point(Vec3::ZERO).unwrap().distance(Vec3::X).unwrap()<1e-8);
+            }
+            assert_eq!(scene.state(),&before);
+        }
+        let target = target.with_edit(Some(PivotEdit::HierarchyOnly));
+        assert!(Drag::new(target,view(),GizmoHandle::Axis(GizmoAxis::X),p(330.,200.)).unwrap().is_none());
     }
 
     #[test]

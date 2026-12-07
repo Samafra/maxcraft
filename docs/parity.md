@@ -293,4 +293,8 @@ Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot,
 
 
 ## Phase 2.05.F.7.B.1 — Independent pivot, geometry and child frames
-2.05.F.7.A accepted 134/134. Nodes retain their TRS pivot and add affine geometry and child-link offsets initialized to identity. Transactional PivotOnly and ObjectOnly scene edits preserve the appropriate matrices; renderer, point/region picking, fit bounds, selection center and gizmo parent conversion use the appropriate matrix. Center to Object is the first connected Hierarchy > Pivot action. Interactive special modes and other alignment/reset actions remain pending. See [contracts](viewport-2.05-f-7-b-1.md). Local validation pending.
+2.05.F.7.A accepted 134/134. Nodes retain their TRS pivot and add affine geometry and child-link offsets initialized to identity. Transactional PivotOnly and ObjectOnly scene edits preserve the appropriate matrices; renderer, point/region picking, fit bounds, selection center and gizmo parent conversion use the appropriate matrix. Center to Object is the first connected Hierarchy > Pivot action. Interactive special modes and other alignment/reset actions remain pending. See [contracts](viewport-2.05-f-7-b-1.md). Accepted 86/86 at 620a939b6e5e (includes geometry-visibility test correction).
+
+
+## Phase 2.05.F.7.B.2 — Interactive independent pivots
+2.05.F.7.B.1 accepted 86/86. Hierarchy Pivot/Object/Hierarchy Only modes share real gizmo projection and transactional history. Pivot-only Move/Rotate preserve geometry and descendants; object-only Move/Rotate/Scale preserve pivot and descendants; hierarchy-only Rotate/Scale alter descendant positions without changing their linear frames. Center/Align/Reset are available for compatible single geometry targets. See [contracts](viewport-2.05-f-7-b-2.md). Local validation pending.

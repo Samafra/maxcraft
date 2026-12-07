@@ -267,7 +267,7 @@ impl EditUi {
 
     /// One real viewport release uses the same history key and error
     /// presentation as the corresponding numeric transform. Reject stale or unchanged targets.
-    pub(crate) fn commit_viewport_transform(&mut self, scene: &mut SceneAdapter, id: NodeId, transform: Transform, mode: TransformMode) {
+    pub(crate) fn commit_viewport_transform(&mut self, scene: &mut SceneAdapter, id: NodeId, transform: Transform, mode: TransformMode, edit: Option<maxcraft_scene::PivotEdit>) {
         self.error = None;
         let state = scene.state();
         if state.selection_count() != 1 || !state.is_selected(id) || !state.is_selectable(id).unwrap_or(false) {
@@ -276,8 +276,11 @@ impl EditUi {
         }
         let Some(node) = state.node(id) else { self.error = Some(EditError::Stale); return; };
         if transform == node.local_transform() { return; }
-        self.error = scene.execute_group(transform_key(mode), &[SceneCommand::SetNodeTransform {id,transform}])
-            .err().map(EditError::History);
+        let command = match edit {
+            Some(edit) => SceneCommand::EditPivot { id, transform, edit },
+            None => SceneCommand::SetNodeTransform { id, transform },
+        };
+        self.error = scene.execute_group(transform_key(mode), &[command]).err().map(EditError::History);
     }
 
     pub(crate) fn center_pivot(&mut self, scene: &mut SceneAdapter) {
@@ -290,6 +293,21 @@ impl EditUi {
         self.error = scene.execute(SceneCommand::EditPivot {
             id, transform, edit: maxcraft_scene::PivotEdit::PivotOnly,
         }).err().map(EditError::History);
+    }
+
+    pub(crate) fn pivot_action(&mut self, scene: &mut SceneAdapter, action: crate::pivot_tools::Action, active: Option<maxcraft_scene::PivotEdit>) {
+        use crate::pivot_tools::Action;
+        if action == Action::Center && active != Some(maxcraft_scene::PivotEdit::ObjectOnly) {
+            self.center_pivot(scene);
+            return;
+        }
+        self.error = None;
+        let Some((id, transform, edit)) = crate::pivot_tools::plan(scene.state(),action,active) else {
+            self.error = Some(EditError::Stale);
+            return;
+        };
+        if scene.state().node(id).is_some_and(|node| node.local_transform() == transform) { return; }
+        self.error = scene.execute(SceneCommand::EditPivot {id,transform,edit}).err().map(EditError::History);
     }
 
     fn open_transform(&mut self, scene: &SceneAdapter, mode: TransformMode) {

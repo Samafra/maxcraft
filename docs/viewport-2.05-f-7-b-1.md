@@ -15,3 +15,5 @@ Five tests: three public scene contract tests (pivot-only branch preservation an
 References: Autodesk 3ds Max 2027 Adjust Pivot Rollout, https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Animation/files/hierarchies_and_kinematics/hierarchy_panel_commands/pivot/GUID-6872F014-4785-43D9-A83B-C774507907B3.html ; Autodesk Object Offset Transformation, https://help.autodesk.com/cloudhelp/2023/ENU/Max-Developer-Help/3ds_max_sdk_features/modeling/transformation_and_rotation/object_offset_transformation.html .
 
 Next: 2.05.F.7.B.2 after B.1 acceptance.
+
+Accepted 86/86 at 620a939b6e5e, including the geometry visibility flag correction to the projection regression.

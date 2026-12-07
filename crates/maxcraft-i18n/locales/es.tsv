@@ -629,7 +629,9 @@ Affect Pivot Only	Afectar solo al pivote
 Affect Object Only	Afectar solo al objeto
 Affect Hierarchy Only	Afectar solo a la jerarquía
 Center to Object	Centrar en el objeto
+Center to Pivot	Centrar en el pivote
 Align to Object	Alinear al objeto
+Align to Pivot	Alinear al pivote
 Align to World	Alinear al mundo
 Reset Pivot	Restablecer pivote
 Adjust Transform	Ajustar transformación

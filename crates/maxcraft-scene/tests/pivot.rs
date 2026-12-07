@@ -95,3 +95,36 @@ fn singular_pivot_edit_is_atomic_and_keeps_redo() {
         assert_eq!((h.undo_len(),h.redo_len()),(undo,redo));
     }
 }
+
+#[test]
+fn hierarchy_only_scales_and_rotates_positions_without_changing_linear_frames() {
+    let mut h = history();
+    let root = create(&mut h,translation(1.,0.,0.));
+    let child = create(&mut h,translation(2.,0.,0.));
+    let grandchild = create(&mut h,translation(1.,0.,0.));
+    h.execute(C::SetParent {id:child,parent:Some(root)}).unwrap();
+    h.execute(C::SetParent {id:grandchild,parent:Some(child)}).unwrap();
+    let before = h.state().clone();
+    let old = before.node(root).unwrap().local_transform();
+    let rotation = Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap();
+    let next = Transform::new(old.translation(),rotation,Vec3::ONE);
+    let preview = before.preview_pivot_edit(root,next,PivotEdit::HierarchyOnly).unwrap();
+    assert_eq!(preview.geometry_matrix(root).unwrap(),before.geometry_matrix(root).unwrap());
+    for (id, expected) in [(child,v(1.,2.,0.)),(grandchild,v(1.,3.,0.))] {
+        let actual = preview.world_matrix(id).unwrap().transform_point(Vec3::ZERO).unwrap();
+        assert!(actual.distance(expected).unwrap()<1e-8);
+        for axis in [Vec3::X,Vec3::Y,Vec3::Z] {
+            let a = preview.geometry_matrix(id).unwrap().transform_direction(axis).unwrap();
+            let b = before.geometry_matrix(id).unwrap().transform_direction(axis).unwrap();
+            assert!(a.distance(b).unwrap()<1e-8);
+        }
+    }
+    let next = Transform::new(old.translation(),old.rotation(),v(2.,1.,1.));
+    h.execute(C::EditPivot {id:root,transform:next,edit:PivotEdit::HierarchyOnly}).unwrap();
+    assert_eq!(h.state().world_matrix(grandchild).unwrap().transform_point(Vec3::ZERO).unwrap(),v(7.,0.,0.));
+    assert_eq!(h.state().node(root).unwrap().local_transform(),old);
+    h.undo();
+    assert_eq!(h.state(),&before);
+    h.redo();
+    assert_eq!(h.state().world_matrix(child).unwrap().transform_point(Vec3::ZERO).unwrap(),v(5.,0.,0.));
+}

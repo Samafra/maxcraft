@@ -34,6 +34,7 @@ mod viewport_scale;
 mod viewport_constraints;
 mod real_reference;
 mod real_center;
+mod pivot_tools;
 mod sample_objects;
 mod sample_layers;
 mod sample_modifiers;

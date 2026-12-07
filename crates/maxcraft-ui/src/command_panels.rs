@@ -1,6 +1,7 @@
 //! Command-panel UI for an empty scene. No object or engine state is fabricated.
 use eframe::egui;
 use maxcraft_i18n::Locale;
+use crate::pivot_tools::{self,Controls,Request};
 
 const HIERARCHY: &[&str] = &["Pivot", "IK", "Link Info"];
 const MOTION: &[&str] = &["Parameters", "Trajectories"];
@@ -83,32 +84,42 @@ impl Panels {
     pub(crate) fn selected_utility(&self) -> Option<&'static str> { self.utility }
     pub(crate) fn pivot_tab(&self) -> bool { self.hierarchy == 0 }
 
-    /// Returns a Center to Object request; the workspace owns the edit.
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, panel: usize, real_count: Option<usize>, center_enabled: bool) -> bool {
-        let mut center = false;
+    /// The panel returns a typed request; the workspace owns the edit.
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, panel: usize, real_count: Option<usize>, controls: Controls) -> Option<Request> {
+        let mut request = None;
         ui.push_id(("command_panel_page", panel), |ui| {
             match panel {
                 1 => modify(ui, locale, real_count),
-                2 => center = self.hierarchy(ui, locale, real_count, center_enabled),
+                2 => request = self.hierarchy(ui, locale, real_count, controls),
                 3 => self.motion(ui, locale, real_count),
                 4 => self.display(ui, locale),
                 5 => self.utilities(ui, locale),
                 _ => {}
             }
         });
-        center
+        request
     }
 
-    fn hierarchy(&mut self, ui: &mut egui::Ui, locale: Locale, real_count: Option<usize>, center_enabled: bool) -> bool {
-        let mut center = false;
+    fn hierarchy(&mut self, ui: &mut egui::Ui, locale: Locale, real_count: Option<usize>, controls: Controls) -> Option<Request> {
+        let mut request = None;
         tabs(ui, locale, HIERARCHY, &mut self.hierarchy);
         selection_label(ui, locale, real_count);
         match self.hierarchy {
             0 => {
                 rollout(ui, locale, "Adjust Pivot", |ui| {
-                    disabled_buttons(ui, locale, &["Affect Pivot Only", "Affect Object Only", "Affect Hierarchy Only"]);
-                    center = ui.add_enabled(center_enabled, egui::Button::new(locale.text("Center to Object"))).clicked();
-                    disabled_buttons(ui, locale, &["Align to Object", "Align to World", "Reset Pivot"]);
+                    for (edit, key) in pivot_tools::MODES {
+                        let enabled = controls.enabled && (edit != maxcraft_scene::PivotEdit::HierarchyOnly || controls.hierarchy);
+                        if ui.add_enabled(enabled, egui::SelectableLabel::new(controls.active == Some(edit),locale.text(key))).clicked() {
+                            request = Some(Request::Toggle(edit));
+                        }
+                    }
+                    ui.separator();
+                    for (index, action) in pivot_tools::ACTIONS.into_iter().enumerate() {
+                        let key = pivot_tools::action_label(action,controls.active);
+                        if ui.add_enabled(controls.enabled && controls.actions[index],egui::Button::new(locale.text(key))).clicked() {
+                            request = Some(Request::Action(action));
+                        }
+                    }
                 });
                 rollout(ui, locale, "Adjust Transform", |ui| {
                     disabled_buttons(ui, locale, &["Don't Affect Children", "Reset Transform", "Reset Scale"]);
@@ -134,7 +145,7 @@ impl Panels {
                 rollout(ui, locale, "Inherit", |ui| disabled_axes(ui, locale, true));
             }
         }
-        center
+        request
     }
 
     fn motion(&mut self, ui: &mut egui::Ui, locale: Locale, real_count: Option<usize>) {
