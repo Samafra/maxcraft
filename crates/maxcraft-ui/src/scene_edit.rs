@@ -283,6 +283,17 @@ impl EditUi {
         self.error = scene.execute_group(transform_key(mode), &[command]).err().map(EditError::History);
     }
 
+    /// A captured multi-selection release is distinct from a single local
+    /// transform. The workspace checks revision, reference and gesture state.
+    pub(crate) fn commit_viewport_selection_move(&mut self, scene: &mut SceneAdapter, displacement: Vec3) {
+        self.error = None;
+        if scene.state().selection_count() < 2 {
+            self.error = Some(EditError::Stale);
+            return;
+        }
+        self.error = scene.move_selection_world(displacement).err().map(EditError::History);
+    }
+
     pub(crate) fn center_pivot(&mut self, scene: &mut SceneAdapter) {
         self.error = None;
         let Some((id, transform)) = centered_pivot(scene.state()) else {

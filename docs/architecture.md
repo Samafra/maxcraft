@@ -64,3 +64,6 @@ See [scene integration audit and contracts](scene-2.02-f6.md) for verified sourc
 See [viewport camera and projection contracts](viewport-2.05-a.md). The viewport crate depends only on core and geometry; real scene traversal and drawing are in a read-only UI adapter (2.05.B). See [wireframe integration](viewport-2.05-b.md).
 
 See [world-space framing](viewport-2.05-c-1.md): independent Framing math in viewport, exact scene world bounds gathered by UI, optional fixed-point pose suffix retains compatibility with earlier preferences.
+
+### Multi-selection viewport Move (2.05.F.8.B)
+The existing real viewport drag owns a common frame and exact world displacement, delegating candidate construction and grouped history to the F.8.A scene engine. The representative root ID is a cache token only; selected descendant roots are deduplicated by the scene engine. The adapter increments revision only on effective commits. All viewports render the same candidate; the preview cache distinguishes world deltas at a fixed scene revision. Selection bounds center is used for Move regardless of the center selector. Ambiguous per-object Local/Parent/Gimbal axes are not approximated. Individual and sample tools remain separate.

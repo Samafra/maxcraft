@@ -2,7 +2,7 @@
 //! No egui state, screen coordinates, sample indices or translated dispatch.
 //! Read projections are derived on demand from the single live engine state.
 
-use maxcraft_core::{CommandKey, CoreError, HistoryError, LayerId, NodeId, SceneId, Transform};
+use maxcraft_core::{CommandKey, CoreError, HistoryError, LayerId, NodeId, SceneId, Transform, Vec3};
 use maxcraft_i18n::Locale;
 use maxcraft_scene::{
     EffectiveProperties, LayerProperties, NodeKind, NodeProperties, Scene, SceneCommand,
@@ -146,6 +146,14 @@ impl SceneAdapter {
     pub fn execute_group(&mut self, key: CommandKey, commands: &[SceneCommand<'_>]) -> Result<Vec<SceneCommandOutcome>, HistoryError<SceneError>> {
         let result = self.history.execute_group(key, commands);
         if result.is_ok() { self.revision = self.revision.wrapping_add(1); }
+        result
+    }
+
+    /// The engine owns candidate validation and grouped history. Only an
+    /// effective successful commit advances the shared viewport revision.
+    pub(crate) fn move_selection_world(&mut self, displacement: Vec3) -> Result<bool, HistoryError<SceneError>> {
+        let result = self.history.move_selection_world(displacement);
+        if matches!(result, Ok(true)) { self.revision = self.revision.wrapping_add(1); }
         result
     }
 

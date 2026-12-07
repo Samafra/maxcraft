@@ -300,4 +300,7 @@ Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot,
 2.05.F.7.B.1 accepted 86/86. Hierarchy Pivot/Object/Hierarchy Only modes share real gizmo projection and transactional history. Pivot-only Move/Rotate preserve geometry and descendants; object-only Move/Rotate/Scale preserve pivot and descendants; hierarchy-only Rotate/Scale alter descendant positions without changing their linear frames. Center/Align/Reset are available for compatible single geometry targets. See [contracts](viewport-2.05-f-7-b-2.md). Accepted 157/157 at 1df4af58c525.
 
 ## Phase 2.05.F.8.A — Multi-selection world Move engine
-F.7.B.2 accepted 157/157. Detached world translation of eligible selected geometry roots, with hierarchy deduplication, compensated parent conversion and atomic Move history. Viewport integration and multi-selection Rotate/Scale remain pending. See [contracts](viewport-2.05-f-8-a.md). Local validation pending.
+F.7.B.2 accepted 157/157. Detached world translation of eligible selected geometry roots, with hierarchy deduplication, compensated parent conversion and atomic Move history. Viewport integration and multi-selection Rotate/Scale remain pending. See [contracts](viewport-2.05-f-8-a.md). Accepted 5/5 specific tests, full workspace validation and 34/34 manual checks at 4e36b116156c.
+
+## Phase 2.05.F.8.B — Multi-selection viewport Move
+Common reference frame, world bounds midpoint, gizmo axes/planes and constrained direct selected-surface dragging. One detached scene preview shared by all real viewports and one grouped release. Multi-selection Local/Parent/Gimbal and Rotate/Scale are intentionally unavailable. See [contracts](viewport-2.05-f-8-b.md). Local validation pending.
