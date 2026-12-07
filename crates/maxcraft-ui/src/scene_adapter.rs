@@ -251,6 +251,7 @@ pub fn scene_error_text(locale: Locale, error: SceneError) -> &'static str {
         SceneError::IncompatibleSelectionScale(_) => "Incompatible selection scale",
         SceneError::InvalidScaleFrame => "Invalid scale reference frame",
         SceneError::InvalidScaleFactors => "Invalid scale factors",
+        SceneError::InvalidSelectionTransformBatch => "Invalid selection transform batch",
     };
     locale.text(key)
 }

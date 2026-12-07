@@ -76,3 +76,6 @@ The independent scene engine checks an orthonormal world frame, positive bounded
 
 ### Compatible selection reference frames (2.05.F.8.E.1)
 The presentation reference resolver derives each independent root's actual labeled directions and accepts a shared frame only after every root agrees within 1e-8 direction distance. Gimbal Rotate can have nonorthogonal axes; no averaged quaternion or arbitrary first-object fallback is used. Parent-coordinate center requires identical resolved origins. Local and Gimbal Rotate enforce per-root pivot policy. The existing common-world scene engine and cache contracts remain unchanged; differing root frames are explicitly deferred.
+
+### Heterogeneous root-transform engine (2.05.F.8.E.2.A)
+RootTransform is an independent scene operation payload with Move, Rotate and Scale variants; Squash uses Scale factors with volume compensation supplied by the existing factor solver. A batch must match sorted independent selected root IDs exactly and use one operation kind. All local TRS calculations read the baseline scene; all changed branches validate before a single grouped history commit. The same per-root solvers serve common and heterogeneous requests. The viewport will supply frozen per-root frame data in the next integration phase; the engine does not infer a reference system or camera.

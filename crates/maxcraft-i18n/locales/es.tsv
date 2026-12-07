@@ -1600,3 +1600,4 @@ Incompatible rotation parent frame	Sistema de referencia padre incompatible con 
 Incompatible selection scale	Escalado de selección incompatible
 Invalid scale reference frame	Sistema de referencia de escalado no válido
 Invalid scale factors	Factores de escalado no válidos
+Invalid selection transform batch	Lote de transformaciones de selección no válido

@@ -31,6 +31,7 @@ pub enum SceneError {
     IncompatibleSelectionScale(NodeId),
     InvalidScaleFrame,
     InvalidScaleFactors,
+    InvalidSelectionTransformBatch,
 }
 
 pub type SceneResult<T> = Result<T, SceneError>;
@@ -62,6 +63,7 @@ impl SceneError {
             Self::IncompatibleSelectionScale(_) => "scene.incompatible_selection_scale",
             Self::InvalidScaleFrame => "scene.invalid_scale_frame",
             Self::InvalidScaleFactors => "scene.invalid_scale_factors",
+            Self::InvalidSelectionTransformBatch => "scene.invalid_selection_transform_batch",
         }
     }
 }
