@@ -3,8 +3,9 @@
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use maxcraft_core::{Matrix4, NodeId, Quaternion, Transform, Vec2 as WorldVec2, Vec3};
 use crate::viewport_rotate::{Rotation,reduced_angle};
+use crate::viewport_scale::{ScaleDrag,ScaleSpec};
 use maxcraft_scene::SceneState;
-use maxcraft_viewport::{axis_delta, plane_delta, project_gizmo, GizmoAxis, GizmoFrame, GizmoHandle, GizmoMode, ProjectedGizmo, ViewProjection, ViewportError, ViewportResult};
+use maxcraft_viewport::{axis_delta, plane_delta, project_gizmo, project_scale_feedback, GizmoAxis, GizmoFrame, GizmoHandle, GizmoMode, ProjectedGizmo, ViewProjection, ViewportError, ViewportResult};
 use maxcraft_theme as theme;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +56,33 @@ impl Target {
         project_gizmo(view,self.frame,mode,pixels)
     }
 
+    /// Unscaled object basis in world space, including its ancestors.
+    /// World diagonal scaling is expressible without changing orientation
+    /// only when each column belongs to a single factor eigenspace.
+    fn scale_basis(self) -> ViewportResult<[Vec3;3]> {
+        let parent = self.parent_inverse.inverse()?;
+        let basis = [Vec3::X,Vec3::Y,Vec3::Z].map(|axis| {
+            parent.transform_direction(self.original.rotation().rotate(axis)?)
+        });
+        let [x,y,z] = basis;
+        Ok([x?,y?,z?])
+    }
+
+    pub(crate) fn project_scale(self,view:ViewProjection,pixels:f64,squash:bool) -> ViewportResult<Option<ProjectedGizmo>> {
+        self.project_scale_feedback(view,pixels,squash,[1.0;3])
+    }
+
+    pub(crate) fn project_scale_feedback(self,view:ViewProjection,pixels:f64,squash:bool,factors:[f64;3]) -> ViewportResult<Option<ProjectedGizmo>> {
+        if self.original.scale().to_array().contains(&0.0) {return Ok(None);}
+        let basis=self.scale_basis()?;
+        let Some(mut gizmo)=project_scale_feedback(view,self.frame,pixels,factors)? else {return Ok(None);};
+        gizmo.retain_handles(|handle|ScaleSpec::new(handle,squash,basis).ok().flatten().is_some());
+        if gizmo.uniform_center().is_none() && gizmo.segments().is_empty() && gizmo.planes().is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(gizmo))
+    }
+
     fn rotated(self, axis: GizmoAxis, angle: f64) -> ViewportResult<Transform> {
         if !self.rotation_supported()? { return Err(ViewportError::CoordinateRange); }
         let angle = reduced_angle(angle);
@@ -103,12 +131,13 @@ pub(crate) struct Drag {
     preview: Option<(Transform, SceneState)>,
     valid: bool,
     rotation: Option<Rotation>,
+    scale: Option<ScaleDrag>,
 }
 
 impl Drag {
     pub(crate) fn new(target: Target,view: ViewProjection,handle: GizmoHandle,start: WorldVec2) -> ViewportResult<Option<Self>> {
         if delta(view,target,handle,start,start)?.is_none() { return Ok(None); }
-        Ok(Some(Self { target,view,start,handle,preview:None,valid:true,rotation:None }))
+        Ok(Some(Self { target,view,start,handle,preview:None,valid:true,rotation:None,scale:None }))
     }
 
     pub(crate) fn new_rotation(target: Target,view: ViewProjection,handle: GizmoHandle,start: WorldVec2,
@@ -116,7 +145,20 @@ impl Drag {
         let GizmoHandle::Ring(axis) = handle else { return Ok(None); };
         if !target.rotation_supported()? { return Ok(None); }
         let Some(rotation) = Rotation::new(view,target.frame,axis,start,gizmo,pixels)? else { return Ok(None); };
-        Ok(Some(Self {target,view,start,handle,preview:None,valid:true,rotation:Some(rotation)}))
+        Ok(Some(Self {target,view,start,handle,preview:None,valid:true,rotation:Some(rotation),scale:None}))
+    }
+
+    pub(crate) fn new_scale(target:Target,view:ViewProjection,handle:GizmoHandle,start:WorldVec2,
+        gizmo:&ProjectedGizmo,pixels:f64,squash:bool) -> ViewportResult<Option<Self>> {
+        if target.original.scale().to_array().contains(&0.0) {return Ok(None);}
+        let Some(spec)=ScaleSpec::new(handle,squash,target.scale_basis()?)? else {return Ok(None);};
+        let Some(scale)=ScaleDrag::new(spec,handle,view,target.frame,start,gizmo,pixels)? else {return Ok(None);};
+        Ok(Some(Self {target,view,start,handle,preview:None,valid:true,rotation:None,scale:Some(scale)}))
+    }
+
+    pub(crate) fn scale_factors(&self) -> Option<[f64;3]> {
+        if !self.valid {return None;}
+        self.scale.as_ref().and_then(ScaleDrag::factors)
     }
 
     pub(crate) fn is_rotation(&self) -> bool { self.rotation.is_some() }
@@ -138,6 +180,9 @@ impl Drag {
             let Some(angle) = rotation.sample(end)? else { self.preview=None; return Ok(()); };
             let GizmoHandle::Ring(axis) = self.handle else { return Err(ViewportError::CoordinateRange); };
             self.target.rotated(axis,angle)?
+        } else if let Some(scale) = &mut self.scale {
+            let Some(factor)=scale.sample(end)? else {self.preview=None;return Ok(());};
+            scale.transform(self.target.original,factor)?
         } else {
             let Some(displacement) = delta(self.view,self.target,self.handle,self.start,end)? else {
                 self.preview = None;
@@ -170,6 +215,7 @@ impl Drag {
         self.valid = false;
         self.preview = None;
         if let Some(rotation) = &mut self.rotation { rotation.invalidate(); }
+        if let Some(scale) = &mut self.scale { scale.invalidate(); }
     }
 }
 
@@ -183,7 +229,7 @@ fn color(axis: GizmoAxis) -> egui::Color32 {
 
 /// Use the projected skeleton for drawing and hit detection. Arrowheads
 /// and labels are visual affordances around the existing segment endpoints.
-pub(crate) fn paint(painter: &egui::Painter,rect: Rect,gizmo:&ProjectedGizmo,active:Option<GizmoHandle>,angle:Option<f64>) {
+pub(crate) fn paint(painter: &egui::Painter,rect: Rect,gizmo:&ProjectedGizmo,active:Option<GizmoHandle>,angle:Option<f64>,scale:Option<[f64;3]>,mode:GizmoMode) {
     let highlight = theme::SELECTION_PREVIEW_HIGHLIGHT;
     // Draw the highlighted ring last so overlapping projected rings do
     // not obscure the captured axis. Keep the same geometry for picking.
@@ -196,9 +242,13 @@ pub(crate) fn paint(painter: &egui::Painter,rect: Rect,gizmo:&ProjectedGizmo,act
                 Stroke::new(theme::SELECTION_SAMPLE_STROKE,ink));
         }
     }
-    if let (Some(GizmoHandle::Ring(axis)),Some(angle)) = (active,angle) {
+    let label = if let (Some(GizmoHandle::Ring(axis)),Some(angle)) = (active,angle) {
         let axis = match axis {GizmoAxis::X=>"X",GizmoAxis::Y=>"Y",GizmoAxis::Z=>"Z"};
-        let label = format!("{axis}: {:+.1}°",angle.to_degrees());
+        Some(format!("{axis}: {:+.1}°",angle.to_degrees()))
+    } else {
+        scale.map(|[x,y,z]|format!("X: {:.1}%  Y: {:.1}%  Z: {:.1}%",x*100.0,y*100.0,z*100.0))
+    };
+    if let Some(label) = label {
         let background = theme::VIEW_OVERLAY_BACKING;
         let galley = painter.layout_no_wrap(label,egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::viewport_contrast_ink(background));
         let pad = Vec2::splat(theme::VIEW_MENU_INSET);
@@ -228,11 +278,21 @@ pub(crate) fn paint(painter: &egui::Painter,rect: Rect,gizmo:&ProjectedGizmo,act
         let length = edge.length();
         if length >= 8.0 {
             let unit = edge/length;
-            let normal = Vec2::new(-unit.y,unit.x);
-            painter.add(egui::Shape::convex_polygon(vec![b,b-unit*8.0+normal*4.0,b-unit*8.0-normal*4.0],ink,Stroke::NONE));
+            if mode == GizmoMode::Scale {
+                painter.rect_filled(Rect::from_center_size(b,Vec2::splat(7.0)),0.0,ink);
+            } else {
+                let normal = Vec2::new(-unit.y,unit.x);
+                painter.add(egui::Shape::convex_polygon(vec![b,b-unit*8.0+normal*4.0,b-unit*8.0-normal*4.0],ink,Stroke::NONE));
+            }
             let label = match axis { GizmoAxis::X => "X", GizmoAxis::Y => "Y", GizmoAxis::Z => "Z" };
             painter.text(b+unit*8.0,egui::Align2::CENTER_CENTER,label,egui::FontId::proportional(theme::SMALL_TEXT_SIZE),ink);
         }
+    }
+    if let Some(center)=gizmo.uniform_center() {
+        let ink = if active == Some(GizmoHandle::Uniform) {highlight} else {theme::TEXT};
+        let center=screen(rect,center.position());
+        painter.circle_filled(center,theme::GIZMO_PREVIEW_HIT,ink.gamma_multiply(0.35));
+        painter.circle_stroke(center,theme::GIZMO_PREVIEW_HIT,Stroke::new(theme::SELECTION_SAMPLE_STROKE,ink));
     }
 }
 
@@ -258,6 +318,79 @@ mod tests {
     fn view() -> ViewProjection {
         Camera::look_at(v(0.,0.,10.),Vec3::ZERO,Vec3::Y,Projection::Orthographic {height:10.},0.1,100.).unwrap()
             .prepare(ViewportSize::new(600.,400.).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn real_scale_drag_axis_plane_squash_and_invalid_endpoint() {
+        use maxcraft_viewport::GizmoPlane;
+        let mut scene=SceneAdapter::initial();
+        let id=create(&mut scene,"Box",Transform::IDENTITY);
+        select(&mut scene,&[id]);
+        let target=Target::from_scene(scene.state()).unwrap().unwrap();
+        let gizmo=target.project_scale(view(),40.,false).unwrap().unwrap();
+        let baseline=scene.state().clone();
+        let mut axis=Drag::new_scale(target,view(),GizmoHandle::Axis(GizmoAxis::X),p(330.,200.),&gizmo,40.,false).unwrap().unwrap();
+        axis.update(scene.state(),p(360.,200.)).unwrap();
+        assert!(axis.candidate().unwrap().1.scale().distance(v(2.,1.,1.)).unwrap()<1e-8);
+        axis.update(scene.state(),p(270.,200.)).unwrap();
+        assert!(axis.candidate().is_none());
+        assert!(axis.scale_factors().is_none());
+        axis.update(scene.state(),p(330.,200.)).unwrap();
+        assert!(axis.candidate().is_none());
+        let mut plane=Drag::new_scale(target,view(),GizmoHandle::Plane(GizmoPlane::XY),p(312.,188.),&gizmo,40.,false).unwrap().unwrap();
+        plane.update(scene.state(),p(324.,176.)).unwrap();
+        assert!(plane.candidate().unwrap().1.scale().distance(v(2.,2.,1.)).unwrap()<1e-8);
+        let squash=target.project_scale(view(),40.,true).unwrap().unwrap();
+        assert!(squash.uniform_center().is_none());
+        let mut drag=Drag::new_scale(target,view(),GizmoHandle::Plane(GizmoPlane::XY),p(312.,188.),&squash,40.,true).unwrap().unwrap();
+        drag.update(scene.state(),p(324.,176.)).unwrap();
+        assert!(drag.candidate().unwrap().1.scale().distance(v(2.,2.,0.25)).unwrap()<1e-8);
+        assert_eq!(scene.state(),&baseline);
+    }
+
+    #[test]
+    fn real_scale_hierarchy_maps_world_axes_and_previews_descendants() {
+        let mut scene=SceneAdapter::initial();
+        let parent=create(&mut scene,"Parent",Transform::new(Vec3::ZERO,
+            Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap(),v(2.,3.,4.)));
+        let old=Transform::new(Vec3::ZERO,Quaternion::IDENTITY,v(1.,2.,3.));
+        let child=create(&mut scene,"Child",old);
+        let grandchild=create(&mut scene,"Grandchild",Transform::new(Vec3::Y,Quaternion::IDENTITY,Vec3::ONE));
+        scene.execute(SceneCommand::SetParent {id:child,parent:Some(parent)}).unwrap();
+        scene.execute(SceneCommand::SetParent {id:grandchild,parent:Some(child)}).unwrap();
+        select(&mut scene,&[child]);
+        let target=Target::from_scene(scene.state()).unwrap().unwrap();
+        let gizmo=target.project_scale(view(),40.,false).unwrap().unwrap();
+        let mut drag=Drag::new_scale(target,view(),GizmoHandle::Axis(GizmoAxis::X),p(330.,200.),&gizmo,40.,false).unwrap().unwrap();
+        drag.update(scene.state(),p(360.,200.)).unwrap();
+        let (preview,(_,next))=drag.preview().unwrap();
+        assert!(next.scale().distance(v(1.,4.,3.)).unwrap()<1e-8);
+        let before=scene.state().world_matrix(grandchild).unwrap().transform_point(Vec3::ZERO).unwrap();
+        let after=preview.world_matrix(grandchild).unwrap().transform_point(Vec3::ZERO).unwrap();
+        assert!(before.distance(v(-6.,0.,0.)).unwrap()<1e-8);
+        assert!(after.distance(v(-12.,0.,0.)).unwrap()<1e-8);
+        assert_eq!(scene.state().node(child).unwrap().local_transform(),old);
+    }
+
+    #[test]
+    fn real_scale_target_filters_incompatible_world_handles() {
+        use maxcraft_viewport::GizmoPlane;
+        let mut scene=SceneAdapter::initial();
+        let old=Transform::new(Vec3::ZERO,Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_4).unwrap(),v(2.,3.,4.));
+        let id=create(&mut scene,"Rotated box",old);
+        select(&mut scene,&[id]);
+        let target=Target::from_scene(scene.state()).unwrap().unwrap();
+        let gizmo=target.project_scale(view(),40.,false).unwrap().unwrap();
+        assert!(gizmo.uniform_center().is_some());
+        assert!(gizmo.segments().is_empty());
+        assert_eq!(gizmo.planes().len(),1);
+        assert_eq!(gizmo.planes()[0].plane,GizmoPlane::XY);
+        assert!(gizmo.hit_test(p(335.,200.),7.).unwrap().is_none());
+        let mut drag=Drag::new_scale(target,view(),GizmoHandle::Uniform,p(300.,200.),&gizmo,40.,false).unwrap().unwrap();
+        drag.update(scene.state(),p(300.,160.)).unwrap();
+        let next=drag.candidate().unwrap().1;
+        assert_eq!(next.rotation(),old.rotation());
+        assert_eq!(next.scale().to_array(),[4.,6.,8.]);
     }
 
     #[test]

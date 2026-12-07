@@ -1,7 +1,7 @@
 use maxcraft_core::{Vec2, Vec3};
 use maxcraft_viewport::{
     axis_delta, axis_parameter, axis_scale_factor, gizmo_world_length, plane_delta,
-    project_gizmo, rotation_delta, uniform_scale_factor, Camera, GizmoAxis, GizmoFrame,
+    project_gizmo, project_scale_feedback, rotation_delta, uniform_scale_factor, Camera, GizmoAxis, GizmoFrame,
     GizmoHandle, GizmoMode, GizmoPlane, Projection, ViewProjection, ViewportSize,
     GIZMO_RING_SEGMENTS,
 };
@@ -211,4 +211,22 @@ fn gizmo_ray_solvers_reject_out_of_viewport_coordinates() {
     assert!(axis_parameter(view,frame(),GizmoAxis::X,p(-1.,200.)).is_err());
     assert!(plane_delta(view,frame(),GizmoPlane::XY,p(400.,200.),p(801.,200.)).is_err());
     assert!(rotation_delta(view,frame(),GizmoAxis::Z,p(400.,-1.),p(400.,200.)).is_err());
+}
+
+#[test]
+fn gizmo_scale_feedback_stretches_and_filters_projected_handles() {
+    let mut g=project_scale_feedback(ortho(),frame(),60.,[2.,0.5,1.]).unwrap().unwrap();
+    let x=g.segments().iter().find(|line|line.handle==GizmoHandle::Axis(GizmoAxis::X)).unwrap();
+    close(x.segment.start.position().distance(x.segment.end.position()).unwrap(),120.);
+    let y=g.segments().iter().find(|line|line.handle==GizmoHandle::Axis(GizmoAxis::Y)).unwrap();
+    close(y.segment.start.position().distance(y.segment.end.position()).unwrap(),30.);
+    assert!(g.uniform_center().is_some());
+    g.retain_handles(|handle|handle==GizmoHandle::Axis(GizmoAxis::Y));
+    assert!(g.uniform_center().is_none());
+    assert!(g.planes().is_empty());
+    assert_eq!(g.segments().len(),1);
+    assert!(g.hit_test(p(500.,200.),4.).unwrap().is_none());
+    assert_eq!(g.hit_test(p(400.,180.),4.).unwrap().unwrap().handle,GizmoHandle::Axis(GizmoAxis::Y));
+    assert!(project_scale_feedback(ortho(),frame(),60.,[0.,1.,1.]).is_err());
+    assert!(project_scale_feedback(ortho(),frame(),60.,[1.,f64::NAN,1.]).is_err());
 }

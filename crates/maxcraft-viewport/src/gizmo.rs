@@ -107,7 +107,7 @@ pub struct GizmoHit {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectedGizmo {
     view: ViewProjection,
-    mode: GizmoMode,
+    uniform: bool,
     pivot: ScreenPoint,
     world_length: f64,
     segments: Vec<GizmoSegment>,
@@ -121,7 +121,16 @@ impl ProjectedGizmo {
     pub fn planes(&self) -> &[GizmoQuad] { &self.planes }
     /// Scale exposes a uniform handle centered on the pivot.
     pub const fn uniform_center(&self) -> Option<ScreenPoint> {
-        match self.mode { GizmoMode::Scale => Some(self.pivot), _ => None }
+        if self.uniform { Some(self.pivot) } else { None }
+    }
+
+    /// Remove unsupported controls from BOTH rendering and picking. A UI
+    /// can use this to prevent interactions that its transform model
+    /// cannot express, without altering the underlying projection math.
+    pub fn retain_handles(&mut self, mut allowed: impl FnMut(GizmoHandle) -> bool) {
+        self.uniform = self.uniform && allowed(GizmoHandle::Uniform);
+        self.segments.retain(|line| allowed(line.handle));
+        self.planes.retain(|quad| allowed(GizmoHandle::Plane(quad.plane)));
     }
 
     /// Priority: uniform center, then plane interior, then nearest visible
@@ -204,6 +213,20 @@ fn inside_quad(p: Vec2,corners: [Vec2;4]) -> ViewportResult<bool> {
 /// Project the shared geometric skeleton. Axis and ring lines are clipped
 /// against all six frustum planes. The pivot itself must be visible.
 pub fn project_gizmo(view: ViewProjection, frame: GizmoFrame, mode: GizmoMode, pixels: f64) -> ViewportResult<Option<ProjectedGizmo>> {
+    project_gizmo_with_factors(view,frame,mode,pixels,[1.0;3])
+}
+
+/// Visual feedback for a captured Scale gesture, using the same frustum
+/// clipping as the unscaled skeleton. The UI keeps press hit testing
+/// anchored to the original geometry; this projection is display-only.
+pub fn project_scale_feedback(view:ViewProjection,frame:GizmoFrame,pixels:f64,factors:[f64;3]) -> ViewportResult<Option<ProjectedGizmo>> {
+    if factors.iter().any(|f|!f.is_finite() || *f<=0.0) {
+        return Err(ViewportError::CoordinateRange);
+    }
+    project_gizmo_with_factors(view,frame,GizmoMode::Scale,pixels,factors)
+}
+
+fn project_gizmo_with_factors(view:ViewProjection,frame:GizmoFrame,mode:GizmoMode,pixels:f64,factors:[f64;3]) -> ViewportResult<Option<ProjectedGizmo>> {
     let Some(world_length) = gizmo_world_length(view,frame.pivot(),pixels)? else { return Ok(None); };
     let Some(pivot) = view.project(frame.pivot())? else { return Ok(None); };
     let mut segments = Vec::new();
@@ -237,13 +260,15 @@ pub fn project_gizmo(view: ViewProjection, frame: GizmoFrame, mode: GizmoMode, p
         }
     } else {
         for axis in GizmoAxis::ALL {
-            let end = frame.pivot().try_add(frame.axis(axis).try_scale(world_length)?)?;
+            let end = frame.pivot().try_add(frame.axis(axis).try_scale(world_length*factors[axis.index()])?)?;
             add(GizmoHandle::Axis(axis),frame.pivot(),end)?;
         }
         for plane in GizmoPlane::ALL {
-            let [a,b] = plane.axes().map(|axis| frame.axis(axis));
+            let [axis_a,axis_b] = plane.axes();
+            let [a,b] = [frame.axis(axis_a),frame.axis(axis_b)];
             let point = |u:f64,v:f64| -> ViewportResult<Option<ScreenPoint>> {
-                let p = frame.pivot().try_add(a.try_scale(u*world_length)?)?.try_add(b.try_scale(v*world_length)?)?;
+                let p = frame.pivot().try_add(a.try_scale(u*world_length*factors[axis_a.index()])?)?
+                    .try_add(b.try_scale(v*world_length*factors[axis_b.index()])?)?;
                 view.project(p)
             };
             if let (Some(a),Some(b),Some(c),Some(d)) = (point(0.20,0.20)?,point(0.40,0.20)?,point(0.40,0.40)?,point(0.20,0.40)?) {
@@ -254,7 +279,7 @@ pub fn project_gizmo(view: ViewProjection, frame: GizmoFrame, mode: GizmoMode, p
             }
         }
     }
-    Ok(Some(ProjectedGizmo { view,mode,pivot,world_length,segments,planes }))
+    Ok(Some(ProjectedGizmo { view,uniform:mode==GizmoMode::Scale,pivot,world_length,segments,planes }))
 }
 
 /// Solve the nearest points on a finite screen ray and an infinite gizmo

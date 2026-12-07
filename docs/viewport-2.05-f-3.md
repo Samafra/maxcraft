@@ -13,3 +13,5 @@ Same shared transaction as F.2: no live document mutation or history while dragg
 Four new tests: three shared transform module tests and one synthetic workspace 450-degree gesture with multi-event sampling and Undo/Redo. Run cargo test -p maxcraft-ui --locked real_rotate; cargo test -p maxcraft-ui --locked viewport_rotate_gizmo; cargo test -p maxcraft-ui --locked real_move; cargo test -p maxcraft-ui --locked viewport_move_gizmo; cargo test -p maxcraft-viewport --locked --test gizmo; cargo check --workspace --locked; cargo test --workspace --locked; cargo clippy --workspace --locked --all-targets -- -D warnings; cargo run --locked. No local Rust execution claimed. Validate actual trackpad gestures and regression of Move and all five region tools.
 
 Next: 2.05.F.4 Scale Gizmo after acceptance.
+
+Accepted 156/156 at 4993c687d6bc.

@@ -273,4 +273,8 @@ Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot,
 
 
 ## Phase 2.05.F.3 — Real single-object Rotate Gizmo
-2.05.F.2 accepted 140/140. Projected colored world rings, stable handle capture, multi-sample signed angle accumulation and shallow-angle tangent fallback, angle readout, immutable baseline quaternion and detached hierarchy preview. Proper similarity parent basis required for exact world rotation with unchanged local scale; nonuniform/sheared, singular or reflected parent bases rejected. Full-turn orientation no-ops preserve history; valid changed release commits one Rotate transaction. See [contracts](viewport-2.05-f-3.md). Local validation pending.
+2.05.F.2 accepted 140/140. Projected colored world rings, stable handle capture, multi-sample signed angle accumulation and shallow-angle tangent fallback, angle readout, immutable baseline quaternion and detached hierarchy preview. Proper similarity parent basis required for exact world rotation with unchanged local scale; nonuniform/sheared, singular or reflected parent bases rejected. Full-turn orientation no-ops preserve history; valid changed release commits one Rotate transaction. See [contracts](viewport-2.05-f-3.md). Accepted 156/156 at 4993c687d6bc.
+
+
+## Phase 2.05.F.4 — Real single-object Scale Gizmo
+2.05.F.3 accepted 156/156. Uniform center, compatible world axis/plane scale and compensated volume-preserving Squash. Positive bounded factors, immutable baseline TRS, unsupported handles filtered from rendering/picking, percentage readout and clipped stretched gizmo feedback. Detached hierarchy preview and one Scale transaction on changed release. See [contracts](viewport-2.05-f-4.md). Local validation pending.
