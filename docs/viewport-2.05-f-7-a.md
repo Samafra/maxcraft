@@ -13,3 +13,5 @@ Six new tests: three target-center math tests, one working-position codec/backwa
 References: Autodesk, Choosing a Transform Center, https://help.autodesk.com/cloudhelp/2022/ENU/3DSMax-Basics/files/GUID-3D3DB646-42A1-4B7D-9A32-9CCDD65DE357.htm ; Use Transform Coordinate Center, https://help.autodesk.com/cloudhelp/2022/ENU/3DSMax-Basics/files/GUID-7FAE565D-05D2-4E34-98D0-490B6BBC3D0C.htm ; Working Pivot Rollout, https://help.autodesk.com/cloudhelp/2025/ENU/3DSMax-Animation/files/GUID-A7F865D8-7887-4AF0-9976-0CA59E420D6B.htm .
 
 Next: 2.05.F.7.B independent real object pivots and Hierarchy > Pivot integration after F.7.A acceptance. F.7 is not complete.
+
+Accepted 134/134 at afa7bf3d0ecd. F.7.B is split into B.1 (scene contract, consumers and Center to Object) and B.2 (specialized UI gestures and remaining pivot tools), to validate the structural change before interactive editing.

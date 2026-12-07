@@ -289,4 +289,8 @@ Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot,
 
 
 ## Phase 2.05.F.7.A — Real transform centers and working-pivot position
-2.05.F.6 accepted 176/176. Three center modes for a single eligible object; off-center rotation and scale compensate local translation through the parent inverse, preserve the captured center and share one transactional history entry. Working Pivot has persisted scene-unit XYZ position and projected marker. Local and Gimbal Rotate preserve local pivot; Move is independent of center choice. Independent object-pivot editing and full 3D working/grid orientation and placement remain pending. See [contracts](viewport-2.05-f-7-a.md). Local validation pending.
+2.05.F.6 accepted 176/176. Three center modes for a single eligible object; off-center rotation and scale compensate local translation through the parent inverse, preserve the captured center and share one transactional history entry. Working Pivot has persisted scene-unit XYZ position and projected marker. Local and Gimbal Rotate preserve local pivot; Move is independent of center choice. Independent object-pivot editing and full 3D working/grid orientation and placement remain pending. See [contracts](viewport-2.05-f-7-a.md). Accepted 134/134 at afa7bf3d0ecd.
+
+
+## Phase 2.05.F.7.B.1 — Independent pivot, geometry and child frames
+2.05.F.7.A accepted 134/134. Nodes retain their TRS pivot and add affine geometry and child-link offsets initialized to identity. Transactional PivotOnly and ObjectOnly scene edits preserve the appropriate matrices; renderer, point/region picking, fit bounds, selection center and gizmo parent conversion use the appropriate matrix. Center to Object is the first connected Hierarchy > Pivot action. Interactive special modes and other alignment/reset actions remain pending. See [contracts](viewport-2.05-f-7-b-1.md). Local validation pending.

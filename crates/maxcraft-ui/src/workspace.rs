@@ -1276,7 +1276,19 @@ impl Workspace {
                 return;
             }
             let real_count = (!self.explorer.is_samples()).then(|| self.scene_adapter.state().selection_count());
-            self.other_panels.show(ui, locale, self.panel, real_count);
+            let center_enabled = self.panel == 2 && real_count == Some(1)
+                && self.object_dialog.is_none() && !self.operations.is_open()
+                && !self.type_in.is_open() && !self.real_edit.is_open() && !self.dialogs.is_open()
+                && !self.viewport_configuration.is_open() && !self.profile_manager_open
+                && !self.real_selection.is_open() && self.real_move.is_none()
+                && crate::scene_edit::can_center_pivot(&self.scene_adapter);
+            if self.other_panels.show(ui, locale, self.panel, real_count, center_enabled) {
+                self.real_edit.center_pivot(&mut self.scene_adapter);
+                self.real_region_drag = None;
+                self.real_fence = None;
+                self.real_lasso = None;
+                self.real_move = None;
+            }
             if self.panel == 1 && !self.explorer.is_samples() {
                 let enabled = self.object_dialog.is_none() && !self.operations.is_open()
                     && !self.type_in.is_open() && !self.real_edit.is_open() && !self.dialogs.is_open()

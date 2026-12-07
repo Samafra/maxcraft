@@ -83,26 +83,32 @@ impl Panels {
     pub(crate) fn selected_utility(&self) -> Option<&'static str> { self.utility }
     pub(crate) fn pivot_tab(&self) -> bool { self.hierarchy == 0 }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, panel: usize, real_count: Option<usize>) {
+    /// Returns a Center to Object request; the workspace owns the edit.
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, locale: Locale, panel: usize, real_count: Option<usize>, center_enabled: bool) -> bool {
+        let mut center = false;
         ui.push_id(("command_panel_page", panel), |ui| {
             match panel {
                 1 => modify(ui, locale, real_count),
-                2 => self.hierarchy(ui, locale, real_count),
+                2 => center = self.hierarchy(ui, locale, real_count, center_enabled),
                 3 => self.motion(ui, locale, real_count),
                 4 => self.display(ui, locale),
                 5 => self.utilities(ui, locale),
                 _ => {}
             }
         });
+        center
     }
 
-    fn hierarchy(&mut self, ui: &mut egui::Ui, locale: Locale, real_count: Option<usize>) {
+    fn hierarchy(&mut self, ui: &mut egui::Ui, locale: Locale, real_count: Option<usize>, center_enabled: bool) -> bool {
+        let mut center = false;
         tabs(ui, locale, HIERARCHY, &mut self.hierarchy);
         selection_label(ui, locale, real_count);
         match self.hierarchy {
             0 => {
                 rollout(ui, locale, "Adjust Pivot", |ui| {
-                    disabled_buttons(ui, locale, &["Affect Pivot Only", "Affect Object Only", "Affect Hierarchy Only", "Center to Object", "Align to Object", "Align to World", "Reset Pivot"]);
+                    disabled_buttons(ui, locale, &["Affect Pivot Only", "Affect Object Only", "Affect Hierarchy Only"]);
+                    center = ui.add_enabled(center_enabled, egui::Button::new(locale.text("Center to Object"))).clicked();
+                    disabled_buttons(ui, locale, &["Align to Object", "Align to World", "Reset Pivot"]);
                 });
                 rollout(ui, locale, "Adjust Transform", |ui| {
                     disabled_buttons(ui, locale, &["Don't Affect Children", "Reset Transform", "Reset Scale"]);
@@ -128,6 +134,7 @@ impl Panels {
                 rollout(ui, locale, "Inherit", |ui| disabled_axes(ui, locale, true));
             }
         }
+        center
     }
 
     fn motion(&mut self, ui: &mut egui::Ui, locale: Locale, real_count: Option<usize>) {

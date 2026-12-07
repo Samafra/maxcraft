@@ -22,6 +22,7 @@ pub enum SceneCommand<'a> {
     DetachGeometry { id: NodeId },
     RenameNode { id: NodeId, name: &'a str },
     SetNodeTransform { id: NodeId, transform: Transform },
+    EditPivot { id: NodeId, transform: Transform, edit: super::PivotEdit },
     SetNodeKind { id: NodeId, kind: NodeKind },
     SetParent { id: NodeId, parent: Option<NodeId> },
     RemoveNode { id: NodeId },
@@ -60,7 +61,7 @@ impl SceneCommand<'_> {
             Self::SetPrimitiveParams { .. } => "maxcraft.scene.set_primitive_params",
             Self::DetachGeometry { .. } => "maxcraft.scene.detach_geometry",
             Self::RenameNode { .. } => "maxcraft.scene.rename_node",
-            Self::SetNodeTransform { .. } => "maxcraft.scene.set_node_transform",
+            Self::SetNodeTransform { .. } | Self::EditPivot { .. } => "maxcraft.scene.set_node_transform",
             Self::SetNodeKind { .. } => "maxcraft.scene.set_node_kind",
             Self::SetParent { .. } => "maxcraft.scene.set_parent",
             Self::RemoveNode { .. } => "maxcraft.scene.remove_node",
@@ -135,6 +136,10 @@ impl Command<SceneState> for PreparedCommand<'_> {
             SceneCommand::DetachGeometry { id } => state.detach_geometry(id),
             SceneCommand::RenameNode { id, name } => state.rename_node(id, name),
             SceneCommand::SetNodeTransform { id, transform } => state.set_node_transform(id, transform),
+            SceneCommand::EditPivot { id, transform, edit } => {
+                *state = state.preview_pivot_edit(id, transform, edit)?;
+                Ok(())
+            },
             SceneCommand::SetNodeKind { id, kind } => state.set_node_kind(id, kind),
             SceneCommand::SetParent { id, parent } => state.set_parent(id, parent),
             SceneCommand::RemoveNode { id } => state.remove_node(id).map(|_| ()),

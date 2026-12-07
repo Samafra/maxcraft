@@ -15,7 +15,7 @@ impl SceneState {
         let Some(geometry) = self.require_node(id)?.geometry() else {
             return Ok(None);
         };
-        let matrix = self.world_matrix(id)?;
+        let matrix = self.geometry_matrix(id)?;
         let mut points = geometry.mesh().vertices().iter().copied();
         let Some(first) = points.next() else {
             return Ok(None);

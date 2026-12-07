@@ -187,6 +187,30 @@ fn commit_transforms(scene: &mut SceneAdapter, baseline: &SceneState, mode: Tran
     Ok(())
 }
 
+/// Center the pivot at the geometry's local bounds midpoint transformed
+/// into the effective parent frame. Keep the existing rotation and scale.
+fn centered_pivot(state: &SceneState) -> Option<(NodeId, Transform)> {
+    if state.selection_count() != 1 { return None; }
+    let id = state.selected_nodes().next()?;
+    if !state.is_selectable(id).ok()? { return None; }
+    let node = state.node(id)?;
+    let old = node.local_transform();
+    let bounds = node.local_bounds()?;
+    let matrix = old.to_matrix().ok()?;
+    matrix.inverse().ok()?;
+    let position = matrix.try_mul(node.geometry_offset()).ok()?
+        .transform_point(bounds.center().ok()?).ok()?;
+    // Avoid accumulating tiny recentering errors and history entries.
+    let distance = position.distance(old.translation()).ok()?;
+    let next = if distance <= 1e-10 { old }
+        else { Transform::new(position, old.rotation(), old.scale()) };
+    Some((id, next))
+}
+
+pub(crate) fn can_center_pivot(scene: &SceneAdapter) -> bool {
+    centered_pivot(scene.state()).is_some()
+}
+
 fn commit_parent(scene: &mut SceneAdapter, baseline: &SceneState, parent: Option<NodeId>) -> Result<(), EditError> {
     if scene.state() != baseline { return Err(EditError::Stale); }
     let commands: Vec<_> = baseline.selected_nodes().filter_map(|id| {
@@ -254,6 +278,18 @@ impl EditUi {
         if transform == node.local_transform() { return; }
         self.error = scene.execute_group(transform_key(mode), &[SceneCommand::SetNodeTransform {id,transform}])
             .err().map(EditError::History);
+    }
+
+    pub(crate) fn center_pivot(&mut self, scene: &mut SceneAdapter) {
+        self.error = None;
+        let Some((id, transform)) = centered_pivot(scene.state()) else {
+            self.error = Some(EditError::Stale);
+            return;
+        };
+        if scene.state().node(id).is_some_and(|node| node.local_transform() == transform) { return; }
+        self.error = scene.execute(SceneCommand::EditPivot {
+            id, transform, edit: maxcraft_scene::PivotEdit::PivotOnly,
+        }).err().map(EditError::History);
     }
 
     fn open_transform(&mut self, scene: &SceneAdapter, mode: TransformMode) {
@@ -400,6 +436,33 @@ mod tests {
 
     fn close_vec(a: Vec3, b: Vec3) {
         assert!(a.distance(b).unwrap() < 1e-6);
+    }
+
+    #[test]
+    fn real_pivot_center_button_preserves_geometry_and_undoes_once() {
+        let mut scene = SceneAdapter::initial();
+        let maxcraft_scene::SceneCommandOutcome::NodeCreated(id) = scene.execute(SceneCommand::CreatePrimitive {
+            name:"Box",transform:Transform::IDENTITY,
+            params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap() else { panic!("box"); };
+        scene.execute(SceneCommand::SelectNodes {mode:maxcraft_scene::SelectionMode::Replace,ids:&[id]}).unwrap();
+        let before = scene.state().clone();
+        let geometry = before.geometry_matrix(id).unwrap();
+        let center = before.node(id).unwrap().local_bounds().unwrap().center().unwrap();
+        assert_ne!(center,Vec3::ZERO);
+        assert!(can_center_pivot(&scene));
+        let revision = scene.revision();
+        let mut ui = EditUi::default();
+        ui.center_pivot(&mut scene);
+        assert_eq!(scene.revision(),revision+1);
+        assert_eq!(scene.state().node(id).unwrap().local_transform().translation(),center);
+        assert_eq!(scene.state().geometry_matrix(id).unwrap(),geometry);
+        ui.center_pivot(&mut scene);
+        assert_eq!(scene.revision(),revision+1);
+        scene.undo();
+        assert_eq!(scene.state(),&before);
+        scene.redo();
+        assert_eq!(scene.state().geometry_matrix(id).unwrap(),geometry);
     }
 
     #[test]

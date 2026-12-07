@@ -136,7 +136,7 @@ pub(crate) fn pick_transform_surface(state:&SceneState,view:ViewState,rect:Rect,
         let properties = state.effective_properties(id).map_err(|_| ViewportError::CoordinateRange)?;
         if properties.hidden { continue; }
         if objects.len() >= MAX_RAY_OBJECTS { return Err(ViewportError::WorkLimitExceeded); }
-        let model = state.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
+        let model = state.geometry_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
         objects.try_reserve(1).map_err(|_| ViewportError::AllocationFailed)?;
         objects.push(RayMesh { node: id, mesh: geometry.mesh(), model });
     }
@@ -231,7 +231,7 @@ pub(crate) fn pick_region(state: &SceneState, view: ViewState, rect: Rect, regio
                 .and_then(|n| n.checked_mul(brush.segment_count())).ok_or(ViewportError::WorkLimitExceeded)?;
             if brush_work > MAX_BRUSH_WORK { return Err(ViewportError::WorkLimitExceeded); }
         }
-        let model = state.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
+        let model = state.geometry_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
         let matched = if let Some(brush) = &brush {
             maxcraft_viewport::brush_matches(mesh, model, camera, brush, crossing)?
         } else if let Some(bounds) = bounds {
@@ -456,7 +456,7 @@ fn collect_lines(state: &SceneState, view: ViewProjection, geometry_visible: boo
             frame.over_budget += 1;
             continue;
         }
-        let Ok(model) = state.world_matrix(id) else {
+        let Ok(model) = state.geometry_matrix(id) else {
             frame.failed += 1;
             continue;
         };
@@ -666,7 +666,7 @@ fn shaded_frame(scene: &SceneState, view: ViewProjection, size: RasterSize, visi
         if work > MAX_SURFACE_TRIANGULATION_WORK {
             return Err(ViewportError::WorkLimitExceeded);
         }
-        let model = scene.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
+        let model = scene.geometry_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
         let base_color = if style.mode == SurfaceMode::Clay {
             let [r, g, b, _] = theme::STYLE_CLAY.to_array();
             [r, g, b]
@@ -901,6 +901,30 @@ mod tests {
         view.project(point).unwrap().unwrap().position()
     }
     fn near(a: f64, b: f64) { assert!((a-b).abs() < 1e-7, "{a} != {b}"); }
+
+    #[test]
+    fn real_pivot_geometry_projection_and_pick_follow_offset_not_pivot() {
+        let mut scene = SceneAdapter::initial();
+        let id = create(&mut scene,PrimitiveKind::Box,Transform::IDENTITY);
+        let camera = view(ViewKind::Top);
+        let state = ViewState::new(ViewKind::Top);
+        let rect = nav_rect();
+        let original = collect(scene.state(),camera,false).objects[0].edges.clone();
+        let bounds = scene.state().world_bounds(id).unwrap();
+        scene.execute(SceneCommand::EditPivot {
+            id,transform:translation(3.,0.,0.),edit:maxcraft_scene::PivotEdit::PivotOnly,
+        }).unwrap();
+        assert_eq!(collect(scene.state(),camera,false).objects[0].edges,original);
+        assert_eq!(scene.state().world_bounds(id).unwrap(),bounds);
+        assert_eq!(pick_point(scene.state(),state,rect,rect.center()).unwrap(),PointPick::Hit(id));
+        let p = center(camera,Vec3::new(3.,0.,0.).unwrap());
+        let pivot = rect.min + Vec2::new(p.x() as f32,p.y() as f32);
+        assert_eq!(pick_point(scene.state(),state,rect,pivot).unwrap(),PointPick::Miss);
+        let region = RegionArea::Rectangle(Rect::from_center_size(rect.center(),Vec2::splat(100.)));
+        assert_eq!(pick_region(scene.state(),state,rect,region,false).unwrap(),Some(vec![id]));
+        scene.undo();
+        assert_eq!(scene.state().node(id).unwrap().local_transform(),Transform::IDENTITY);
+    }
 
     #[test]
     fn paint_region_pick_sweeps_between_samples_and_keeps_window_distinct() {

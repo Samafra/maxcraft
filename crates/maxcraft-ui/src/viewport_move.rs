@@ -27,10 +27,7 @@ impl Target {
         if node.geometry().is_none() || !scene.is_selectable(id).map_err(|_| ViewportError::CoordinateRange)? {
             return Ok(None);
         }
-        let parent_inverse = match node.parent() {
-            Some(parent) => scene.world_matrix(parent).map_err(|_| ViewportError::CoordinateRange)?.inverse()?,
-            None => Matrix4::IDENTITY,
-        };
+        let parent_inverse = scene.parent_matrix(id).map_err(|_| ViewportError::CoordinateRange)?.inverse()?;
         let pivot = scene.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?.transform_point(Vec3::ZERO)?;
         Ok(Some(Self { id, original: node.local_transform(), parent_inverse, object_origin: pivot, frame: GizmoFrame::world(pivot) }))
     }

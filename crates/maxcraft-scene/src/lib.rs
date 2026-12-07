@@ -10,6 +10,6 @@ mod layer;
 
 pub use layer::{EffectiveProperties, Layer, LayerProperties, NodeProperties, ObjectColor};
 
-pub use document::{NameMatch, Scene, SceneCommand, SceneCommandOutcome, SceneHistory, SceneState, SelectionFilter, SelectionMode, SelectionQuery};
+pub use document::{PivotEdit, NameMatch, Scene, SceneCommand, SceneCommandOutcome, SceneHistory, SceneState, SelectionFilter, SelectionMode, SelectionQuery};
 pub use error::{SceneError, SceneResult};
 pub use node::{Node, NodeKind, MAX_NAME_CHARS};

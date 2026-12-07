@@ -1,7 +1,7 @@
 //! Named, typed scene nodes with optional evaluated primitive geometry.
 
 use crate::{NodeProperties, SceneError, SceneResult};
-use maxcraft_core::{Bounds, LayerId, NodeId, Transform};
+use maxcraft_core::{Bounds, LayerId, Matrix4, NodeId, Quaternion, Transform};
 use maxcraft_geometry::EvaluatedPrimitive;
 use std::sync::Arc;
 
@@ -70,6 +70,10 @@ pub struct Node {
     name: String,
     kind: NodeKind,
     local_transform: Transform,
+    // Affine geometry and child-link offsets are independent of node TRS.
+    geometry_offset: Matrix4,
+    child_offset: Matrix4,
+    child_orientation_offset: Quaternion,
     parent: Option<NodeId>,
     layer: LayerId,
     properties: NodeProperties,
@@ -91,6 +95,9 @@ impl Node {
             name,
             kind,
             local_transform,
+            geometry_offset: Matrix4::IDENTITY,
+            child_offset: Matrix4::IDENTITY,
+            child_orientation_offset: Quaternion::IDENTITY,
             parent: None,
             layer,
             properties: NodeProperties::default(),
@@ -112,6 +119,27 @@ impl Node {
 
     pub const fn local_transform(&self) -> Transform {
         self.local_transform
+    }
+
+    /// Geometry-relative affine offset, not inherited by children.
+    pub const fn geometry_offset(&self) -> Matrix4 {
+        self.geometry_offset
+    }
+
+    /// Compensating frame inherited by children after the node pivot.
+    pub const fn child_offset(&self) -> Matrix4 {
+        self.child_offset
+    }
+
+    /// Rotation-only counterpart of the child frame, excluding scale.
+    pub const fn child_orientation_offset(&self) -> Quaternion {
+        self.child_orientation_offset
+    }
+
+    pub(crate) fn set_offsets(&mut self, geometry: Matrix4, children: Matrix4, orientation: Quaternion) {
+        self.geometry_offset = geometry;
+        self.child_offset = children;
+        self.child_orientation_offset = orientation;
     }
 
     /// None denotes a root node, not an artificial root entity.

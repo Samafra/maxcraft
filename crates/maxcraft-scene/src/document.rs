@@ -10,6 +10,8 @@ use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 mod selection;
 mod history;
 mod geometry;
+mod pivot;
+pub use pivot::PivotEdit;
 pub use history::{SceneCommand, SceneCommandOutcome, SceneHistory};
 pub use selection::{NameMatch, SelectionFilter, SelectionMode, SelectionQuery};
 
@@ -126,10 +128,7 @@ impl SceneState {
         preview.set_node_transform(id, transform)?;
         // Validate the changed branch, including descendants whose world
         // matrices inherit the candidate translation.
-        preview.world_matrix(id)?;
-        for child in preview.descendants(id)? {
-            preview.world_matrix(child)?;
-        }
+        preview.validate_transform_branch(id)?;
         Ok(preview)
     }
 
@@ -143,10 +142,58 @@ impl SceneState {
     pub fn world_matrix(&self, id: NodeId) -> SceneResult<Matrix4> {
         let ancestors = self.ancestors(id)?;
         let mut world = Matrix4::IDENTITY;
-        for node in ancestors.into_iter().rev().chain(std::iter::once(id)) {
+        for node in ancestors.into_iter().rev() {
             world = world.try_mul(self.local_matrix(node)?).map_err(SceneError::Math)?;
+            let offset = self.require_node(node)?.child_offset();
+            if offset != Matrix4::IDENTITY {
+                world = world.try_mul(offset).map_err(SceneError::Math)?;
+            }
         }
-        Ok(world)
+        world.try_mul(self.local_matrix(id)?).map_err(SceneError::Math)
+    }
+
+    /// Effective parent frame includes the parent's compensated child link.
+    pub fn parent_matrix(&self, id: NodeId) -> SceneResult<Matrix4> {
+        match self.require_node(id)?.parent() {
+            Some(parent) => self.world_matrix(parent)?
+                .try_mul(self.require_node(parent)?.child_offset()).map_err(SceneError::Math),
+            None => Ok(Matrix4::IDENTITY),
+        }
+    }
+
+    /// Mesh-to-world matrix, intentionally distinct from the node pivot.
+    pub fn geometry_matrix(&self, id: NodeId) -> SceneResult<Matrix4> {
+        let world = self.world_matrix(id)?;
+        let offset = self.require_node(id)?.geometry_offset();
+        if offset == Matrix4::IDENTITY { Ok(world) }
+        else { world.try_mul(offset).map_err(SceneError::Math) }
+    }
+
+    /// Rotation-only hierarchy composition for gizmos, excluding scale
+    /// and shear while accounting for the compensated child frame.
+    pub fn world_orientation(&self, id: NodeId) -> SceneResult<maxcraft_core::Quaternion> {
+        let mut orientation = self.parent_orientation(id)?;
+        orientation = orientation.try_mul(self.require_node(id)?.local_transform().rotation())
+            .map_err(SceneError::Math)?;
+        Ok(orientation)
+    }
+
+    pub fn parent_orientation(&self, id: NodeId) -> SceneResult<maxcraft_core::Quaternion> {
+        let mut orientation = maxcraft_core::Quaternion::IDENTITY;
+        for ancestor in self.ancestors(id)?.into_iter().rev() {
+            let node = self.require_node(ancestor)?;
+            orientation = orientation.try_mul(node.local_transform().rotation()).map_err(SceneError::Math)?
+                .try_mul(node.child_orientation_offset()).map_err(SceneError::Math)?;
+        }
+        Ok(orientation)
+    }
+
+    fn validate_transform_branch(&self, id: NodeId) -> SceneResult<()> {
+        for node in std::iter::once(id).chain(self.descendants(id)?) {
+            self.geometry_matrix(node)?;
+            self.world_matrix(node)?.try_mul(self.require_node(node)?.child_offset()).map_err(SceneError::Math)?;
+        }
+        Ok(())
     }
 
     pub const fn default_layer(&self) -> LayerId {

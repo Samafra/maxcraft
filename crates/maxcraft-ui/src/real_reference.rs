@@ -9,14 +9,11 @@ pub(crate) const PICK:usize=8;
 
 /// Compose the hierarchy's rotations without incorporating scale or shear.
 /// The transform solvers still validate the full parent matrix separately.
-fn orientation(scene:&SceneState,mut id:Option<NodeId>) -> ViewportResult<Quaternion> {
-    let mut result=Quaternion::IDENTITY;
-    while let Some(current)=id {
-        let node=scene.node(current).ok_or(ViewportError::CoordinateRange)?;
-        result=node.local_transform().rotation().try_mul(result)?;
-        id=node.parent();
+fn orientation(scene:&SceneState,id:Option<NodeId>) -> ViewportResult<Quaternion> {
+    match id {
+        Some(id) => scene.world_orientation(id).map_err(|_| ViewportError::CoordinateRange),
+        None => Ok(Quaternion::IDENTITY),
     }
-    Ok(result)
 }
 
 fn quaternion_frame(pivot:Vec3,q:Quaternion) -> ViewportResult<GizmoFrame> {
@@ -50,7 +47,7 @@ pub(crate) fn resolve(scene:&SceneState,id:NodeId,pivot:Vec3,mode:GizmoMode,
             let [_,y,z]=crate::scene_edit::rotation_degrees(node.local_transform().rotation()).map(f64::to_radians);
             let rz=Quaternion::from_axis_angle(Vec3::Z,z)?;
             let ry=Quaternion::from_axis_angle(Vec3::Y,y)?;
-            let parent=orientation(scene,node.parent())?;
+            let parent=scene.parent_orientation(id).map_err(|_| ViewportError::CoordinateRange)?;
             GizmoFrame::rotation_axes(pivot,[
                 parent.rotate(rz.rotate(ry.rotate(Vec3::X)?)?)?,
                 parent.rotate(rz.rotate(Vec3::Y)?)?,

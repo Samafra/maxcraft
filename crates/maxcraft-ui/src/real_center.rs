@@ -44,7 +44,7 @@ pub(crate) fn resolve(
             let Some(bounds) = node.local_bounds() else {
                 return Ok(None);
             };
-            let matrix = scene.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
+            let matrix = scene.geometry_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
             Ok(Some(matrix.transform_point(bounds.center()?)?))
         }
         COORDINATE_CENTER => match reference {
