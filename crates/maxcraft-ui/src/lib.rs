@@ -47,6 +47,7 @@ mod sample_utilities;
 mod viewport_operations;
 mod viewport_precision;
 mod viewport_reference;
+mod working_pivot_edit;
 mod viewport_styles;
 mod viewport_tools;
 mod viewport_display;

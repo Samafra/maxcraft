@@ -81,6 +81,19 @@ impl WorldFrame {
         crate::scene_edit::rotation_from_degrees(self.angles.map(|v|f64::from(v)/1000.0))
     }
 
+    /// Quantize only the edited component. Translation preserves the
+    /// exact stored orientation; rotation leaves the origin unchanged.
+    pub(crate) fn with_origin(self,origin:maxcraft_core::Vec3)->Option<Self> {
+        let values=origin.to_array();
+        if values.iter().any(|v|v.abs()>1_000_000.0) {return None;}
+        Some(Self {position:values.map(|v|(v*1000.0).round() as i32),..self})
+    }
+
+    pub(crate) fn with_orientation(self,rotation:maxcraft_core::Quaternion)->Option<Self> {
+        let frame=Self {angles:crate::scene_edit::rotation_degrees(rotation).map(|v|(v*1000.0).round() as i32),..self};
+        frame.valid().then_some(frame)
+    }
+
     fn ui(&mut self,ui:&mut egui::Ui,locale:Locale) {
         for (label,values,limit) in [("Position",&mut self.position,1_000_000.0),("Rotation",&mut self.angles,360.0)] {
             ui.label(locale.text(label));
@@ -195,6 +208,10 @@ impl Settings {
 
     pub(crate) fn real_pivot_position(self) -> maxcraft_core::CoreResult<maxcraft_core::Vec3> {
         self.world_frames()[2].origin()
+    }
+
+    pub(crate) fn set_working_frame(&mut self,frame:WorldFrame) {
+        self.set_world_frame(2,frame);
     }
 
     fn set_world_frame(&mut self,index:usize,frame:WorldFrame) {
