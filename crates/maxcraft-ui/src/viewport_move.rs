@@ -83,11 +83,10 @@ impl Target {
     pub(crate) fn with_reference(self,scene:&SceneState,mode:GizmoMode,
         source:(usize,crate::viewport_reference::Settings,Option<NodeId>),
         camera:(crate::viewport_controls::ViewKind,ViewProjection)) -> ViewportResult<Option<Self>> {
-        // A shared Move cannot honestly use different object-local or
-        // parent-local axes. Leave those multi-selection modes unavailable.
-        let reference = if source.1.use_pivot { 7 } else { source.0 };
-        if self.multiple && (self.edit.is_some() || matches!(reference, 3..=5)) {
-            return Ok(None);
+        if self.multiple {
+            if self.edit.is_some() {return Ok(None);}
+            return Ok(crate::real_reference::resolve_selection(scene,self.frame.pivot(),mode,source,camera)?
+                .map(|frame|Self {frame,..self}));
         }
         Ok(crate::real_reference::resolve(scene,self.id,self.frame.pivot(),mode,source,camera)?
             .map(|frame|Self {frame,..self}))
@@ -99,13 +98,18 @@ impl Target {
         source: (usize, crate::viewport_reference::Settings, Option<NodeId>),
     ) -> ViewportResult<Option<Self>> {
         if self.multiple && mode != GizmoMode::Move {
-            // The ring is shared; individual pivot mode rotates each
-            // independent root in place instead of orbiting this ring.
+            // Like single-target Local, independent roots use their own
+            // pivots regardless of the center selector. Gimbal Rotate also
+            // keeps local origins fixed. The shared ring is a gesture anchor.
+            let reference = if source.1.use_pivot {7} else {source.0};
+            if reference == 4 || (reference == 5 && mode == GizmoMode::Rotate) {
+                return Ok(Some(Self {frame:self.frame.with_pivot(self.object_origin),individual_pivots:true,..self}));
+            }
             let (pivot,individual_pivots) = match center {
                 0 => (self.object_origin,true),
                 1 => (self.object_origin,false),
                 crate::real_center::COORDINATE_CENTER => {
-                    let Some(pivot) = crate::real_center::resolve(scene,self.id,mode,center,source)? else {return Ok(None);};
+                    let Some(pivot) = crate::real_center::selection_coordinate_center(scene,mode,source)? else {return Ok(None);};
                     (pivot,false)
                 }
                 _ => return Ok(None),
@@ -1046,6 +1050,142 @@ mod tests {
     }
 
     #[test]
+    fn multi_reference_local_equal_axes_and_individual_centers() {
+        let mut scene=SceneAdapter::initial();
+        let q=Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap();
+        let a=create(&mut scene,"A",Transform::new(v(-2.,0.,0.),q,Vec3::ONE));
+        let b=create(&mut scene,"B",Transform::new(v(2.,0.,0.),q,Vec3::ONE));
+        select(&mut scene,&[a,b]);
+        let before=scene.state().clone();
+        let source=(4,Default::default(),None);
+        let camera=(crate::viewport_controls::ViewKind::Top,view());
+        for mode in [GizmoMode::Move,GizmoMode::Rotate,GizmoMode::Scale] {
+            let target=Target::for_mode(&before,mode).unwrap().unwrap()
+                .with_reference(&before,mode,source,camera).unwrap().unwrap();
+            assert!(target.frame.axis(GizmoAxis::X).distance(Vec3::Y).unwrap()<1e-8);
+            for center in [0,1,2] {
+                let centered=target.with_center(&before,mode,center,source).unwrap().unwrap();
+                if mode!=GizmoMode::Move {assert!(centered.individual_pivots);}
+            }
+        }
+        let target=Target::for_mode(&before,GizmoMode::Move).unwrap().unwrap()
+            .with_reference(&before,GizmoMode::Move,source,camera).unwrap().unwrap();
+        let mut drag=Drag::new(target,view(),GizmoHandle::Axis(GizmoAxis::X),p(300.,170.)).unwrap().unwrap();
+        drag.update(&before,p(320.,130.)).unwrap();
+        let delta=drag.selection_displacement().unwrap();
+        assert!(delta.distance(Vec3::Y).unwrap()<1e-8);
+        let preview=drag.preview().unwrap().0;
+        for id in [a,b] {
+            let old=before.node(id).unwrap().local_transform().translation();
+            let next=preview.node(id).unwrap().local_transform().translation();
+            assert!(next.try_sub(old).unwrap().distance(delta).unwrap()<1e-8);
+        }
+        let target=Target::for_mode(&before,GizmoMode::Scale).unwrap().unwrap()
+            .with_reference(&before,GizmoMode::Scale,source,camera).unwrap().unwrap()
+            .with_center(&before,GizmoMode::Scale,1,source).unwrap().unwrap();
+        let gizmo=target.project_scale_for_scene(&before,view(),40.,false,[1.;3]).unwrap().unwrap();
+        let mut drag=Drag::new_scale(target,view(),GizmoHandle::Axis(GizmoAxis::X),p(300.,170.),&gizmo,40.,false).unwrap().unwrap();
+        drag.update(&before,p(300.,140.)).unwrap();
+        let payload=drag.selection_scale().unwrap();
+        assert_eq!(payload.center,None);
+        let preview=drag.preview().unwrap().0;
+        for id in [a,b] {
+            let old=before.node(id).unwrap().local_transform();
+            let next=preview.node(id).unwrap().local_transform();
+            assert_eq!(next.translation(),old.translation());
+            assert!(next.scale().distance(v(2.,1.,1.)).unwrap()<1e-8);
+        }
+        assert_eq!(scene.state(),&before);
+    }
+
+    #[test]
+    fn multi_reference_parent_origins_must_agree_for_coordinate_center() {
+        let mut scene=SceneAdapter::initial();
+        let q=Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap();
+        let p1=create(&mut scene,"Parent A",Transform::new(v(-2.,0.,0.),q,Vec3::ONE));
+        let p2=create(&mut scene,"Parent B",Transform::new(v(2.,0.,0.),q,Vec3::ONE));
+        let a=create(&mut scene,"A",Transform::IDENTITY);
+        let b=create(&mut scene,"B",Transform::IDENTITY);
+        scene.execute(SceneCommand::SetParent {id:a,parent:Some(p1)}).unwrap();
+        scene.execute(SceneCommand::SetParent {id:b,parent:Some(p2)}).unwrap();
+        select(&mut scene,&[a,b]);
+        let source=(3,Default::default(),None);
+        let camera=(crate::viewport_controls::ViewKind::Top,view());
+        for mode in [GizmoMode::Move,GizmoMode::Rotate,GizmoMode::Scale] {
+            let target=Target::for_mode(scene.state(),mode).unwrap().unwrap()
+                .with_reference(scene.state(),mode,source,camera).unwrap().unwrap();
+            assert!(target.frame.axis(GizmoAxis::X).distance(Vec3::Y).unwrap()<1e-8);
+            assert!(target.with_center(scene.state(),mode,0,source).unwrap().is_some());
+            assert!(target.with_center(scene.state(),mode,1,source).unwrap().is_some());
+            assert_eq!(target.with_center(scene.state(),mode,2,source).unwrap().is_some(),mode==GizmoMode::Move);
+        }
+        scene.execute(SceneCommand::SetParent {id:b,parent:Some(p1)}).unwrap();
+        let target=Target::for_mode(scene.state(),GizmoMode::Rotate).unwrap().unwrap()
+            .with_reference(scene.state(),GizmoMode::Rotate,source,camera).unwrap().unwrap()
+            .with_center(scene.state(),GizmoMode::Rotate,2,source).unwrap().unwrap();
+        let expected=scene.state().world_matrix(p1).unwrap().transform_point(Vec3::ZERO).unwrap();
+        assert_eq!(target.frame.pivot(),expected);
+    }
+
+    #[test]
+    fn multi_reference_gimbal_preserves_labeled_axes_and_pivots() {
+        let mut scene=SceneAdapter::initial();
+        let q=Quaternion::from_axis_angle(Vec3::Y,std::f64::consts::FRAC_PI_4).unwrap();
+        let a=create(&mut scene,"A",Transform::new(v(-2.,0.,0.),q,Vec3::ONE));
+        let b=create(&mut scene,"B",Transform::new(v(2.,0.,0.),q,Vec3::ONE));
+        select(&mut scene,&[a,b]);
+        let before=scene.state().clone();
+        let source=(5,Default::default(),None);
+        let camera=(crate::viewport_controls::ViewKind::Top,view());
+        let target=Target::for_mode(&before,GizmoMode::Rotate).unwrap().unwrap()
+            .with_reference(&before,GizmoMode::Rotate,source,camera).unwrap().unwrap()
+            .with_center(&before,GizmoMode::Rotate,2,source).unwrap().unwrap();
+        assert!(target.individual_pivots);
+        let x=target.frame.axis(GizmoAxis::X);
+        let z=target.frame.axis(GizmoAxis::Z);
+        assert!((x.dot(z).unwrap().abs()-0.5_f64.sqrt()).abs()<1e-8);
+        let (preview,changes)=before.preview_selection_rotate(target.frame.axis(GizmoAxis::Y),0.2,None).unwrap();
+        assert_eq!(changes.len(),2);
+        for id in [a,b] {
+            let old=before.node(id).unwrap().local_transform();
+            let next=preview.node(id).unwrap().local_transform();
+            let euler=crate::scene_edit::rotation_degrees(next.rotation());
+            assert!((euler[1]-(std::f64::consts::FRAC_PI_4+0.2).to_degrees()).abs()<1e-8);
+            assert!(euler[0].abs()<1e-8 && euler[2].abs()<1e-8);
+            assert_eq!(next.translation(),old.translation());
+        }
+        let move_target=Target::for_mode(&before,GizmoMode::Move).unwrap().unwrap()
+            .with_reference(&before,GizmoMode::Move,source,camera).unwrap().unwrap();
+        assert_eq!(move_target.frame.axis(GizmoAxis::X),Vec3::X);
+    }
+
+    #[test]
+    fn multi_reference_mixed_axes_rejected_and_working_override_preserved() {
+        let mut scene=SceneAdapter::initial();
+        let q=Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap();
+        let p=create(&mut scene,"Parent",Transform::new(Vec3::ZERO,q,Vec3::ONE));
+        let a=create(&mut scene,"A",Transform::IDENTITY);
+        let b=create(&mut scene,"B",Transform::IDENTITY);
+        scene.execute(SceneCommand::SetParent {id:b,parent:Some(p)}).unwrap();
+        select(&mut scene,&[a,b]);
+        let camera=(crate::viewport_controls::ViewKind::Top,view());
+        for mode in [GizmoMode::Move,GizmoMode::Rotate,GizmoMode::Scale] {
+            let target=Target::for_mode(scene.state(),mode).unwrap().unwrap();
+            for index in [3,4,5] {
+                assert!(target.with_reference(scene.state(),mode,(index,Default::default(),None),camera).unwrap().is_none());
+            }
+            assert!(target.with_reference(scene.state(),mode,(2,Default::default(),None),camera).unwrap().is_some());
+            let settings=crate::viewport_reference::Settings::decode("0,0,1,0,50,50,0,10,50,50,0,10,50,50,0").unwrap();
+            assert!(target.with_reference(scene.state(),mode,(4,settings,None),camera).unwrap().is_some());
+        }
+        // A selected descendant is not an independent root, even if its
+        // local orientation differs. Its ancestor's frame is sufficient.
+        select(&mut scene,&[p,b]);
+        let target=Target::for_mode(scene.state(),GizmoMode::Move).unwrap().unwrap();
+        assert!(target.with_reference(scene.state(),GizmoMode::Move,(3,Default::default(),None),camera).unwrap().is_some());
+    }
+
+    #[test]
     fn multi_move_common_reference_guards() {
         let mut scene=SceneAdapter::initial();
         let a=create(&mut scene,"A",Transform::IDENTITY);
@@ -1054,12 +1194,10 @@ mod tests {
         let target=Target::for_mode(scene.state(),GizmoMode::Move).unwrap().unwrap();
         let settings=crate::viewport_reference::Settings::default();
         let camera=(crate::viewport_controls::ViewKind::Top,view());
-        for index in [0,1,2,6,7] {
+        for index in 0..=7 {
             assert!(target.with_reference(scene.state(),GizmoMode::Move,(index,settings,None),camera).unwrap().is_some());
         }
-        for index in [3,4,5,crate::real_reference::PICK] {
-            assert!(target.with_reference(scene.state(),GizmoMode::Move,(index,settings,None),camera).unwrap().is_none());
-        }
+        assert!(target.with_reference(scene.state(),GizmoMode::Move,(crate::real_reference::PICK,settings,None),camera).unwrap().is_none());
         assert!(target.with_reference(scene.state(),GizmoMode::Move,(crate::real_reference::PICK,settings,Some(a)),camera).unwrap().is_some());
         assert!(target.with_edit(Some(PivotEdit::PivotOnly)).project(view(),GizmoMode::Move,40.).unwrap().is_none());
         assert!(target.project_scale_for_scene(scene.state(),view(),40.,false,[1.0;3]).unwrap().is_some());

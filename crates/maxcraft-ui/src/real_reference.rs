@@ -66,3 +66,30 @@ pub(crate) fn resolve(scene:&SceneState,id:NodeId,pivot:Vec3,mode:GizmoMode,
     };
     Ok(Some(frame))
 }
+
+
+/// Resolve a common signed axis frame only after every independent selected
+/// root has supplied an equivalent orientation. Selected descendants inherit
+/// their root's transformation; they do not get a second independent frame.
+/// Gimbal rotation may have nonorthogonal axes: compare the three labeled
+/// directions, rather than trying to recover an orthogonal quaternion.
+pub(crate) fn resolve_selection(
+    scene: &SceneState, pivot: Vec3, mode: GizmoMode,
+    source: (usize, Settings, Option<NodeId>), camera: (ViewKind, ViewProjection),
+) -> ViewportResult<Option<GizmoFrame>> {
+    let roots = scene.selected_transform_roots().map_err(|_| ViewportError::CoordinateRange)?;
+    let Some((&first, remaining)) = roots.split_first() else { return Ok(None); };
+    let Some(common) = resolve(scene,first,pivot,mode,source,camera)? else {return Ok(None);};
+    let index = if source.1.use_pivot { 7 } else {source.0};
+    // The remaining reference systems do not depend on the target node.
+    if !matches!(index, 3..=5) {return Ok(Some(common));}
+    for &id in remaining {
+        let Some(frame) = resolve(scene,id,pivot,mode,source,camera)? else {return Ok(None);};
+        for axis in maxcraft_viewport::GizmoAxis::ALL {
+            if frame.axis(axis).distance(common.axis(axis))? > 1e-8 {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(common))
+}

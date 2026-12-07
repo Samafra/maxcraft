@@ -65,3 +65,25 @@ pub(crate) fn resolve(
         _ => Ok(None),
     }
 }
+
+
+/// Coordinate Center is shared only when all independent roots resolve the
+/// same origin. Equal parent orientations do not imply equal parent origins.
+/// A different origin is deliberately not substituted with the first root.
+pub(crate) fn selection_coordinate_center(
+    scene: &SceneState, mode: GizmoMode,
+    source: (usize, Settings, Option<NodeId>),
+) -> ViewportResult<Option<Vec3>> {
+    let roots = scene.selected_transform_roots().map_err(|_| ViewportError::CoordinateRange)?;
+    let Some((&first, remaining)) = roots.split_first() else {return Ok(None);};
+    let Some(common) = resolve(scene,first,mode,COORDINATE_CENTER,source)? else {return Ok(None);};
+    let index = if source.1.use_pivot {7} else {source.0};
+    if matches!(index,3|5) {
+        for &id in remaining {
+            if resolve(scene,id,mode,COORDINATE_CENTER,source)? != Some(common) {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(common))
+}

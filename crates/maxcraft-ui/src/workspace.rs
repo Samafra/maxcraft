@@ -3619,6 +3619,59 @@ mod tests {
     }
 
     #[test]
+    fn viewport_multi_reference_local_move_commits_once() {
+        use maxcraft_core::{Quaternion,Transform,Vec3 as WorldVec3};
+        use maxcraft_scene::{SceneCommand,SceneCommandOutcome,SelectionMode};
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        workspace.toolbar.select_mode("Move");
+        let mut tools=workspace.toolbar.selection_tools();
+        tools.coordinates=4;
+        workspace.toolbar.restore_selection_tools(tools);
+        let q=Quaternion::from_axis_angle(WorldVec3::Z,std::f64::consts::FRAC_PI_2).unwrap();
+        let mut ids=Vec::new();
+        for x in [-2.,2.] {
+            let SceneCommandOutcome::NodeCreated(id)=workspace.scene_adapter_mut().execute(SceneCommand::CreatePrimitive {
+                name:"Box",transform:Transform::new(WorldVec3::new(x,0.,0.).unwrap(),q,WorldVec3::ONE),
+                params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+            }).unwrap() else {panic!("box");};
+            ids.push(id);
+        }
+        workspace.scene_adapter_mut().execute(SceneCommand::SelectNodes {mode:SelectionMode::Replace,ids:&ids}).unwrap();
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let start=rect.center()-Vec2::new(0.,34.);
+        let end=start-Vec2::new(0.,40.);
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button=|pos,pressed|egui::Event::PointerButton {
+            pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE,
+        };
+        render(&mut workspace,vec![]);
+        let before=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        render(&mut workspace,vec![egui::Event::PointerMoved(start),button(start,true)]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(end)]);
+        let drag=&workspace.real_move.as_ref().unwrap().drag;
+        let delta=drag.selection_displacement().unwrap();
+        assert!(delta.distance(WorldVec3::Y).unwrap()<1e-8);
+        assert_eq!(workspace.views[0].selection.axis,0);
+        let preview=drag.preview().unwrap().0.clone();
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        render(&mut workspace,vec![button(end,false)]);
+        assert_eq!(workspace.scene_adapter.revision(),revision+1);
+        assert_eq!(workspace.scene_adapter.state(),&preview);
+        workspace.scene_adapter.undo();
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        workspace.scene_adapter.redo();
+        assert_eq!(workspace.scene_adapter.state(),&preview);
+    }
+
+    #[test]
     fn viewport_multi_scale_gizmo_commits_once() {
         use maxcraft_core::{Quaternion,Transform,Vec3 as WorldVec3};
         use maxcraft_scene::{SceneCommand,SceneCommandOutcome,SelectionMode};

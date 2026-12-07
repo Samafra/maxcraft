@@ -309,4 +309,7 @@ Common reference frame, world bounds midpoint, gizmo axes/planes and constrained
 Common reference rings and three center policies; selected forest rotates exactly once, with proper similarity effective parents, detached previews and grouped history. Local/Parent/Gimbal and Scale remain pending. See [contracts](viewport-2.05-f-8-c.md). Accepted 5/5 new tests, 8/8 regression tests, full workspace validation and 153/153 manual checks at a6ffb216b468.
 
 ## Phase 2.05.F.8.D — Multi-selection Scale and Squash
-Common reference factors and three center policies; selected forest scales once, with intersected compatible handles, detached previews and grouped history. Local/Parent/Gimbal remain pending. See [contracts](viewport-2.05-f-8-d.md). Local validation pending.
+Common reference factors and three center policies; selected forest scales once, with intersected compatible handles, detached previews and grouped history. Local/Parent/Gimbal remain pending. See [contracts](viewport-2.05-f-8-d.md). Accepted 7/7 new tests, 13/13 regression tests, full workspace validation and 208/208 manual checks at d1bc96b6e2f8.
+
+## Phase 2.05.F.8.E.1 — Compatible Parent, Local and Gimbal frames
+Shared gizmo only after agreement of signed labeled axes across independent roots. Local and Gimbal Rotate use individual pivots; Parent/Gimbal Move and Scale use parent orientation. Coordinate Center for Parent and Gimbal Scale requires coincident parent origins. Mixed axes and distinct origins remain pending E.2. See [contracts](viewport-2.05-f-8-e-1.md). Local validation pending.
