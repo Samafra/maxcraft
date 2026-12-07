@@ -285,4 +285,8 @@ Block 2.05.E accepted 857/857. Validated right-handed reference frame and pivot,
 
 
 ## Phase 2.05.F.6 — Real reference coordinate systems
-2.05.F.5 accepted 148/148. Toolbar modes resolve real reference orientations, including camera basis, composed hierarchical rotations, independent canonical Euler gimbal normals and planar grid/working angles. Pick uses a single session node identity without changing selection. Reference frame is frozen on press; scale compatibility is checked in the selected orthonormal frame. See [contracts](viewport-2.05-f-6.md). Local validation pending.
+2.05.F.5 accepted 148/148. Toolbar modes resolve real reference orientations, including camera basis, composed hierarchical rotations, independent canonical Euler gimbal normals and planar grid/working angles. Pick uses a single session node identity without changing selection. Reference frame is frozen on press; scale compatibility is checked in the selected orthonormal frame. See [contracts](viewport-2.05-f-6.md). Accepted 176/176 at fdd708767fd6 (includes Clippy assignment-spacing correction).
+
+
+## Phase 2.05.F.7.A — Real transform centers and working-pivot position
+2.05.F.6 accepted 176/176. Three center modes for a single eligible object; off-center rotation and scale compensate local translation through the parent inverse, preserve the captured center and share one transactional history entry. Working Pivot has persisted scene-unit XYZ position and projected marker. Local and Gimbal Rotate preserve local pivot; Move is independent of center choice. Independent object-pivot editing and full 3D working/grid orientation and placement remain pending. See [contracts](viewport-2.05-f-7-a.md). Local validation pending.

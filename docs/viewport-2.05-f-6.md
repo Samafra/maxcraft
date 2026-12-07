@@ -15,3 +15,5 @@ Five new tests: three target/reference tests (Local Move/Scale, Parent/Pick/Gimb
 Reference: Autodesk 3ds Max 2027, Reference Coordinate System, https://help.autodesk.com/cloudhelp/2027/ENU/3dsMax-Basics/files/moving_rotating_and_scaling_objects/transform_coordinates_and_coordinate_center/GUID-0F3E2822-9296-42E5-A572-B600884B07E3.html
 
 Next: 2.05.F.7 transform centers and pivots after acceptance.
+
+Accepted 176/176 at fdd708767fd6, including the Pick toggle assignment-spacing Clippy correction.

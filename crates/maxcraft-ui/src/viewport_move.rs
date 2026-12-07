@@ -13,6 +13,7 @@ pub(crate) struct Target {
     pub(crate) id: NodeId,
     original: Transform,
     parent_inverse: Matrix4,
+    object_origin: Vec3,
     frame: GizmoFrame,
 }
 
@@ -31,7 +32,7 @@ impl Target {
             None => Matrix4::IDENTITY,
         };
         let pivot = scene.world_matrix(id).map_err(|_| ViewportError::CoordinateRange)?.transform_point(Vec3::ZERO)?;
-        Ok(Some(Self { id, original: node.local_transform(), parent_inverse, frame: GizmoFrame::world(pivot) }))
+        Ok(Some(Self { id, original: node.local_transform(), parent_inverse, object_origin: pivot, frame: GizmoFrame::world(pivot) }))
     }
 
     pub(crate) fn with_reference(self,scene:&SceneState,mode:GizmoMode,
@@ -41,9 +42,20 @@ impl Target {
             .map(|frame|Self {frame,..self}))
     }
 
-    /// Keep a captured orientation while moving the displayed pivot.
-    pub(crate) fn with_frozen_frame(self,frame:GizmoFrame) -> Self {
-        Self {frame:frame.with_pivot(self.frame.pivot()),..self}
+    /// The selected center is independent of the reference orientation.
+    pub(crate) fn with_center(
+        self, scene: &SceneState, mode: GizmoMode, center: usize,
+        source: (usize, crate::viewport_reference::Settings, Option<NodeId>),
+    ) -> ViewportResult<Option<Self>> {
+        Ok(crate::real_center::resolve(scene, self.id, mode, center, source)?
+            .map(|pivot| Self { frame: self.frame.with_pivot(pivot), ..self }))
+    }
+
+    /// Keep a captured orientation; Rotate and Scale also keep the
+    /// captured center fixed even when the object orbits around it.
+    pub(crate) fn with_frozen_frame(self, frame: GizmoFrame, mode: GizmoMode) -> Self {
+        let frame = if mode == GizmoMode::Move { frame.with_pivot(self.object_origin) } else { frame };
+        Self { frame, ..self }
     }
 
     /// A world rotation remains a local TRS with unchanged scale only
@@ -107,7 +119,40 @@ impl Target {
         if angle == 0.0 { return Ok(self.original); }
         let local = self.parent_inverse.transform_direction(self.frame.axis(axis))?.normalized()?;
         let delta = Quaternion::from_axis_angle(local,angle)?;
-        let transform = Transform::new(self.original.translation(),delta.try_mul(self.original.rotation())?,self.original.scale());
+        // A proper-similarity parent guarantees that the quaternion
+        // change implements the requested world rotation. Translate the
+        // object origin along its orbit about the selected center.
+        let translation = if self.object_origin == self.frame.pivot() {
+            self.original.translation()
+        } else {
+            let offset = self.object_origin.try_sub(self.frame.pivot())?;
+            let world_rotation = Quaternion::from_axis_angle(self.frame.axis(axis), angle)?;
+            let displacement = world_rotation.rotate(offset)?.try_sub(offset)?;
+            self.translation_after(displacement)?
+        };
+        let transform = Transform::new(translation,delta.try_mul(self.original.rotation())?,self.original.scale());
+        transform.to_matrix()?;
+        Ok(transform)
+    }
+
+    fn translation_after(self, displacement: Vec3) -> ViewportResult<Vec3> {
+        Ok(self.original.translation().try_add(self.parent_inverse.transform_direction(displacement)?)?)
+    }
+
+    /// Keep the selected center fixed under the same world scaling
+    /// applied to the object's compatible local scale components.
+    fn scale_about_center(self, scaled: Transform, factors: [f64;3]) -> ViewportResult<Transform> {
+        if factors == [1.0;3] || self.object_origin == self.frame.pivot() {
+            return Ok(scaled);
+        }
+        let offset = self.object_origin.try_sub(self.frame.pivot())?;
+        let mut displacement = Vec3::ZERO;
+        for (axis, factor) in GizmoAxis::ALL.into_iter().zip(factors) {
+            let direction = self.frame.axis(axis);
+            let amount = offset.dot(direction)? * (factor - 1.0);
+            displacement = displacement.try_add(direction.try_scale(amount)?)?;
+        }
+        let transform = Transform::new(self.translation_after(displacement)?, scaled.rotation(), scaled.scale());
         transform.to_matrix()?;
         Ok(transform)
     }
@@ -202,7 +247,9 @@ impl Drag {
             self.target.rotated(axis,angle)?
         } else if let Some(scale) = &mut self.scale {
             let Some(factor)=scale.sample(end)? else {self.preview=None;return Ok(());};
-            scale.transform(self.target.original,factor)?
+            let scaled = scale.transform(self.target.original,factor)?;
+            let factors = scale.factors().ok_or(ViewportError::CoordinateRange)?;
+            self.target.scale_about_center(scaled, factors)?
         } else {
             let Some(displacement) = delta(self.view,self.target,self.handle,self.start,end)? else {
                 self.preview = None;
@@ -338,6 +385,82 @@ mod tests {
     fn view() -> ViewProjection {
         Camera::look_at(v(0.,0.,10.),Vec3::ZERO,Vec3::Y,Projection::Orthographic {height:10.},0.1,100.).unwrap()
             .prepare(ViewportSize::new(600.,400.).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn real_center_rotation_about_world_origin_and_selection_center() {
+        let mut scene = SceneAdapter::initial();
+        let original = Transform::new(v(2.,0.,0.),Quaternion::IDENTITY,Vec3::ONE);
+        let id = create(&mut scene,"Box",original);
+        select(&mut scene,&[id]);
+        let base = Target::from_scene(scene.state()).unwrap().unwrap();
+        let source = (2,Default::default(),None);
+        let pivot = base.with_center(scene.state(),GizmoMode::Rotate,0,source).unwrap().unwrap();
+        assert_eq!(pivot.frame.pivot(),v(2.,0.,0.));
+        let target = base.with_center(scene.state(),GizmoMode::Rotate,2,source).unwrap().unwrap();
+        assert_eq!(target.frame.pivot(),Vec3::ZERO);
+        let next = target.rotated(GizmoAxis::Z,std::f64::consts::FRAC_PI_2).unwrap();
+        assert!(next.translation().distance(v(0.,2.,0.)).unwrap()<1e-8);
+        assert_eq!(next.scale(),original.scale());
+        assert_eq!(target.rotated(GizmoAxis::Z,std::f64::consts::TAU).unwrap(),original);
+        let center = base.with_center(scene.state(),GizmoMode::Rotate,1,source).unwrap().unwrap();
+        let local = scene.state().node(id).unwrap().local_bounds().unwrap().center().unwrap();
+        let world = scene.state().world_matrix(id).unwrap().transform_point(local).unwrap();
+        assert_eq!(center.frame.pivot(),world);
+        let next = center.rotated(GizmoAxis::X,0.8).unwrap();
+        assert!(next.to_matrix().unwrap().transform_point(local).unwrap().distance(world).unwrap()<1e-8);
+        assert_eq!(scene.state().node(id).unwrap().local_transform(),original);
+    }
+
+    #[test]
+    fn real_center_scale_and_squash_keep_the_selected_point_fixed() {
+        let mut scene = SceneAdapter::initial();
+        let original = Transform::new(v(2.,3.,4.),Quaternion::IDENTITY,v(1.,2.,3.));
+        let id = create(&mut scene,"Box",original);
+        select(&mut scene,&[id]);
+        let base = Target::from_scene(scene.state()).unwrap().unwrap();
+        let target = base.with_center(scene.state(),GizmoMode::Scale,2,(2,Default::default(),None)).unwrap().unwrap();
+        let spec = ScaleSpec::new(GizmoHandle::Uniform,false,target.scale_basis().unwrap()).unwrap().unwrap();
+        let next = target.scale_about_center(spec.transform(original,2.).unwrap(),spec.world_factors(2.).unwrap()).unwrap();
+        assert_eq!(next.translation(),v(4.,6.,8.));
+        assert_eq!(next.scale(),v(2.,4.,6.));
+        let spec = ScaleSpec::new(GizmoHandle::Axis(GizmoAxis::X),true,target.scale_basis().unwrap()).unwrap().unwrap();
+        let next = target.scale_about_center(spec.transform(original,4.).unwrap(),spec.world_factors(4.).unwrap()).unwrap();
+        assert_eq!(next.translation(),v(8.,1.5,2.));
+        assert_eq!(next.scale(),v(4.,1.,1.5));
+        assert_eq!(target.scale_about_center(original,[1.;3]).unwrap(),original);
+        assert_eq!(next.rotation(),original.rotation());
+        assert_eq!(scene.state().node(id).unwrap().local_transform(),original);
+    }
+
+    #[test]
+    fn real_center_parent_pick_working_and_local_policy() {
+        let mut scene = SceneAdapter::initial();
+        let parent = create(&mut scene,"Parent",Transform::new(v(3.,1.,0.),
+            Quaternion::from_axis_angle(Vec3::Z,std::f64::consts::FRAC_PI_2).unwrap(),v(2.,2.,2.)));
+        let original = Transform::new(Vec3::X,Quaternion::IDENTITY,Vec3::ONE);
+        let id = create(&mut scene,"Child",original);
+        scene.execute(SceneCommand::SetParent {id,parent:Some(parent)}).unwrap();
+        select(&mut scene,&[id]);
+        let base = Target::from_scene(scene.state()).unwrap().unwrap();
+        let parent_center = base.with_center(scene.state(),GizmoMode::Rotate,2,(3,Default::default(),None)).unwrap().unwrap();
+        assert_eq!(parent_center.frame.pivot(),v(3.,1.,0.));
+        let next = parent_center.rotated(GizmoAxis::Z,std::f64::consts::FRAC_PI_2).unwrap();
+        assert!(next.translation().distance(Vec3::Y).unwrap()<1e-8);
+        let picked = base.with_center(scene.state(),GizmoMode::Rotate,2,(8,Default::default(),Some(parent))).unwrap().unwrap();
+        assert_eq!(picked.frame.pivot(),parent_center.frame.pivot());
+        assert!(base.with_center(scene.state(),GizmoMode::Rotate,2,(8,Default::default(),None)).unwrap().is_none());
+        let settings = crate::viewport_reference::Settings::decode("0,0,0,0,50,50,0,10,50,50,0,10,50,50,0,1250,-500,3000").unwrap();
+        let working = base.with_center(scene.state(),GizmoMode::Scale,2,(7,settings,None)).unwrap().unwrap();
+        assert_eq!(working.frame.pivot(),v(1.25,-0.5,3.));
+        for mode in [GizmoMode::Move,GizmoMode::Rotate,GizmoMode::Scale] {
+            let local = base.with_center(scene.state(),mode,2,(4,settings,None)).unwrap().unwrap();
+            assert_eq!(local.frame.pivot(),base.frame.pivot());
+        }
+        let moved = base.with_center(scene.state(),GizmoMode::Move,2,(2,settings,None)).unwrap().unwrap();
+        assert_eq!(moved.frame.pivot(),base.frame.pivot());
+        let frozen = base.with_frozen_frame(parent_center.frame,GizmoMode::Rotate);
+        assert_eq!(frozen.frame,parent_center.frame);
     }
 
     #[test]

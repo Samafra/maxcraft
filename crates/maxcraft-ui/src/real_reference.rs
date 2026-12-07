@@ -1,5 +1,5 @@
-//! Real object coordinate bases. Origins remain at the selected object's
-//! transformed local origin until the transform-center phase.
+//! Real object coordinate orientations. The independent real_center module
+//! resolves the transform origin after the basis is selected.
 use maxcraft_core::{NodeId,Quaternion,Vec3};
 use maxcraft_scene::SceneState;
 use maxcraft_viewport::{GizmoFrame,GizmoMode,ViewProjection,ViewportError,ViewportResult};

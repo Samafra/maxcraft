@@ -662,6 +662,17 @@ impl Workspace {
         self.command_availability(self.active_view).enabled(label)
     }
 
+    /// Enabling the working pivot defaults Rotate/Scale to the working
+    /// coordinate center. Subsequent explicit Use Center choices remain
+    /// available. Do not overwrite restored profile preferences.
+    fn working_center_on_enable(&mut self, before: bool) {
+        if !self.explorer.is_samples() && !before && self.dialogs.reference_settings().use_pivot {
+            let mut tools = self.toolbar.selection_tools();
+            tools.center = crate::real_center::COORDINATE_CENTER;
+            self.toolbar.restore_selection_tools(tools);
+        }
+    }
+
     fn dispatch(&mut self, label: &'static str) {
         self.sync_camera_source();
         if self.operations.is_open() || self.object_dialog.is_some() || self.real_edit.is_open() { return; }
@@ -816,6 +827,7 @@ impl Workspace {
             }
             "Home Grid" | "User Grid 1" | "User Grid 2" | "AutoGrid" | "Use Working Pivot" | "Show Working Pivot" | "Reset Working Pivot" | "Set Working Pivot from Selection" => {
                 let mut reference = self.dialogs.reference_settings();
+                let before_working = reference.use_pivot;
                 match label {
                     "AutoGrid" => reference.auto_grid = !reference.auto_grid,
                     "Use Working Pivot" => reference.use_pivot = !reference.use_pivot,
@@ -830,6 +842,8 @@ impl Workspace {
                 }
                 for sample in &mut self.selection_samples { sample.cancel(); }
                 self.dialogs.restore_reference_settings(reference);
+                self.working_center_on_enable(before_working);
+                self.real_move = None;
                 self.create_drafts.auto_grid = reference.auto_grid;
                 self.pending_action = None;
             }
@@ -1284,6 +1298,7 @@ impl Workspace {
             if self.panel == 2 && self.other_panels.pivot_tab() {
                 egui::CollapsingHeader::new(locale.text("Working Pivot")).show(ui, |ui| {
                     let mut reference = self.dialogs.reference_settings();
+                    let before_working = reference.use_pivot;
                     ui.add_enabled_ui(editable, |ui| {
                         reference.pivot_ui(ui, locale);
                         if ui.add_enabled(self.explorer.is_samples() && self.views[index].selection.sample && self.views[index].display.enabled && self.selection_samples[index].has_selection(),
@@ -1294,6 +1309,8 @@ impl Workspace {
                     if reference != self.dialogs.reference_settings() {
                         self.selection_samples.iter_mut().for_each(|sample| sample.cancel());
                         self.dialogs.restore_reference_settings(reference);
+                        self.working_center_on_enable(before_working);
+                        self.real_move = None;
                     }
                 });
             }
@@ -1801,6 +1818,7 @@ impl Workspace {
                 let scene=self.scene_adapter.state();
                 crate::viewport_move::Target::from_scene(scene).ok().flatten()
                     .and_then(|target|target.with_reference(scene,mode,reference_source,(self.views[index].kind,camera)).ok().flatten())
+                    .and_then(|target|target.with_center(scene,mode,tools.center,reference_source).ok().flatten())
             })
         } else { None };
         let squash = tools.scale == 2;
@@ -2163,9 +2181,10 @@ impl Workspace {
                         // A captured frame must not rotate with the object
                         // during a Local/Gimbal gesture. Re-resolve on release.
                         if let Some(active)=self.real_move.as_ref() {
-                            Some(target.with_frozen_frame(active.drag.frame()))
+                            Some(target.with_frozen_frame(active.drag.frame(),mode))
                         } else {
                             target.with_reference(visible,mode,reference_source,(kind,camera)).ok().flatten()
+                                .and_then(|target|target.with_center(visible,mode,tools.center,reference_source).ok().flatten())
                         }
                     })
                     .and_then(|target| {
@@ -2209,8 +2228,16 @@ impl Workspace {
         } else {
             self.selection_samples[index].cancel();
         }
-        if enabled && (!self.explorer.is_samples() || !self.views[index].selection.sample) && self.active_view == index {
-            reference.paint_pivot(&painter,rect,locale);
+        if enabled && self.active_view == index {
+            if !samples {
+                if reference.use_pivot || reference.show_pivot {
+                    let _ = crate::real_viewport::viewport_size(rect)
+                        .and_then(|size|crate::real_viewport::camera_for(self.views[index],size))
+                        .and_then(|view|reference.paint_real_pivot(&painter,rect,locale,view));
+                }
+            } else if !self.views[index].selection.sample {
+                reference.paint_pivot(&painter,rect,locale);
+            }
         }
         if enabled && display.safe_frames {
             crate::viewport_display::paint_safe_frames(&painter, rect);
@@ -2792,6 +2819,9 @@ impl Workspace {
                 }
                 if let Some(action) = action { self.dispatch(action); }
                 let current = self.toolbar.selection_tools();
+                if previous.center != current.center {
+                    self.real_move = None;
+                }
                 if previous.coordinates!=current.coordinates {
                     self.picking_reference=real && current.coordinates==crate::real_reference::PICK
                         && !self.dialogs.reference_settings().use_pivot;
@@ -3096,7 +3126,12 @@ impl Workspace {
             self.dispatch(action);
         }
         let before_time = self.dialogs.preview_time();
+        let before_reference = self.dialogs.reference_settings();
         self.dialogs.show(ctx, locale, self.frame);
+        if before_reference != self.dialogs.reference_settings() {
+            self.working_center_on_enable(before_reference.use_pivot);
+            self.real_move = None;
+        }
         let after_time = self.dialogs.preview_time();
         if before_time != after_time {
             self.frame = after_time.clamp(self.frame);
@@ -3243,6 +3278,72 @@ mod tests {
         assert!(workspace.scene_adapter.state().is_selected(id));
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().selection_count(), 0);
+    }
+
+    #[test]
+    fn viewport_center_scale_about_world_origin_commits_one_transaction() {
+        let ctx = egui::Context::default();
+        let mut workspace = Workspace::initial();
+        workspace.active_view = 0;
+        workspace.views[0] = ViewState::new(ViewKind::Top);
+        workspace.cube_visibility = CubeVisibility::Hidden;
+        workspace.toolbar.select_mode("Scale");
+        let mut tools = workspace.toolbar.selection_tools();
+        tools.coordinates = 2;
+        tools.center = crate::real_center::COORDINATE_CENTER;
+        workspace.toolbar.restore_selection_tools(tools);
+        let original = maxcraft_core::Transform::new(
+            maxcraft_core::Vec3::X,maxcraft_core::Quaternion::IDENTITY,maxcraft_core::Vec3::ONE);
+        let maxcraft_scene::SceneCommandOutcome::NodeCreated(id) = workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::CreatePrimitive {
+            name:"Off-center box", transform:original, params:maxcraft_geometry::PrimitiveKind::Box.default_params(),
+        }).unwrap() else { panic!("box"); };
+        workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::SelectNodes {
+            mode:maxcraft_scene::SelectionMode::Replace,ids:&[id],
+        }).unwrap();
+        let rect = Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let start = rect.center();
+        let end = start - Vec2::new(0.,theme::GIZMO_PREVIEW_LENGTH);
+        let render = |workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input = egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _ = ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button = |pos,pressed|egui::Event::PointerButton {
+            pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE,
+        };
+        render(&mut workspace,vec![]);
+        let baseline = workspace.scene_adapter.state().clone();
+        let revision = workspace.scene_adapter.revision();
+        render(&mut workspace,vec![egui::Event::PointerMoved(start),button(start,true)]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(end)]);
+        let drag = &workspace.real_move.as_ref().unwrap().drag;
+        assert_eq!(drag.frame().pivot(),maxcraft_core::Vec3::ZERO);
+        let next = drag.candidate().unwrap().1;
+        assert_eq!(next.translation().to_array(),[2.,0.,0.]);
+        assert_eq!(next.scale().to_array(),[2.;3]);
+        assert_eq!(workspace.scene_adapter.state(),&baseline);
+        render(&mut workspace,vec![button(end,false)]);
+        assert_eq!(workspace.scene_adapter.revision(),revision+1);
+        assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),next);
+        workspace.scene_adapter.undo();
+        assert_eq!(workspace.scene_adapter.state(),&baseline);
+        workspace.scene_adapter.redo();
+        assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),next);
+    }
+
+    #[test]
+    fn viewport_center_working_toggle_defaults_center_but_allows_override() {
+        let mut workspace = Workspace::initial();
+        workspace.dispatch("Use Working Pivot");
+        assert!(workspace.dialogs.reference_settings().use_pivot);
+        assert_eq!(workspace.toolbar.selection_tools().center,crate::real_center::COORDINATE_CENTER);
+        let mut tools = workspace.toolbar.selection_tools();
+        tools.center = 1;
+        workspace.toolbar.restore_selection_tools(tools);
+        workspace.dispatch("Show Working Pivot");
+        assert_eq!(workspace.toolbar.selection_tools().center,1);
+        workspace.dispatch("Use Working Pivot");
+        assert!(!workspace.dialogs.reference_settings().use_pivot);
+        assert_eq!(workspace.toolbar.selection_tools().center,1);
     }
 
     #[test]

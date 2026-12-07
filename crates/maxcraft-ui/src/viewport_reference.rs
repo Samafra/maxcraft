@@ -66,23 +66,36 @@ pub(crate) struct Settings {
     pub(crate) use_pivot: bool,
     pub(crate) show_pivot: bool,
     pivot: Frame,
+    // Real world position in thousandths of a scene unit. The old
+    // normalized sample origin remains completely independent.
+    real_position: [i32;3],
 }
 impl Settings {
     pub(crate) fn encode(self) -> String {
         let mut values = vec![self.active as i32,i32::from(self.auto_grid),i32::from(self.use_pivot),i32::from(self.show_pivot)];
         for grid in self.grids { values.extend([grid.frame.x,grid.frame.y,grid.frame.angle,grid.spacing]); }
         values.extend([self.pivot.x,self.pivot.y,self.pivot.angle]);
+        if self.real_position != [0;3] { values.extend(self.real_position); }
         values.iter().map(i32::to_string).collect::<Vec<_>>().join(",")
     }
     pub(crate) fn decode(value: &str) -> Option<Self> {
         let values = value.split(',').map(str::parse::<i32>).collect::<Result<Vec<_>,_>>().ok()?;
-        let [active,auto,use_pivot,show,x1,y1,a1,s1,x2,y2,a2,s2,px,py,pa] = values.as_slice() else { return None; };
+        // Accept the original 15-field record without migration and the
+        // new optional three-field world position. Never reinterpret old
+        // normalized sample coordinates as scene units.
+        let (legacy, suffix) = values.split_at_checked(15)?;
+        let [active,auto,use_pivot,show,x1,y1,a1,s1,x2,y2,a2,s2,px,py,pa] = legacy else { return None; };
+        let real_position = match suffix {
+            [] => [0;3],
+            [x,y,z] if [x,y,z].into_iter().all(|v| (-1_000_000_000..=1_000_000_000).contains(v)) => [*x,*y,*z],
+            _ => return None,
+        };
         let flag = |v: i32| match v { 0=>Some(false),1=>Some(true),_=>None };
         let grids = [UserGrid { frame: Frame { x:*x1,y:*y1,angle:*a1 },spacing:*s1 },
             UserGrid { frame: Frame { x:*x2,y:*y2,angle:*a2 },spacing:*s2 }];
         let pivot = Frame { x:*px,y:*py,angle:*pa };
         if !(0..=2).contains(active) || !pivot.valid() || grids.iter().any(|g|!g.frame.valid() || !(1..=1000).contains(&g.spacing)) { return None; }
-        Some(Self { active:*active as usize,grids,auto_grid:flag(*auto)?,use_pivot:flag(*use_pivot)?,show_pivot:flag(*show)?,pivot })
+        Some(Self { active:*active as usize,grids,auto_grid:flag(*auto)?,use_pivot:flag(*use_pivot)?,show_pivot:flag(*show)?,pivot,real_position })
     }
     pub(crate) fn active_key(self) -> &'static str { ["Home Grid","User Grid 1","User Grid 2"][self.active] }
     pub(crate) fn activate(&mut self, key: &str) -> bool {
@@ -104,7 +117,14 @@ impl Settings {
         else { None }
     }
     pub(crate) fn working(self,coordinates: usize) -> bool { self.use_pivot || coordinates==7 }
-    pub(crate) fn reset_pivot(&mut self) { self.pivot = Frame::default(); }
+    pub(crate) fn real_pivot_position(self) -> maxcraft_core::CoreResult<maxcraft_core::Vec3> {
+        maxcraft_core::Vec3::from_array(self.real_position.map(|v| f64::from(v) / 1000.0))
+    }
+
+    pub(crate) fn reset_pivot(&mut self) {
+        self.pivot = Frame::default();
+        self.real_position = [0;3];
+    }
     pub(crate) fn set_pivot(&mut self, frame: Frame) { self.pivot = frame; self.show_pivot = true; }
     pub(crate) fn user_ui(&mut self,ui: &mut egui::Ui,locale: Locale) {
         ui.label(locale.text("Active Grid"));
@@ -129,9 +149,53 @@ impl Settings {
         ui.checkbox(&mut self.show_pivot,locale.text("Show Working Pivot"));
         ui.checkbox(&mut self.use_pivot,locale.text("Use Working Pivot"));
         self.pivot.ui(ui,locale);
+        ui.collapsing(locale.text("World Space"), |ui| {
+            for (axis, value) in ["X","Y","Z"].into_iter().zip(&mut self.real_position) {
+                let mut units = f64::from(*value) / 1000.0;
+                ui.horizontal(|ui| {
+                    ui.label(locale.text(axis));
+                    if ui.add(egui::DragValue::new(&mut units).speed(0.1)
+                        .range(-1_000_000.0..=1_000_000.0).max_decimals(3)).changed()
+                        && units.is_finite()
+                    {
+                        *value = (units.clamp(-1_000_000.0,1_000_000.0)*1000.0).round() as i32;
+                    }
+                });
+            }
+        });
         if ui.button(locale.text("Reset Working Pivot")).clicked() { self.reset_pivot(); }
-        ui.weak(locale.text("Reference preview only; no scene pivot is changed."));
     }
+    /// Draw a read-only marker in scene coordinates, using the same optical
+    /// projection as the real geometry and never allocating layout space.
+    pub(crate) fn paint_real_pivot(self, painter:&egui::Painter, rect:Rect, locale:Locale,
+        view:maxcraft_viewport::ViewProjection) -> maxcraft_viewport::ViewportResult<()> {
+        use maxcraft_core::{Quaternion,Vec3};
+        use maxcraft_viewport::{project_gizmo,GizmoFrame,GizmoHandle,GizmoMode,GizmoAxis};
+        if !(self.use_pivot || self.show_pivot) {return Ok(());}
+        let origin = self.real_pivot_position()?;
+        let q = Quaternion::from_axis_angle(Vec3::Z,self.pivot.radians_f64())?;
+        let frame = GizmoFrame::new(origin,q.rotate(Vec3::X)?,q.rotate(Vec3::Y)?,q.rotate(Vec3::Z)?)?;
+        let Some(gizmo) = project_gizmo(view,frame,GizmoMode::Move,f64::from(theme::REFERENCE_AXIS_LENGTH))? else {return Ok(());};
+        let screen = |p:maxcraft_core::Vec2| rect.min + Vec2::new(p.x() as f32,p.y() as f32);
+        let point = screen(gizmo.pivot().position());
+        let highlight = theme::SELECTION_PREVIEW_HIGHLIGHT;
+        painter.circle_stroke(point,theme::SNAP_PREVIEW_MARKER,Stroke::new(theme::AXIS_STROKE,highlight));
+        for line in gizmo.segments() {
+            let GizmoHandle::Axis(axis) = line.handle else {continue;};
+            let (ink,label) = match axis {
+                GizmoAxis::X => (theme::AXIS_X,"X"),
+                GizmoAxis::Y => (theme::AXIS_YZ,"Y"),
+                GizmoAxis::Z => (theme::AXIS_Z,"Z"),
+            };
+            let end = screen(line.segment.end.position());
+            painter.line_segment([screen(line.segment.start.position()),end],Stroke::new(theme::AXIS_STROKE,ink));
+            painter.text(end,egui::Align2::CENTER_CENTER,label,egui::FontId::proportional(theme::SMALL_TEXT_SIZE),ink);
+        }
+        painter.text(point+Vec2::new(0.0,-theme::REFERENCE_AXIS_LENGTH*0.5),egui::Align2::CENTER_BOTTOM,
+            locale.text("Working Pivot"),egui::FontId::proportional(theme::SMALL_TEXT_SIZE),highlight);
+        Ok(())
+    }
+
     pub(crate) fn paint_pivot(self,painter: &egui::Painter,rect: Rect,locale: Locale) {
         if !(self.use_pivot || self.show_pivot) { return; }
         let origin = self.pivot.point(rect);
@@ -150,6 +214,22 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn real_center_working_position_is_backward_compatible_and_bounded() {
+        let legacy = "0,0,0,0,50,50,0,10,50,50,0,10,50,50,0";
+        let initial = Settings::decode(legacy).unwrap();
+        assert_eq!(initial.encode(),legacy);
+        assert_eq!(initial.real_pivot_position().unwrap(),maxcraft_core::Vec3::ZERO);
+        let extended = format!("{legacy},1250,-2500,375");
+        let mut settings = Settings::decode(&extended).unwrap();
+        assert_eq!(settings.encode(),extended);
+        assert_eq!(settings.real_pivot_position().unwrap().to_array(),[1.25,-2.5,0.375]);
+        assert!(Settings::decode(&format!("{legacy},1000000001,0,0")).is_none());
+        assert!(Settings::decode(&format!("{legacy},1,2")).is_none());
+        settings.reset_pivot();
+        assert_eq!(settings.real_pivot_position().unwrap(),maxcraft_core::Vec3::ZERO);
+    }
+
     #[test]
     fn settings_round_trip_and_invalid_fields() {
         let mut s = Settings { auto_grid:true,use_pivot:true,..Default::default() };
