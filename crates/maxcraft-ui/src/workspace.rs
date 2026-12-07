@@ -2814,7 +2814,7 @@ impl Workspace {
                             ui.label(name);
                             let enabled=!menu_open && !self.real_selection.is_open() && !self.dialogs.reference_settings().use_pivot;
                             if ui.add_enabled(enabled,egui::Button::new(locale.text(if self.picking_reference {"Cancel"} else {"Pick"}))).clicked() {
-                                self.picking_reference=!self.picking_reference;
+                                self.picking_reference = !self.picking_reference;
                                 self.real_move=None;
                                 self.real_region_drag=None;
                                 self.real_fence=None;
