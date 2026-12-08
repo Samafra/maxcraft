@@ -142,7 +142,15 @@ fn surface_hit(state: &SceneState, view: ViewState, rect: Rect, point: Pos2)
 {
     let camera = camera_for(view, viewport_size(rect)?)?;
     let local = point - rect.min;
-    let ray = camera.ray_query(WorldVec2::new(f64::from(local.x), f64::from(local.y))?)?;
+    surface_hit_at(state,camera,WorldVec2::new(f64::from(local.x), f64::from(local.y))?)
+}
+
+/// Keep the second visibility query in full precision rather than
+/// round-tripping projected feature coordinates through egui's f32.
+fn surface_hit_at(state:&SceneState,camera:ViewProjection,point:WorldVec2)
+    -> ViewportResult<Option<maxcraft_viewport::SurfaceHit>>
+{
+    let ray = camera.ray_query(point)?;
     let mut objects = Vec::new();
     for node in state.nodes() {
         let Some(geometry) = node.geometry() else { continue; };
@@ -187,6 +195,35 @@ pub(crate) fn pick_working_surface_normal(state: &SceneState, view: ViewState, r
     let model = state.geometry_matrix(id).map_err(|_| ViewportError::CoordinateRange)?;
     let normal = hit.geometric_normal(geometry.mesh(), model)?;
     Ok(Some((hit.intersection.point, normal)))
+}
+
+/// Snap on the eligible polygon under the cursor. Verify the resulting
+/// point against all visible geometry, including frozen occluders.
+pub(crate) fn pick_working_feature(state:&SceneState,view:ViewState,rect:Rect,point:Pos2,
+    target:maxcraft_viewport::PlacementTarget,align:bool)
+    -> ViewportResult<Option<(Vec3,Option<Vec3>)>>
+{
+    use maxcraft_viewport::PlacementTarget;
+    let Some(hit)=working_surface_hit(state,view,rect,point)? else {return Ok(None);};
+    let id=hit.surface.node;
+    let geometry=state.node(id).and_then(|node|node.geometry()).ok_or(ViewportError::CoordinateRange)?;
+    let model=state.geometry_matrix(id).map_err(|_|ViewportError::CoordinateRange)?;
+    let camera=camera_for(view,viewport_size(rect)?)?;
+    let local=point-rect.min;
+    let cursor=WorldVec2::new(f64::from(local.x),f64::from(local.y))?;
+    let Some(origin)=maxcraft_viewport::face_feature(geometry.mesh(),model,hit,camera,cursor,
+        f64::from(theme::GIZMO_PREVIEW_HIT),target)? else {return Ok(None);};
+    let Some(screen)=camera.project(origin)? else {return Ok(None);};
+    let Some(visible)=surface_hit_at(state,camera,screen.position())? else {return Ok(None);};
+    if visible.surface.node!=id
+        || (target==PlacementTarget::FaceCenter && visible.surface.face!=hit.surface.face)
+    {return Ok(None);}
+    // Permit only a small numerical residue on the same visible surface.
+    // The feature must not be hidden behind another part of this node.
+    let tolerance=1e-8*visible.intersection.distance.max(1.0);
+    if visible.intersection.point.distance(origin)?>tolerance {return Ok(None);}
+    let normal=if align {Some(hit.geometric_normal(geometry.mesh(),model)?)} else {None};
+    Ok(Some((origin,normal)))
 }
 
 /// Absolute UI coordinates, converted once into viewport-local logical
@@ -1104,6 +1141,47 @@ mod tests {
             }
         }
         assert_eq!(scene.state(), &before);
+    }
+
+    #[test]
+    fn f9d2b3_working_features_match_visible_box_and_reject_far_edge() {
+        use maxcraft_viewport::PlacementTarget;
+        let mut scene=SceneAdapter::initial();
+        create(&mut scene,PrimitiveKind::Box,Transform::IDENTITY);
+        let state=ViewState::new(ViewKind::Top);
+        let rect=nav_rect();
+        let before=scene.state().clone();
+        let camera=camera_for(state,viewport_size(rect).unwrap()).unwrap();
+        let at=|world:Vec3| {
+            let p=center(camera,world);
+            rect.min+Vec2::new(p.x() as f32,p.y() as f32)
+        };
+        let (point,normal)=pick_working_feature(scene.state(),state,rect,at(v(0.4,0.4,1.)),
+            PlacementTarget::Vertex,true).unwrap().unwrap();
+        assert!(point.distance(v(0.5,0.5,1.)).unwrap()<1e-7);
+        assert!(normal.unwrap().distance(Vec3::Z).unwrap()<1e-7);
+        let (point,normal)=pick_working_feature(scene.state(),state,rect,at(v(0.1,0.4,1.)),
+            PlacementTarget::Edge,false).unwrap().unwrap();
+        assert!(point.distance(v(0.1,0.5,1.)).unwrap()<1e-7);
+        assert_eq!(normal,None);
+        assert_eq!(pick_working_feature(scene.state(),state,rect,rect.center(),PlacementTarget::Edge,false).unwrap(),None);
+        let (point,_)=pick_working_feature(scene.state(),state,rect,at(v(0.2,0.2,1.)),
+            PlacementTarget::FaceCenter,false).unwrap().unwrap();
+        assert!(point.distance(v(0.,0.,1.)).unwrap()<1e-7);
+        assert_eq!(scene.state(),&before);
+    }
+
+    #[test]
+    fn f9d2b3_working_face_center_rejects_occlusion_at_destination() {
+        use maxcraft_viewport::PlacementTarget;
+        let mut scene=SceneAdapter::initial();
+        create(&mut scene,PrimitiveKind::Box,Transform::IDENTITY);
+        create(&mut scene,PrimitiveKind::Box,Transform::new(v(0.,0.,2.),Quaternion::IDENTITY,v(0.2,0.2,0.2)));
+        let state=ViewState::new(ViewKind::Top);
+        let rect=nav_rect();
+        let point=rect.center()+Vec2::new(12.,0.);
+        assert!(pick_working_surface(scene.state(),state,rect,point).unwrap().is_some());
+        assert_eq!(pick_working_feature(scene.state(),state,rect,point,PlacementTarget::FaceCenter,true).unwrap(),None);
     }
 
     #[test]

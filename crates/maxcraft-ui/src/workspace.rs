@@ -892,6 +892,15 @@ impl Workspace {
             }
             if before.mode!=edit.mode {local=edit.local();}
             if edit.placement {
+                use maxcraft_viewport::PlacementTarget;
+                for (target,key) in [
+                    (PlacementTarget::Surface,"Surface Point"),
+                    (PlacementTarget::Vertex,"Vertex"),
+                    (PlacementTarget::Edge,"Edge"),
+                    (PlacementTarget::FaceCenter,"Face Center"),
+                ] {
+                    ui.selectable_value(&mut edit.target,target,locale.text(key));
+                }
                 ui.checkbox(&mut edit.align_normal,locale.text("Align to Surface Normal"));
             } else {
                 ui.selectable_value(&mut local,true,locale.text("Local"));
@@ -2061,7 +2070,13 @@ impl Workspace {
             if let Some(point)=press.filter(|&point|allowed(point)) {
                 let state=self.scene_adapter.state();
                 let view=self.views[index];
-                let candidate=if edit.align_normal {
+                let candidate=if edit.target!=maxcraft_viewport::PlacementTarget::Surface {
+                    crate::real_viewport::pick_working_feature(state,view,rect,point,edit.target,edit.align_normal)
+                        .ok().flatten().and_then(|(origin,normal)|match normal {
+                            Some(normal)=>crate::working_pivot_edit::place_aligned(pose,origin,normal).ok().flatten(),
+                            None=>pose.with_origin(origin),
+                        })
+                } else if edit.align_normal {
                     crate::real_viewport::pick_working_surface_normal(state,view,rect,point)
                         .ok().flatten().and_then(|(origin,normal)|
                             crate::working_pivot_edit::place_aligned(pose,origin,normal).ok().flatten())
@@ -2173,7 +2188,13 @@ impl Workspace {
             display.set_working_frame(self.working_place_candidate().unwrap_or(pose));
             display.show_pivot=true;
             let _=display.paint_real_pivot(painter,rect,self.locale,camera);
-            painter.text(rect.left_bottom()+Vec2::new(8.,-12.),egui::Align2::LEFT_BOTTOM,self.locale.text("Place on Surface"),
+            let label=match edit.target {
+                maxcraft_viewport::PlacementTarget::Surface=>"Place on Surface",
+                maxcraft_viewport::PlacementTarget::Vertex=>"Vertex",
+                maxcraft_viewport::PlacementTarget::Edge=>"Edge",
+                maxcraft_viewport::PlacementTarget::FaceCenter=>"Face Center",
+            };
+            painter.text(rect.left_bottom()+Vec2::new(8.,-12.),egui::Align2::LEFT_BOTTOM,self.locale.text(label),
                 egui::FontId::proportional(theme::SMALL_TEXT_SIZE),theme::SELECTION_PREVIEW_HIGHLIGHT);
             return;
         }
@@ -3924,6 +3945,45 @@ mod tests {
         assert_eq!(workspace.scene_adapter.state(),&baseline);
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),next);
+    }
+
+    #[test]
+    fn f9d2b3_face_center_click_is_preference_only_and_mode_is_transient() {
+        use maxcraft_viewport::PlacementTarget;
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        f9c_create(&mut workspace,"Surface");
+        let before=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        let settings=workspace.dialogs.reference_settings();
+        workspace.dispatch("Edit Working Pivot");
+        let edit=workspace.working_edit.as_mut().unwrap();
+        edit.placement=true;
+        edit.target=PlacementTarget::FaceCenter;
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let point=rect.center()+Vec2::new(8.,-8.);
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button=|pos,pressed|egui::Event::PointerButton {pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE};
+        render(&mut workspace,vec![]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(point),button(point,true)]);
+        let candidate=workspace.working_place_candidate().unwrap();
+        assert_eq!(candidate.origin().unwrap().to_array(),[0.,0.,1.]);
+        assert_eq!(workspace.dialogs.reference_settings(),settings);
+        render(&mut workspace,vec![button(point,false)]);
+        assert_eq!(workspace.dialogs.reference_settings().real_coordinate_frame(7),Some(candidate));
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        assert_eq!(workspace.scene_adapter.revision(),revision);
+        workspace.dispatch("Select and Move");
+        assert_eq!(workspace.working_edit.unwrap().target,PlacementTarget::FaceCenter);
+        workspace.dispatch("Edit Working Pivot");
+        workspace.dispatch("Edit Working Pivot");
+        assert_eq!(workspace.working_edit.unwrap().target,PlacementTarget::Surface);
     }
 
     #[test]

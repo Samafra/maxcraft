@@ -13,12 +13,13 @@ pub(crate) struct Edit {
     pub(crate) placement:bool,
     // Opt-in per edit session; positioning alone remains the default.
     pub(crate) align_normal:bool,
+    pub(crate) target:maxcraft_viewport::PlacementTarget,
     // Move and Rotate recall their own reference within this edit session.
     local:[bool;2],
 }
 
 impl Default for Edit {
-    fn default()->Self {Self {mode:GizmoMode::Move,placement:false,align_normal:false,local:[true;2]}}
+    fn default()->Self {Self {mode:GizmoMode::Move,placement:false,align_normal:false,target:Default::default(),local:[true;2]}}
 }
 
 impl Edit {
