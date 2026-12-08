@@ -4148,7 +4148,7 @@ mod tests {
         render(&mut workspace,vec![]);
         assert!(workspace.working_hover_candidate(None).is_some());
         let mut reference=workspace.dialogs.reference_settings();
-        reference.show_pivot=!reference.show_pivot;
+        reference.show_pivot = !reference.show_pivot;
         workspace.dialogs.restore_reference_settings(reference);
         assert!(workspace.working_hover_candidate(None).is_none());
         render(&mut workspace,vec![]);
