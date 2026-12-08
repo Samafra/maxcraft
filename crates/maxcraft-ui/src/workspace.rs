@@ -177,6 +177,35 @@ struct WorkingPlace {
     candidate:crate::viewport_reference::WorldFrame,
 }
 
+/// Complete cache key for an idle pointer, including misses. A hover
+/// is never a press capture and is never persisted.
+#[derive(Clone,Copy,Debug,PartialEq)]
+struct WorkingHoverKey {
+    index:usize,
+    rect:Rect,
+    view:ViewState,
+    revision:u64,
+    reference:crate::viewport_reference::Settings,
+    edit:crate::working_pivot_edit::Edit,
+    point:Pos2,
+}
+
+struct WorkingHover {
+    key:WorkingHoverKey,
+    candidate:Option<crate::viewport_reference::WorldFrame>,
+}
+
+impl WorkingHover {
+    /// Solve at most once for identical inputs, even when there is no hit.
+    fn refresh(slot:&mut Option<Self>,key:WorkingHoverKey,
+        solve:impl FnOnce()->Option<crate::viewport_reference::WorldFrame>)->bool
+    {
+        if slot.as_ref().is_some_and(|cached|cached.key==key) {return false;}
+        *slot=Some(Self {key,candidate:solve()});
+        true
+    }
+}
+
 pub struct Workspace {
     panel: usize,
     category: usize,
@@ -213,6 +242,7 @@ pub struct Workspace {
     working_edit:Option<crate::working_pivot_edit::Edit>,
     working_drag:Option<WorkingDrag>,
     working_place:Option<WorkingPlace>,
+    working_hover:Option<WorkingHover>,
     pivot_edit: Option<(maxcraft_core::NodeId,maxcraft_scene::PivotEdit)>,
     picked_reference: Option<maxcraft_core::NodeId>,
     pick_history:crate::real_reference::PickHistory,
@@ -471,6 +501,7 @@ impl Workspace {
             working_edit:None,
             working_drag:None,
             working_place:None,
+            working_hover:None,
             pivot_edit: None,
             picked_reference: None,
             pick_history:Default::default(),
@@ -848,6 +879,7 @@ impl Workspace {
     fn end_working_edit(&mut self) {
         self.working_drag=None;
         self.working_place=None;
+        self.working_hover=None;
         self.working_edit=None;
     }
 
@@ -912,6 +944,7 @@ impl Workspace {
         if edit!=before {
             self.working_drag=None;
             self.working_place=None;
+            self.working_hover=None;
         }
         self.working_edit=Some(edit);
         if finish {self.end_working_edit();}
@@ -931,6 +964,7 @@ impl Workspace {
         if self.working_edit.is_some() && label=="Search Commands" {
             self.working_drag=None;
             self.working_place=None;
+            self.working_hover=None;
             self.search.open(None);
             return;
         }
@@ -945,6 +979,7 @@ impl Workspace {
                 edit.placement=false;
                 self.working_drag=None;
                 self.working_place=None;
+                self.working_hover=None;
             }
             return;
         }
@@ -1409,8 +1444,10 @@ impl Workspace {
         let locale = self.locale;
         if self.working_edit.is_some() {
             self.working_edit_controls(ui,locale);
+            let provisional=self.working_place_candidate().or_else(||self.working_hover_candidate(None));
+            if provisional.is_some() {ui.label(locale.text("Working Pivot Preview"));}
             let pose=self.working_drag.as_ref().and_then(|active|active.drag.candidate())
-                .or_else(||self.working_place_candidate())
+                .or(provisional)
                 .or_else(||self.dialogs.reference_settings().real_coordinate_frame(7));
             if let Some(pose)=pose {
                 if let Ok(origin)=pose.origin() {
@@ -2029,6 +2066,16 @@ impl Workspace {
         ).map(|active|active.candidate)
     }
 
+    fn working_hover_candidate(&self,index:Option<usize>)->Option<crate::viewport_reference::WorldFrame> {
+        self.working_hover.as_ref().filter(|hover|{
+            let key=hover.key;
+            self.working_place.is_none() && self.working_edit==Some(key.edit)
+                && key.edit.placement && key.reference==self.dialogs.reference_settings()
+                && key.revision==self.scene_adapter.revision() && key.view==self.views[key.index]
+                && index.is_none_or(|index|index==key.index)
+        }).and_then(|hover|hover.candidate)
+    }
+
     /// The placement gesture is deliberately separate from handle dragging:
     /// only a completed primary click may commit the detached world point.
     fn interact_working_place(&mut self,ui:&egui::Ui,response:&egui::Response,rect:Rect,index:usize,enabled:bool) {
@@ -2048,6 +2095,23 @@ impl Workspace {
                 !(self.cube_visibility.visible(true) && rect.width()>=theme::CUBE_SIZE*2.0
                 && rect.height()>=theme::CUBE_SIZE*2.0 && viewport_controls::cube_bounds(rect).contains(point))
         };
+        // Hover exists only for an idle unmodified pointer over this
+        // response. Any physical button transition invalidates it.
+        let idle=ui.input(|input|!input.pointer.any_down()
+            && !input.events.iter().any(|event|matches!(event,egui::Event::PointerButton {..})));
+        let hover_point=if enabled && idle && self.working_place.is_none() && response.hovered() {
+            ui.input(|input|input.pointer.hover_pos()).filter(|&point|allowed(point))
+        } else {None};
+        if let Some(point)=hover_point {
+            let key=WorkingHoverKey {index,rect,view:self.views[index],revision:self.scene_adapter.revision(),reference,edit,point};
+            let state=self.scene_adapter.state();
+            if WorkingHover::refresh(&mut self.working_hover,key,||
+                crate::working_pivot_edit::placement_pose(state,key.view,rect,point,edit,pose).ok().flatten())
+            {ui.ctx().request_repaint();}
+        } else if self.working_hover.as_ref().is_some_and(|hover|hover.key.index==index) {
+            self.working_hover=None;
+            ui.ctx().request_repaint();
+        }
         let (press,release)=ui.input(|input| {
             let mut press=None;
             let mut release=None;
@@ -2068,22 +2132,12 @@ impl Workspace {
             && !response.dragged_by(egui::PointerButton::Primary)
         {
             if let Some(point)=press.filter(|&point|allowed(point)) {
-                let state=self.scene_adapter.state();
+                // Recompute on the actual press. The idle cache is
+                // advisory and must never authorize a later commit.
+                self.working_hover=None;
                 let view=self.views[index];
-                let candidate=if edit.target!=maxcraft_viewport::PlacementTarget::Surface {
-                    crate::real_viewport::pick_working_feature(state,view,rect,point,edit.target,edit.align_normal)
-                        .ok().flatten().and_then(|(origin,normal)|match normal {
-                            Some(normal)=>crate::working_pivot_edit::place_aligned(pose,origin,normal).ok().flatten(),
-                            None=>pose.with_origin(origin),
-                        })
-                } else if edit.align_normal {
-                    crate::real_viewport::pick_working_surface_normal(state,view,rect,point)
-                        .ok().flatten().and_then(|(origin,normal)|
-                            crate::working_pivot_edit::place_aligned(pose,origin,normal).ok().flatten())
-                } else {
-                    crate::real_viewport::pick_working_surface(state,view,rect,point)
-                        .ok().flatten().and_then(|origin|pose.with_origin(origin))
-                };
+                let candidate=crate::working_pivot_edit::placement_pose(
+                    self.scene_adapter.state(),view,rect,point,edit,pose).ok().flatten();
                 if let Some(candidate)=candidate {
                     self.working_place=Some(WorkingPlace {index,rect,view,revision:self.scene_adapter.revision(),reference,edit,candidate});
                     self.active_view=index;
@@ -2185,9 +2239,14 @@ impl Workspace {
         let Ok(camera)=crate::real_viewport::viewport_size(rect).and_then(|size|crate::real_viewport::camera_for(self.views[index],size)) else {return;};
         if edit.placement {
             let mut display=reference;
-            display.set_working_frame(self.working_place_candidate().unwrap_or(pose));
+            let candidate=self.working_place_candidate().or_else(||self.working_hover_candidate(Some(index)));
+            display.set_working_frame(candidate.unwrap_or(pose));
             display.show_pivot=true;
-            let _=display.paint_real_pivot(painter,rect,self.locale,camera);
+            if candidate.is_some() {
+                let _=display.paint_real_pivot_preview(painter,rect,self.locale,camera);
+            } else {
+                let _=display.paint_real_pivot(painter,rect,self.locale,camera);
+            }
             let label=match edit.target {
                 maxcraft_viewport::PlacementTarget::Surface=>"Place on Surface",
                 maxcraft_viewport::PlacementTarget::Vertex=>"Vertex",
@@ -3267,6 +3326,7 @@ impl Workspace {
             self.set_pivot_edit(None);
         }
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.working_hover=None;
             if self.working_drag.is_some() || self.working_place.is_some() {
                 self.working_drag=None;
                 self.working_place=None;
@@ -3281,6 +3341,18 @@ impl Workspace {
             for sample in &mut self.selection_samples { sample.cancel(); }
         }
         let menu_open = self.real_edit.is_open() || self.viewport_configuration.is_open() || self.profile_manager_open || self.dialogs.is_open() || self.type_in.is_open() || self.operations.is_open() || self.object_dialog.is_some() || self.quad.is_open() || ctx.memory(|memory| memory.any_popup_open());
+        // Before the command panel reads the cache, remove a preview
+        // whose pointer or interaction state already changed this frame.
+        if self.working_hover.as_ref().is_some_and(|hover|menu_open || self.search.open
+            || self.navigation_mode!=Mode::None || self.wheel_open || self.docking.dragging()
+            || ctx.input(|input|input.pointer.hover_pos()!=Some(hover.key.point)
+                || input.pointer.any_down() || input.modifiers!=egui::Modifiers::NONE
+                || input.raw_scroll_delta!=Vec2::ZERO || input.zoom_delta()!=1.0
+                || input.events.iter().any(|event|matches!(event,egui::Event::PointerButton {..}|egui::Event::PointerGone))))
+        {
+            self.working_hover=None;
+            ctx.request_repaint();
+        }
         if !self.search.open && !menu_open && !ctx.wants_keyboard_input() {
             match self.dialogs.customization().pressed_action(ctx) {
                 Some("Search Commands") => self.search.open(ctx.pointer_hover_pos()),
@@ -3684,6 +3756,7 @@ impl Workspace {
             }
             if self.working_drag.as_ref().is_some_and(|active|!drawn[active.index]) {self.working_drag=None;ctx.request_repaint();}
             if self.working_place.as_ref().is_some_and(|active|!drawn[active.index]) {self.working_place=None;ctx.request_repaint();}
+            if self.working_hover.as_ref().is_some_and(|hover|!drawn[hover.key.index]) {self.working_hover=None;ctx.request_repaint();}
             if self.real_move.as_ref().is_some_and(|active| !drawn[active.index]) {
                 self.real_move = None;
                 ctx.request_repaint();
@@ -3945,6 +4018,150 @@ mod tests {
         assert_eq!(workspace.scene_adapter.state(),&baseline);
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),next);
+    }
+
+    #[test]
+    fn f9d2b4_hover_cache_reuses_hits_and_misses_for_identical_keys() {
+        let workspace=Workspace::initial();
+        let key=WorkingHoverKey {index:0,rect:Rect::from_min_size(Pos2::ZERO,Vec2::new(600.,400.)),
+            view:workspace.views[0],revision:workspace.scene_adapter.revision(),
+            reference:workspace.dialogs.reference_settings(),edit:Default::default(),point:Pos2::new(100.,100.)};
+        let mut cache=None;
+        assert!(WorkingHover::refresh(&mut cache,key,||None));
+        assert!(!WorkingHover::refresh(&mut cache,key,||panic!("cached miss queried again")));
+        let key=WorkingHoverKey {point:Pos2::new(101.,100.),..key};
+        let pose=crate::viewport_reference::WorldFrame::default();
+        assert!(WorkingHover::refresh(&mut cache,key,||Some(pose)));
+        assert!(!WorkingHover::refresh(&mut cache,key,||panic!("cached hit queried again")));
+        assert_eq!(cache.as_ref().unwrap().candidate,Some(pose));
+        assert!(WorkingHover::refresh(&mut cache,WorkingHoverKey {revision:key.revision+1,..key},||None));
+        assert!(cache.unwrap().candidate.is_none());
+    }
+
+    #[test]
+    fn f9d2b4_hover_all_targets_is_detached_and_slot_local() {
+        use maxcraft_viewport::PlacementTarget;
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=3;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        f9c_create(&mut workspace,"Surface");
+        let before=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        let settings=workspace.dialogs.reference_settings();
+        workspace.dispatch("Edit Working Pivot");
+        workspace.working_edit.as_mut().unwrap().placement=true;
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        render(&mut workspace,vec![]);
+        for (target,offset,expected) in [
+            (PlacementTarget::Surface,Vec2::new(8.,-8.),[0.2,0.2,1.]),
+            (PlacementTarget::Vertex,Vec2::new(23.,-23.),[0.5,0.5,1.]),
+            (PlacementTarget::Edge,Vec2::new(0.,-23.),[0.,0.5,1.]),
+            (PlacementTarget::FaceCenter,Vec2::new(8.,-8.),[0.,0.,1.]),
+        ] {
+            let edit=workspace.working_edit.as_mut().unwrap();
+            edit.target=target;
+            edit.align_normal=true;
+            let point=rect.center()+offset;
+            render(&mut workspace,vec![egui::Event::PointerMoved(point)]);
+            render(&mut workspace,vec![]);
+            let candidate=workspace.working_hover_candidate(Some(0)).unwrap();
+            assert_eq!(candidate.origin().unwrap().to_array(),expected);
+            assert!(workspace.working_hover_candidate(Some(1)).is_none());
+            assert!(workspace.working_place.is_none());
+            assert_eq!(workspace.dialogs.reference_settings(),settings);
+            assert_eq!(workspace.active_view,3);
+            assert_eq!(workspace.scene_adapter.state(),&before);
+            assert_eq!(workspace.scene_adapter.revision(),revision);
+        }
+        render(&mut workspace,vec![egui::Event::PointerMoved(rect.center()+Vec2::new(100.,100.))]);
+        assert!(workspace.working_hover_candidate(None).is_none());
+        assert!(workspace.working_hover.as_ref().is_some_and(|hover|hover.candidate.is_none()));
+        render(&mut workspace,vec![egui::Event::PointerGone]);
+        assert!(workspace.working_hover.is_none());
+    }
+
+    #[test]
+    fn f9d2b4_press_resolves_fresh_pose_and_release_commits_only_press() {
+        use maxcraft_viewport::PlacementTarget;
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        f9c_create(&mut workspace,"Surface");
+        let before=workspace.scene_adapter.state().clone();
+        let revision=workspace.scene_adapter.revision();
+        let settings=workspace.dialogs.reference_settings();
+        workspace.dispatch("Edit Working Pivot");
+        let edit=workspace.working_edit.as_mut().unwrap();
+        edit.placement=true;
+        edit.target=PlacementTarget::Vertex;
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let a=rect.center()+Vec2::new(23.,-23.);
+        let b=rect.center()+Vec2::new(-23.,-23.);
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        let button=|pos,pressed|egui::Event::PointerButton {pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE};
+        render(&mut workspace,vec![]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(a)]);
+        render(&mut workspace,vec![]);
+        let hover=workspace.working_hover_candidate(None).unwrap();
+        render(&mut workspace,vec![egui::Event::PointerMoved(b),button(b,true)]);
+        let candidate=workspace.working_place_candidate().unwrap();
+        assert_ne!(candidate,hover);
+        assert!(workspace.working_hover.is_none());
+        assert_eq!(candidate.origin().unwrap().to_array(),[-0.5,0.5,1.]);
+        assert_eq!(workspace.dialogs.reference_settings(),settings);
+        render(&mut workspace,vec![button(b,false)]);
+        assert_eq!(workspace.dialogs.reference_settings().real_coordinate_frame(7),Some(candidate));
+        assert!(workspace.working_place.is_none());
+        assert_eq!(workspace.scene_adapter.state(),&before);
+        assert_eq!(workspace.scene_adapter.revision(),revision);
+    }
+
+    #[test]
+    fn f9d2b4_hover_invalidates_on_mode_reference_and_scene_changes() {
+        let ctx=egui::Context::default();
+        let mut workspace=Workspace::initial();
+        workspace.active_view=0;
+        workspace.views[0]=ViewState::new(ViewKind::Top);
+        workspace.cube_visibility=CubeVisibility::Hidden;
+        let id=f9c_create(&mut workspace,"Surface");
+        workspace.dispatch("Edit Working Pivot");
+        workspace.working_edit.as_mut().unwrap().placement=true;
+        let rect=Rect::from_min_size(Pos2::new(20.,20.),Vec2::new(600.,400.));
+        let point=rect.center();
+        let render=|workspace:&mut Workspace,events:Vec<egui::Event>| {
+            let input=egui::RawInput {screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(800.,600.))),events,..Default::default()};
+            let _=ctx.run(input,|ctx| {egui::CentralPanel::default().show(ctx,|ui|workspace.draw_view(ui,rect,0));});
+        };
+        render(&mut workspace,vec![]);
+        render(&mut workspace,vec![egui::Event::PointerMoved(point)]);
+        render(&mut workspace,vec![]);
+        assert!(workspace.working_hover_candidate(None).is_some());
+        let mut reference=workspace.dialogs.reference_settings();
+        reference.show_pivot=!reference.show_pivot;
+        workspace.dialogs.restore_reference_settings(reference);
+        assert!(workspace.working_hover_candidate(None).is_none());
+        render(&mut workspace,vec![]);
+        assert!(workspace.working_hover_candidate(None).is_some());
+        workspace.scene_adapter_mut().execute(maxcraft_scene::SceneCommand::RenameNode {id,name:"Changed"}).unwrap();
+        assert!(workspace.working_hover_candidate(None).is_none());
+        render(&mut workspace,vec![]);
+        assert!(workspace.working_hover_candidate(None).is_some());
+        workspace.dispatch("Select and Move");
+        assert!(workspace.working_hover.is_none());
+        assert!(workspace.working_hover_candidate(None).is_none());
+        workspace.dispatch("Edit Working Pivot");
+        assert!(workspace.working_edit.is_none());
     }
 
     #[test]

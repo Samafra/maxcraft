@@ -60,6 +60,32 @@ pub(crate) fn place_aligned(pose: WorldFrame, origin: Vec3, normal: Vec3) -> Vie
     Ok(positioned.with_orientation(delta.try_mul(rotation)?))
 }
 
+/// Single read-only resolver shared by hover and physical press. No
+/// candidate can mutate the reference settings or the document here.
+pub(crate) fn placement_pose(state:&maxcraft_scene::SceneState,view:crate::viewport_controls::ViewState,
+    rect:eframe::egui::Rect,point:eframe::egui::Pos2,edit:Edit,pose:WorldFrame)
+    ->ViewportResult<Option<WorldFrame>>
+{
+    use maxcraft_viewport::PlacementTarget;
+    let (origin,normal)=if edit.target!=PlacementTarget::Surface {
+        let Some(hit)=crate::real_viewport::pick_working_feature(state,view,rect,point,edit.target,edit.align_normal)?
+            else {return Ok(None);};
+        hit
+    } else if edit.align_normal {
+        let Some((origin,normal))=crate::real_viewport::pick_working_surface_normal(state,view,rect,point)?
+            else {return Ok(None);};
+        (origin,Some(normal))
+    } else {
+        let Some(origin)=crate::real_viewport::pick_working_surface(state,view,rect,point)?
+            else {return Ok(None);};
+        (origin,None)
+    };
+    match normal {
+        Some(normal)=>place_aligned(pose,origin,normal),
+        None=>Ok(pose.with_origin(origin)),
+    }
+}
+
 pub(crate) struct Drag {
     original:WorldFrame,
     frame:GizmoFrame,

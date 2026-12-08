@@ -305,6 +305,18 @@ impl Settings {
     /// projection as the real geometry and never allocating layout space.
     pub(crate) fn paint_real_pivot(self, painter:&egui::Painter, rect:Rect, locale:Locale,
         view:maxcraft_viewport::ViewProjection) -> maxcraft_viewport::ViewportResult<()> {
+        self.paint_real_pivot_marker(painter,rect,locale,view,false)
+    }
+
+    /// Detached candidate marker: a second ring and a localized label
+    /// distinguish provisional placement without changing axis colors.
+    pub(crate) fn paint_real_pivot_preview(self,painter:&egui::Painter,rect:Rect,locale:Locale,
+        view:maxcraft_viewport::ViewProjection)->maxcraft_viewport::ViewportResult<()> {
+        self.paint_real_pivot_marker(painter,rect,locale,view,true)
+    }
+
+    fn paint_real_pivot_marker(self,painter:&egui::Painter,rect:Rect,locale:Locale,
+        view:maxcraft_viewport::ViewProjection,preview:bool)->maxcraft_viewport::ViewportResult<()> {
         use maxcraft_core::Vec3;
         use maxcraft_viewport::{project_gizmo,GizmoFrame,GizmoHandle,GizmoMode,GizmoAxis};
         if !(self.use_pivot || self.show_pivot) {return Ok(());}
@@ -316,6 +328,9 @@ impl Settings {
         let point = screen(gizmo.pivot().position());
         let highlight = theme::SELECTION_PREVIEW_HIGHLIGHT;
         painter.circle_stroke(point,theme::SNAP_PREVIEW_MARKER,Stroke::new(theme::AXIS_STROKE,highlight));
+        if preview {
+            painter.circle_stroke(point,theme::SNAP_PREVIEW_MARKER*1.7,Stroke::new(theme::AXIS_STROKE,highlight));
+        }
         for line in gizmo.segments() {
             let GizmoHandle::Axis(axis) = line.handle else {continue;};
             let (ink,label) = match axis {
@@ -328,7 +343,7 @@ impl Settings {
             painter.text(end,egui::Align2::CENTER_CENTER,label,egui::FontId::proportional(theme::SMALL_TEXT_SIZE),ink);
         }
         painter.text(point+Vec2::new(0.0,-theme::REFERENCE_AXIS_LENGTH*0.5),egui::Align2::CENTER_BOTTOM,
-            locale.text("Working Pivot"),egui::FontId::proportional(theme::SMALL_TEXT_SIZE),highlight);
+            locale.text(if preview {"Working Pivot Preview"} else {"Working Pivot"}),egui::FontId::proportional(theme::SMALL_TEXT_SIZE),highlight);
         Ok(())
     }
 
