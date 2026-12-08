@@ -1188,6 +1188,12 @@ mod tests {
         state.visual.set_visible(0,false);
         assert_eq!(pick(&scene,state),None);
         state.visual.set_visible(0,true);
+        // Selection Lock intentionally rejects changes to the selection
+        // filter. Verify locked picking above, then unlock before testing
+        // the independent filter policy.
+        assert_eq!(pick(&scene,state).unwrap().0,origin);
+        assert!(scene.state().selection_locked());
+        scene.execute(SceneCommand::SetSelectionLocked {locked:false}).unwrap();
         scene.execute(SceneCommand::SetSelectionFilter {filter:maxcraft_scene::SelectionFilter::Kind(NodeKind::Camera)}).unwrap();
         assert_eq!(pick(&scene,state),None);
     }
