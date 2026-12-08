@@ -150,7 +150,10 @@ fn surface_hit(state: &SceneState, view: ViewState, rect: Rect, point: Pos2)
 fn surface_hit_at(state:&SceneState,camera:ViewProjection,point:WorldVec2)
     -> ViewportResult<Option<maxcraft_viewport::SurfaceHit>>
 {
-    let ray = camera.ray_query(point)?;
+    raycast(camera.ray_query(point)?,&visible_ray_meshes(state)?)
+}
+
+fn visible_ray_meshes(state:&SceneState)->ViewportResult<Vec<RayMesh<'_>>> {
     let mut objects = Vec::new();
     for node in state.nodes() {
         let Some(geometry) = node.geometry() else { continue; };
@@ -162,7 +165,7 @@ fn surface_hit_at(state:&SceneState,camera:ViewProjection,point:WorldVec2)
         objects.try_reserve(1).map_err(|_| ViewportError::AllocationFailed)?;
         objects.push(RayMesh { node: id, mesh: geometry.mesh(), model });
     }
-    raycast(ray, &objects)
+    Ok(objects)
 }
 
 /// Place the pivot on the nearest eligible real surface without changing
@@ -197,13 +200,31 @@ pub(crate) fn pick_working_surface_normal(state: &SceneState, view: ViewState, r
     Ok(Some((hit.intersection.point, normal)))
 }
 
-/// Snap on the eligible polygon under the cursor. Verify the resulting
-/// point against all visible geometry, including frozen occluders.
+/// Snap to visible real topology across the viewport. Face Center retains
+/// the original polygon hit contract. Both paths preserve scene state.
 pub(crate) fn pick_working_feature(state:&SceneState,view:ViewState,rect:Rect,point:Pos2,
     target:maxcraft_viewport::PlacementTarget,align:bool)
     -> ViewportResult<Option<(Vec3,Option<Vec3>)>>
 {
     use maxcraft_viewport::PlacementTarget;
+    if matches!(target,PlacementTarget::Vertex|PlacementTarget::Edge) {
+        if !view.display.enabled || !view.visual.visible(0) {return Ok(None);}
+        let camera=camera_for(view,viewport_size(rect)?)?;
+        let local=point-rect.min;
+        let cursor=WorldVec2::new(f64::from(local.x),f64::from(local.y))?;
+        let objects=visible_ray_meshes(state)?;
+        let mut eligible=BTreeSet::new();
+        for object in &objects {
+            if state.is_selectable(object.node).map_err(|_|ViewportError::CoordinateRange)? {
+                eligible.insert(object.node);
+            }
+        }
+        let Some(hit)=maxcraft_viewport::pick_feature(&objects,camera,cursor,
+            f64::from(theme::GIZMO_PREVIEW_HIT),target,|id|eligible.contains(&id))? else {return Ok(None);};
+        let object=objects.iter().find(|object|object.node==hit.surface.surface.node).ok_or(ViewportError::CoordinateRange)?;
+        let normal=if align {Some(hit.surface.geometric_normal(object.mesh,object.model)?)} else {None};
+        return Ok(Some((hit.point,normal)));
+    }
     let Some(hit)=working_surface_hit(state,view,rect,point)? else {return Ok(None);};
     let id=hit.surface.node;
     let geometry=state.node(id).and_then(|node|node.geometry()).ok_or(ViewportError::CoordinateRange)?;
@@ -1141,6 +1162,34 @@ mod tests {
             }
         }
         assert_eq!(scene.state(), &before);
+    }
+
+    #[test]
+    fn f9d2b3b_working_feature_outside_box_respects_filters_and_lock() {
+        use maxcraft_viewport::PlacementTarget;
+        let mut scene=SceneAdapter::initial();
+        let id=create(&mut scene,PrimitiveKind::Box,Transform::IDENTITY);
+        let state=ViewState::new(ViewKind::Top);
+        let rect=nav_rect();
+        let point=rect.center()+Vec2::new(23.,-23.);
+        let pick=|scene:&SceneAdapter,state|pick_working_feature(scene.state(),state,rect,point,PlacementTarget::Vertex,true).unwrap();
+        assert_eq!(pick_working_surface(scene.state(),state,rect,point).unwrap(),None);
+        let (origin,normal)=pick(&scene,state).unwrap();
+        assert!(origin.distance(v(0.5,0.5,1.)).unwrap()<1e-7);
+        assert!(normal.unwrap().distance(Vec3::Z).unwrap()<1e-7);
+        scene.execute(SceneCommand::SetSelectionLocked {locked:true}).unwrap();
+        assert_eq!(pick(&scene,state).unwrap().0,origin);
+        scene.execute(SceneCommand::SetNodeProperties {id,properties:NodeProperties {frozen:true,..Default::default()}}).unwrap();
+        assert_eq!(pick(&scene,state),None);
+        scene.execute(SceneCommand::SetNodeProperties {id,properties:NodeProperties {hidden:true,..Default::default()}}).unwrap();
+        assert_eq!(pick(&scene,state),None);
+        scene.execute(SceneCommand::SetNodeProperties {id,properties:NodeProperties::default()}).unwrap();
+        let mut state=state;
+        state.visual.set_visible(0,false);
+        assert_eq!(pick(&scene,state),None);
+        state.visual.set_visible(0,true);
+        scene.execute(SceneCommand::SetSelectionFilter {filter:maxcraft_scene::SelectionFilter::Kind(NodeKind::Camera)}).unwrap();
+        assert_eq!(pick(&scene,state),None);
     }
 
     #[test]

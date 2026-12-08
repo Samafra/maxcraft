@@ -95,6 +95,10 @@ impl RayQuery {
     /// Floating-point boundary tolerance is dimensionless; this is not
     /// an exact arithmetic or universally watertight intersection routine.
     pub fn intersect_triangle(self, vertices: [Vec3; 3]) -> ViewportResult<Option<TriangleHit>> {
+        self.intersect_triangle_with_tolerance(vertices, EDGE_TOLERANCE)
+    }
+
+    fn intersect_triangle_with_tolerance(self, vertices: [Vec3; 3], tolerance:f64) -> ViewportResult<Option<TriangleHit>> {
         let [a, b, c] = vertices;
         let ab = b.try_sub(a)?;
         let ac = c.try_sub(a)?;
@@ -108,13 +112,13 @@ impl RayQuery {
         let offset = self.origin.try_sub(a)?.try_div(scale)?;
         let u = offset.dot(p)? / determinant;
         if !u.is_finite() { return Err(ViewportError::CoordinateRange); }
-        if !(-EDGE_TOLERANCE..=1.0 + EDGE_TOLERANCE).contains(&u) { return Ok(None); }
+        if !(-tolerance..=1.0 + tolerance).contains(&u) { return Ok(None); }
         let q = offset.cross(u_edge)?;
         let v = self.direction.dot(q)? / determinant;
         if !v.is_finite() { return Err(ViewportError::CoordinateRange); }
         let w = 1.0 - u - v;
-        if !(-EDGE_TOLERANCE..=1.0 + EDGE_TOLERANCE).contains(&v)
-            || !(-EDGE_TOLERANCE..=1.0 + EDGE_TOLERANCE).contains(&w)
+        if !(-tolerance..=1.0 + tolerance).contains(&v)
+            || !(-tolerance..=1.0 + tolerance).contains(&w)
         {
             return Ok(None);
         }
@@ -217,12 +221,12 @@ impl Budget {
 /// triangle boundary tolerance and floating coordinate roundoff. Unlike
 /// intersect_bounds, this internal test is only a rejection accelerator.
 /// If padding or slab arithmetic cannot be represented, skip rejection.
-fn might_intersect(ray: RayQuery, bounds: Bounds) -> bool {
+fn might_intersect(ray: RayQuery, bounds: Bounds, tolerance:f64) -> bool {
     let lo = bounds.min().to_array();
     let hi = bounds.max().to_array();
     let origin = ray.origin.to_array();
     let magnitude = lo.into_iter().chain(hi).chain(origin).map(f64::abs).fold(ray.max_distance, f64::max);
-    let margin = magnitude * (8.0 * EDGE_TOLERANCE);
+    let margin = magnitude * (8.0 * tolerance);
     let expanded = Vec3::from_array(lo.map(|x| x - margin))
         .and_then(|min| Vec3::from_array(hi.map(|x| x + margin)).and_then(|max| Bounds::new(min, max)));
     expanded.ok().and_then(|bounds| ray.intersect_bounds(bounds).ok()).is_none_or(|hit| hit.is_some())
@@ -238,6 +242,13 @@ fn might_intersect(ray: RayQuery, bounds: Bounds) -> bool {
 /// This is a linear bounded scan, not a BVH. Invalid polygon shape in an
 /// excluded AABB is not evaluated. No mesh/scene mutation or retained cache.
 pub fn raycast(ray: RayQuery, objects: &[RayMesh<'_>]) -> ViewportResult<Option<SurfaceHit>> {
+    validate_ray_objects(objects)?;
+    raycast_validated(ray,objects,EDGE_TOLERANCE)
+}
+
+/// Shared aggregate preflight. Returns an upper bound on the work of one
+/// visibility scan, also used to budget repeated feature visibility rays.
+pub(crate) fn validate_ray_objects(objects:&[RayMesh<'_>])->ViewportResult<usize> {
     if objects.len() > MAX_RAY_OBJECTS { return Err(ViewportError::WorkLimitExceeded); }
     let mut ids = Vec::new();
     ids.try_reserve_exact(objects.len()).map_err(|_| ViewportError::AllocationFailed)?;
@@ -249,8 +260,12 @@ pub fn raycast(ray: RayQuery, objects: &[RayMesh<'_>]) -> ViewportResult<Option<
     }
     ids.sort_unstable();
     if ids.windows(2).any(|pair| pair[0] == pair[1]) { return Err(ViewportError::DuplicateRayNode); }
-    drop(ids);
+    Ok(budget.work + budget.vertices + budget.corners + objects.len())
+}
 
+/// The caller must preflight the identical immutable object batch. A
+/// relaxed boundary tolerance is used only for projected feature rays.
+pub(crate) fn raycast_validated(ray:RayQuery,objects:&[RayMesh<'_>],tolerance:f64)->ViewportResult<Option<SurfaceHit>> {
     let mut best: Option<SurfaceHit> = None;
     for object in objects {
         if object.mesh.face_count() == 0 { continue; }
@@ -260,12 +275,12 @@ pub fn raycast(ray: RayQuery, objects: &[RayMesh<'_>]) -> ViewportResult<Option<
             points.push(object.model.transform_point(point)?);
         }
         let Some(bounds) = Bounds::from_points(points.iter().copied()) else { continue; };
-        if !might_intersect(ray, bounds) { continue; }
+        if !might_intersect(ray, bounds, tolerance) { continue; }
         for index in 0..object.mesh.face_count() {
             let face = FaceIndex(index);
             let evaluated = object.mesh.evaluate_face(face)?;
             for (source_triangle, &vertices) in evaluated.triangles().iter().enumerate() {
-                let Some(intersection) = ray.intersect_triangle(vertices.map(|index| points[index.0]))? else { continue; };
+                let Some(intersection) = ray.intersect_triangle_with_tolerance(vertices.map(|index| points[index.0]), tolerance)? else { continue; };
                 let surface = SurfaceId { node: object.node, face, source_triangle };
                 if best.is_none_or(|old| intersection.distance < old.intersection.distance
                     || (intersection.distance == old.intersection.distance && surface < old.surface))

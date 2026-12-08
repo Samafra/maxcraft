@@ -66,17 +66,8 @@ pub fn face_feature(
         } else {
             // Only consecutive polygon corners form real edges.
             let b = point(corners[(i + 1) % corners.len()])?;
-            let Some(segment) = view.project_segment(a,b)? else { continue; };
-            let start = segment.start.position();
-            let delta = segment.end.position().try_sub(start)?;
-            let length_sq = delta.dot(delta)?;
-            if length_sq == 0.0 { continue; }
-            let t = (cursor.try_sub(start)?.dot(delta)? / length_sq).clamp(0.0,1.0);
-            let position = start.try_add(delta.try_scale(t)?)?;
-            // NDC depth is affine along a projected segment. Unproject
-            // the interpolated depth for a perspective-correct 3D point.
-            let depth = (segment.start.depth() + t * (segment.end.depth() - segment.start.depth())).clamp(0.0,1.0);
-            (position, view.unproject(ScreenPoint::new(position,depth)?)?)
+            let Some((screen,world)) = projected_edge(view,cursor,a,b)? else {continue;};
+            (screen.position(),world)
         };
         let distance = cursor.distance(screen)?;
         if distance <= radius && best.is_none_or(|(old,_)| distance < old) {
@@ -84,4 +75,26 @@ pub fn face_feature(
         }
     }
     Ok(best.map(|(_,point)| point))
+}
+
+/// Shared perspective-correct closest point on a clipped source edge.
+/// A collapsed projected edge has no unique screen-space parameter.
+pub(crate) fn projected_edge(view:ViewProjection,cursor:Vec2,a:Vec3,b:Vec3)
+    ->ViewportResult<Option<(ScreenPoint,Vec3)>>
+{
+    let Some(segment)=view.project_segment(a,b)? else {return Ok(None);};
+    let start=segment.start.position();
+    let delta=segment.end.position().try_sub(start)?;
+    let length_sq=delta.dot(delta)?;
+    if length_sq==0.0 {return Ok(None);}
+    let t=(cursor.try_sub(start)?.dot(delta)?/length_sq).clamp(0.0,1.0);
+    let position=start.try_add(delta.try_scale(t)?)?;
+    // NDC depth is affine in screen space, unlike the world parameter.
+    let depth=(segment.start.depth()+t*(segment.end.depth()-segment.start.depth())).clamp(0.0,1.0);
+    let screen=ScreenPoint::new(position,depth)?;
+    // Keep exact original endpoints when they are the selected point.
+    let world=if t==0.0 && view.project(a)?==Some(segment.start) {a}
+        else if t==1.0 && view.project(b)?==Some(segment.end) {b}
+        else {view.unproject(screen)?};
+    Ok(Some((screen,world)))
 }

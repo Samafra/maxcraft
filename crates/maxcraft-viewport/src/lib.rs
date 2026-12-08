@@ -9,6 +9,7 @@ mod clip;
 mod error;
 mod framing;
 mod feature;
+mod feature_pick;
 mod gizmo;
 mod navigation;
 mod overlay;
@@ -27,6 +28,7 @@ pub use clip::{clip_segment, clip_triangle, ClipPoint, ClippedPolygon, MAX_CLIPP
 pub use error::{ViewportError, ViewportResult};
 pub use framing::{Framing, MIN_FRAME_SPAN};
 pub use feature::{face_feature, PlacementTarget};
+pub use feature_pick::{pick_feature, FeatureHit, MAX_FEATURE_VISIBILITY_QUERIES, MAX_FEATURE_VISIBILITY_WORK};
 pub use gizmo::{axis_delta, axis_parameter, axis_scale_factor, gizmo_world_length, plane_delta, project_gizmo, project_scale_feedback, rotation_delta, uniform_scale_factor, GizmoAxis, GizmoFrame, GizmoHandle, GizmoHit, GizmoMode, GizmoPlane, GizmoQuad, GizmoSegment, ProjectedGizmo, GIZMO_RING_SEGMENTS};
 pub use navigation::{orbit_direction, target_plane_offset};
 pub use overlay::{compose_edges, EdgeInput, EdgeOverlay, MAX_OVERLAY_EDGES, MAX_OVERLAY_SAMPLES};
