@@ -118,6 +118,7 @@ pub(crate) struct Settings {
     pub(crate) auto_grid: bool,
     pub(crate) use_pivot: bool,
     pub(crate) show_pivot: bool,
+    pub(crate) pin_pivot: bool,
     pivot: Frame,
     // None retains the legacy planar Z rotation and zero grid origins.
     // Once a real pose is edited, sample settings no longer affect it.
@@ -133,6 +134,8 @@ impl Settings {
         if let Some(frames)=self.real_frames {
             for frame in frames {values.extend(frame.position);values.extend(frame.angles);}
         }
+        // Append only when pinned; unpinned legacy records stay byte-identical.
+        if self.pin_pivot { values.push(1); }
         values.iter().map(i32::to_string).collect::<Vec<_>>().join(",")
     }
     pub(crate) fn decode(value: &str) -> Option<Self> {
@@ -140,6 +143,14 @@ impl Settings {
         // Accept 15-field planar records and 18-field world-position
         // records, plus the 36-field explicit 3D poses. Never reinterpret
         // the normalized sample origin as a scene-unit position.
+        let (values, pin_pivot) = match values.len() {
+            16 | 19 | 37 => {
+                let (last, prefix) = values.split_last()?;
+                if *last != 1 { return None; }
+                (prefix, true)
+            }
+            _ => (values.as_slice(), false),
+        };
         let (legacy, suffix) = values.split_at_checked(15)?;
         let [active,auto,use_pivot,show,x1,y1,a1,s1,x2,y2,a2,s2,px,py,pa] = legacy else { return None; };
         let (real_position,real_frames)=match suffix {
@@ -166,7 +177,7 @@ impl Settings {
             UserGrid { frame: Frame { x:*x2,y:*y2,angle:*a2 },spacing:*s2 }];
         let pivot = Frame { x:*px,y:*py,angle:*pa };
         if !(0..=2).contains(active) || !pivot.valid() || grids.iter().any(|g|!g.frame.valid() || !(1..=1000).contains(&g.spacing)) { return None; }
-        Some(Self { active:*active as usize,grids,auto_grid:flag(*auto)?,use_pivot:flag(*use_pivot)?,show_pivot:flag(*show)?,pivot,real_position,real_frames })
+        Some(Self { active:*active as usize,grids,auto_grid:flag(*auto)?,use_pivot:flag(*use_pivot)?,show_pivot:flag(*show)?,pin_pivot,pivot,real_position,real_frames })
     }
     pub(crate) fn active_key(self) -> &'static str { ["Home Grid","User Grid 1","User Grid 2"][self.active] }
     pub(crate) fn activate(&mut self, key: &str) -> bool {
@@ -291,6 +302,7 @@ impl Settings {
     pub(crate) fn pivot_ui(&mut self,ui: &mut egui::Ui,locale: Locale) {
         ui.checkbox(&mut self.show_pivot,locale.text("Show Working Pivot"));
         ui.checkbox(&mut self.use_pivot,locale.text("Use Working Pivot"));
+        ui.checkbox(&mut self.pin_pivot,locale.text("Pin Working Pivot"));
         let mut frame=self.world_frames()[2];
         let before=frame;
         ui.collapsing(locale.text("World Space"),|ui|frame.ui(ui,locale));
@@ -365,6 +377,21 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn f9d2c1_pin_round_trip_legacy_and_world() {
+        let mut settings = Settings::default();
+        let legacy = settings.encode();
+        settings.pin_pivot = true;
+        assert_eq!(Settings::decode(&settings.encode()), Some(settings));
+        assert!(Settings::decode(&format!("{legacy},2")).is_none());
+        settings.set_working_frame(WorldFrame {position:[1000,2000,3000],angles:[0,0,90000]});
+        assert_eq!(settings.encode().split(',').count(),37);
+        assert_eq!(Settings::decode(&settings.encode()),Some(settings));
+        settings.pin_pivot = false;
+        assert_eq!(settings.encode().split(',').count(),36);
+        assert_eq!(Settings::decode(&legacy),Some(Settings::default()));
+    }
+
     #[test]
     fn f9d1_world_frame_migration_and_validation() {
         use maxcraft_core::Vec3;

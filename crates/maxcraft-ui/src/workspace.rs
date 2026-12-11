@@ -26,7 +26,7 @@ struct CommandAvailability<'a> {
 impl CommandAvailability<'_> {
     fn enabled(&self, key: &str) -> bool {
         if self.working_editing {
-            return matches!(key,"Edit Working Pivot" | "Select and Move" | "Move" | "Select and Rotate" | "Rotate" | "Search Commands");
+            return matches!(key,"Edit Working Pivot" | "Select and Move" | "Move" | "Select and Rotate" | "Rotate" | "Search Commands" | "Pin Working Pivot");
         }
         if self.edit_open || (self.pivot_editing && key == "Transform Type-In") { return false; }
         let samples = self.explorer.is_samples();
@@ -240,6 +240,8 @@ pub struct Workspace {
     real_lasso: Option<RealLasso>,
     real_move: Option<RealMove>,
     working_edit:Option<crate::working_pivot_edit::Edit>,
+    // Selection at the last edit entry, scoped to this document/profile.
+    working_edit_selection:Option<Vec<maxcraft_core::NodeId>>,
     working_drag:Option<WorkingDrag>,
     working_place:Option<WorkingPlace>,
     working_hover:Option<WorkingHover>,
@@ -384,6 +386,7 @@ impl Workspace {
     fn sync_pick_session(&mut self) {
         if self.pick_history.sync_session(self.scene_adapter.session()) {
             self.end_working_edit();
+            self.working_edit_selection=None;
             self.profiles.clear_pick_slots();
             self.picked_reference=None;
             self.picking_reference=false;
@@ -413,6 +416,7 @@ impl Workspace {
 
     fn restore_view_preferences(&mut self) {
         self.end_working_edit();
+        self.working_edit_selection=None;
         let preferences = self.docking.view_preferences();
         self.views = preferences.views;
         let sample_bank = preferences.sample_cameras.unwrap_or_else(|| preferences.views.map(CameraState::legacy_sample));
@@ -499,6 +503,7 @@ impl Workspace {
             real_lasso: None,
             real_move: None,
             working_edit:None,
+            working_edit_selection:None,
             working_drag:None,
             working_place:None,
             working_hover:None,
@@ -901,6 +906,17 @@ impl Workspace {
         self.real_fence=None;
         self.real_lasso=None;
         self.real_move=None;
+        // Pin preserves the pose on re-entry, not a lock on explicit edits.
+        // First entry preserves existing profiles; multi-selection reset is
+        // deferred to the dedicated selection/reset phase.
+        let state=self.scene_adapter.state();
+        let selection:Vec<_>=state.nodes().filter(|node|state.is_selected(node.id())).map(|node|node.id()).collect();
+        let mut reference=self.dialogs.reference_settings();
+        if !reference.pin_pivot && self.working_edit_selection.as_ref().is_some_and(|previous|previous!=&selection)
+            && reference.align_real_pivot(state) {
+            self.dialogs.restore_reference_settings(reference);
+        }
+        self.working_edit_selection=Some(selection);
         self.working_edit=Some(Default::default());
     }
 
@@ -938,6 +954,13 @@ impl Workspace {
                 ui.selectable_value(&mut local,true,locale.text("Local"));
                 ui.selectable_value(&mut local,false,locale.text("World"));
             }
+            let mut reference=self.dialogs.reference_settings();
+            if ui.checkbox(&mut reference.pin_pivot,locale.text("Pin Working Pivot")).changed() {
+                self.dialogs.restore_reference_settings(reference);
+                self.working_drag=None;
+                self.working_place=None;
+                self.working_hover=None;
+            }
             ui.button(locale.text("OK")).clicked()
         }).inner;
         edit.set_local(local);
@@ -961,6 +984,15 @@ impl Workspace {
         }
         // While editing, commands cannot change real scene membership or
         // geometry. The normal toolbar's banks remain completely intact.
+        if self.working_edit.is_some() && label=="Pin Working Pivot" {
+            let mut reference=self.dialogs.reference_settings();
+            reference.pin_pivot = !reference.pin_pivot;
+            self.dialogs.restore_reference_settings(reference);
+            self.working_drag=None;
+            self.working_place=None;
+            self.working_hover=None;
+            return;
+        }
         if self.working_edit.is_some() && label=="Search Commands" {
             self.working_drag=None;
             self.working_place=None;
@@ -1139,13 +1171,14 @@ impl Workspace {
                 self.navigation_mode = Mode::None;
                 self.region_start = None; self.real_region_drag = None; self.real_fence = None; self.real_lasso = None; self.real_move = None;
             }
-            "Home Grid" | "User Grid 1" | "User Grid 2" | "AutoGrid" | "Use Working Pivot" | "Show Working Pivot" | "Reset Working Pivot" | "Set Working Pivot from Selection" => {
+            "Home Grid" | "User Grid 1" | "User Grid 2" | "AutoGrid" | "Use Working Pivot" | "Show Working Pivot" | "Pin Working Pivot" | "Reset Working Pivot" | "Set Working Pivot from Selection" => {
                 let mut reference = self.dialogs.reference_settings();
                 let before_working = reference.use_pivot;
                 match label {
                     "AutoGrid" => reference.auto_grid = !reference.auto_grid,
                     "Use Working Pivot" => reference.use_pivot = !reference.use_pivot,
                     "Show Working Pivot" => reference.show_pivot = !reference.show_pivot,
+                    "Pin Working Pivot" => reference.pin_pivot = !reference.pin_pivot,
                     "Reset Working Pivot" => reference.reset_pivot(),
                     "Set Working Pivot from Selection" => {
                         if self.explorer.is_samples() {
@@ -1344,6 +1377,7 @@ impl Workspace {
                         "Edit Working Pivot" => Some(self.working_edit.is_some()),
                         "Use Working Pivot" => Some(self.dialogs.reference_settings().use_pivot),
                         "Show Working Pivot" => Some(self.dialogs.reference_settings().show_pivot),
+                        "Pin Working Pivot" => Some(self.dialogs.reference_settings().pin_pivot),
                         "Show Safe Frames" => Some(self.views[self.active_view].display.safe_frames),
                         "Show Selection Sample" => Some(self.views[self.active_view].selection.sample),
                         "Show Transform Gizmo" => Some(self.views[self.active_view].selection.gizmo),
@@ -4018,6 +4052,37 @@ mod tests {
         assert_eq!(workspace.scene_adapter.state(),&baseline);
         workspace.scene_adapter.redo();
         assert_eq!(workspace.scene_adapter.state().node(id).unwrap().local_transform(),next);
+    }
+
+    #[test]
+    fn f9d2c1_pin_preserves_pose_and_unpin_realigns_on_reentry() {
+        use maxcraft_scene::{SceneCommand,SelectionMode};
+        let mut workspace=Workspace::initial();
+        let a=f9c_create(&mut workspace,"A");
+        let b=f9c_create(&mut workspace,"B");
+        workspace.scene_adapter.execute(SceneCommand::SelectNodes {mode:SelectionMode::Replace,ids:&[a]}).unwrap();
+        workspace.dispatch("Edit Working Pivot");
+        workspace.dispatch("Pin Working Pivot");
+        let mut reference=workspace.dialogs.reference_settings();
+        let pose=crate::viewport_reference::WorldFrame::default().with_origin(maxcraft_core::Vec3::new(8.,9.,10.).unwrap()).unwrap();
+        reference.set_working_frame(pose);
+        workspace.dialogs.restore_reference_settings(reference);
+        workspace.dispatch("Edit Working Pivot");
+        workspace.scene_adapter.execute(SceneCommand::SelectNodes {mode:SelectionMode::Replace,ids:&[b]}).unwrap();
+        let revision=workspace.scene_adapter.revision();
+        workspace.dispatch("Edit Working Pivot");
+        assert_eq!(workspace.dialogs.reference_settings().real_coordinate_frame(7),Some(pose));
+        workspace.dispatch("Pin Working Pivot");
+        workspace.dispatch("Edit Working Pivot");
+        workspace.dispatch("Edit Working Pivot");
+        assert_eq!(workspace.dialogs.reference_settings().real_coordinate_frame(7),Some(pose));
+        assert_eq!(workspace.scene_adapter.revision(),revision);
+        workspace.dispatch("Edit Working Pivot");
+        workspace.scene_adapter.execute(SceneCommand::SelectNodes {mode:SelectionMode::Replace,ids:&[a]}).unwrap();
+        let revision=workspace.scene_adapter.revision();
+        workspace.dispatch("Edit Working Pivot");
+        assert_ne!(workspace.dialogs.reference_settings().real_coordinate_frame(7),Some(pose));
+        assert_eq!(workspace.scene_adapter.revision(),revision);
     }
 
     #[test]
